@@ -49,6 +49,9 @@ public interface AgentSession {
      * The receipt is not part of that order: updates, permission requests, and elicitations may reach the
      * client before or after its `prompt()` call returns, which ACP requires clients to tolerate.
      *
+     * [_meta] belongs to the prompt request. Flow updates and any SDK-generated idle update carry no
+     * notification metadata. To attach metadata to an update, pass it to [ClientOperations.notify].
+     *
      * Before insertion, flow failure, cancellation, or completion rejects the request. A [StateUpdate.Idle]
      * with the `cancelled` stop reason also rejects the request with cancellation. That `emit` does not
      * return: it throws [kotlinx.coroutines.CancellationException], so code after it does not run. In each

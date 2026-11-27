@@ -169,7 +169,7 @@ public class Agent(
             fun sendSessionUpdate(update: SessionUpdate) {
                 AcpMethod.ClientMethods.V2.SessionUpdate(
                     protocol,
-                    UpdateSessionNotification(session.sessionId, update, _meta)
+                    UpdateSessionNotification(session.sessionId, update)
                 )
                 if (update is SessionUpdate.StateUpdate && update.state is StateUpdate.Idle) {
                     terminalIdleSent = true

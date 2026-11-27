@@ -90,12 +90,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -245,10 +247,13 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
      * The failure comes after the user message is inserted and is not a cancellation, so nothing in the
      * protocol carries it to the client: the turn would simply stop streaming unless the SDK closes it.
      */
-    private class FailingV2Session(override val sessionId: SessionId) : V2AgentSession {
+    private class FailingV2Session(
+        override val sessionId: SessionId,
+        private val client: V2ClientOperations,
+    ) : V2AgentSession {
         override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<SessionUpdate> {
             emit(insertedUserMessage())
-            emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
+            client.notify(SessionUpdate.StateUpdate(StateUpdate.Running()), _meta)
             throw IllegalStateException("the turn broke")
         }
     }
@@ -260,7 +265,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         override suspend fun createSession(
             parameters: V2SessionCreationParameters,
             client: V2ClientOperations,
-        ): V2AgentSession = FailingV2Session(SessionId("v2-1"))
+        ): V2AgentSession = FailingV2Session(SessionId("v2-1"), client)
     }
 
     /**
@@ -648,12 +653,15 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         client.initialize(v2ClientInfo())
 
         val session = client.newSession(cwd = ".")
-        session.prompt(listOf(ContentBlock.Text("hi")))
+        val trace = ACPJson.encodeToJsonElement(mapOf("traceId" to "failed-turn"))
+        session.prompt(listOf(ContentBlock.Text("hi")), _meta = trace)
 
-        val updates = session.turnUpdates(2)
-        assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[0]).state)
-        val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[1]).state)
+        val updates = withTimeout(10.seconds) { session.updates.take(3).toList() }
+        assertIs<SessionUpdate.UserMessage>(updates[0].update)
+        assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[1].update).state)
+        val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[2].update).state)
         assertNull(idle.stopReason, "the SDK cannot characterise the failure, so it reports no reason")
+        assertEquals(listOf(null, trace, null), updates.map { it._meta })
     }
 
     @Test
