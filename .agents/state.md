@@ -562,7 +562,18 @@ NO-DECISION LIST DONE (D1, S1, S1b, S1c, S2–S6). Remaining: #7/#13/#17 + lock 
   child reaches the app first."; `Stage` KDoc fixed; `check` green 1st run. (4) proposed: rename registry
   `startClosing` → `markClosing` (reverses the 2026-11-21 item-9 name only): APPROVED + applied. (5) deviation 2
   (sorting asks the map) ACCEPTED as is, no comment. B1 COMMITTED `02750a6` and pushed (user asked). NEXT: the
-  CLAIM SLICE (C1), uncommitted for review. Was pending: (2) why
+  CLAIM SLICE (C1), uncommitted for review.
+- C1 ESCALATED, nothing implemented (programmer, by reading): hypothesis "hanging = unclaimed" FALSE: a late
+  response hook (cancelled caller didn't wait, `Client.kt:667-670`) can claim+answer a root while another opening
+  keeps the count > 0; only the reap's `isCompleted` read removes it. Hypothesis "`isCompleted` guard redundant"
+  holds if the claim's update checks `owns(root)` (closes a late-hook claim on a reaped holder). Root parameters
+  (+ `replayRequested`) must outlive the tree's entry (public `ClientSubagentSession.cwd`, `resolveHeldSubagentState`)
+  → keep them on the holder, write-once. Options: A opening-call tokens in the snapshot (claim records its call;
+  ending a call drops it, returns its root, reaps when empty; late hook claim refused → agent requests get -32002 at
+  once; removes `ClaimedHolder`, `hangingRoots`, `isCompleted` reads; ~−20..30) / B `opened` flag (no behaviour
+  change, adds a state) / C claim+answer only, reap keeps the exception. Waiting for the user: A/B/C; for A accept
+  the late-hook change; params stay on the holder. Follow-ups: `markOpened` throws in the hook (return false);
+  `Client.kt:667-670` comment should name the concurrent-opening condition. Was pending: (2) why
   `Stage.CLOSING` is gone (Root note); (3) `Registration` enum (Registry note 1); (4) `startClosing` vs
   `startOpening` mirror (Registry note 2); (5) deviation 2 (sorting asks the map).
 
