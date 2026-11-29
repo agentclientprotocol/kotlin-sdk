@@ -1027,13 +1027,58 @@ class ClientSubagentSessionsTest {
         }
 
     @Test
+    fun `a session's live updates reach notify one at a time`() = withClient { client, agent ->
+        val world = SubagentWorld()
+        val root = SessionId("root")
+        val child = SessionId("child")
+        val entered = mapOf(root to CompletableDeferred<Unit>(), child to CompletableDeferred<Unit>())
+        val release = mapOf(root to CompletableDeferred<Unit>(), child to CompletableDeferred<Unit>())
+        val calls = MutableStateFlow<List<String>>(emptyList())
+        world.configure = { operations ->
+            operations.onNotify = { event, _ ->
+                val update = (event as? SessionEvent.Update)?.update
+                if (update is SessionUpdate.AgentMessageChunk) {
+                    val name = "${operations.id} ${(update.content as ContentBlock.Text).text}"
+                    calls.update { it + "start $name" }
+                    if (update == text("first")) {
+                        entered.getValue(operations.id).complete(Unit)
+                        release.getValue(operations.id).await()
+                    }
+                    calls.update { it + "end $name" }
+                }
+            }
+        }
+        try {
+            openLive(client, agent, root, world)
+            agent.sendUpdate(root, announce(child))
+            // The answer comes once the child's holder has completed, so the child's updates below are live.
+            agent.awaitResponse(agent.sendRequest(AcpMethod.ClientMethods.V1.FsReadTextFile, ReadTextFileRequest(child, "/file")))
+
+            for (id in listOf(root, child)) {
+                fun callsOf() = calls.value.filter { it.endsWith("$id first") || it.endsWith("$id second") }
+                agent.sendUpdate(id, text("first"))
+                entered.getValue(id).await()
+                agent.sendUpdate(id, text("second"))
+                agent.awaitHandled()
+                assertEquals(listOf("start $id first"), callsOf(), "the second update of $id waits until notify returns from the first")
+
+                release.getValue(id).complete(Unit)
+                withTimeout(5.seconds) { calls.first { "end $id second" in it } }
+                assertEquals(listOf("start $id first", "end $id first", "start $id second", "end $id second"), callsOf())
+            }
+        } finally {
+            release.values.forEach { it.complete(Unit) }
+        }
+    }
+
+    @Test
     fun `a subagent's updates keep their order across the switch to synchronous delivery`() = withClient { client, agent ->
         val world = SubagentWorld()
         val root = SessionId("root")
         val child = SessionId("child")
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        // The order in which the calls of notify start: once the session is complete, a notify that suspends lets the next one start.
+        // The order in which the calls of notify start.
         val started = MutableStateFlow<List<Any>>(emptyList())
         world.configure = { operations ->
             if (operations.id == child) operations.onNotify = { event, _ ->

@@ -1,9 +1,12 @@
 package com.agentclientprotocol.client
 
+import com.agentclientprotocol.annotations.UnstableApi
+import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.Event
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.ContentBlock
+import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.PromptResponse
 import com.agentclientprotocol.model.SessionId
@@ -30,7 +33,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * A v1 client routes a root session's updates to the running turn's flow, and to the session's operations otherwise.
- * No update is lost while a turn ends, and a finished turn never unregisters the next one.
+ * No update is lost while a turn ends, the turn's updates precede its response event, and a finished turn never
+ * unregisters the next one.
  */
 class ClientPromptTurnTest {
     private val parameters = SessionCreationParameters(cwd = ".", mcpServers = emptyList())
@@ -102,9 +106,57 @@ class ClientPromptTurnTest {
         assertEquals(emptyList(), operations.updates.value)
     }
 
+    @OptIn(UnstableApi::class)
+    @Test
+    fun `the turn's updates that wait behind a slow subagent setup precede its response event`() = withClient { client, agent ->
+        val world = SubagentWorld()
+        val root = SessionId("session")
+        val child = SessionId("child")
+        val announcement = SessionUpdate.SubagentUpdate(child, title = MaybeUndefined.Value("child"))
+        val factoryEntered = CompletableDeferred<Unit>()
+        val releaseFactory = CompletableDeferred<Unit>()
+        world.configure = { operations ->
+            if (operations.id == root) operations.createChild = { id ->
+                factoryEntered.complete(Unit)
+                releaseFactory.await()
+                world.create(id)
+            }
+        }
+        try {
+            val session = openSession(client, agent) { world.root(it) }
+            val turn = async { session.prompt(listOf(ContentBlock.Text("go"))).toList() }
+            val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionPrompt.methodName)
+            agent.sendUpdate(root, announcement)
+            factoryEntered.await()
+            // Waits behind the announcement, whose setup suspends in the factory.
+            agent.sendUpdate(root, text("last"))
+            answerPrompt(agent, request)
+            agent.awaitHandled()
+            releaseFactory.complete(Unit)
+
+            val events = turn.await().map { event ->
+                when (event) {
+                    is Event.SessionUpdateEvent -> event.update
+                    is Event.PromptResponseEvent -> event.response.stopReason
+                }
+            }
+            assertEquals(listOf(announcement, text("last"), StopReason.END_TURN), events)
+            assertEquals(listOf<Any>(TreeOperations.OPENED), world.awaitOperations(root).events.value, "the turn's updates go to its flow only")
+        } finally {
+            releaseFactory.complete(Unit)
+        }
+    }
+
     private suspend fun openSession(client: Client, agent: ScriptedAgentTransport, operations: RecordingOperations): ClientSession =
+        openSession(client, agent) { operations }
+
+    private suspend fun openSession(
+        client: Client,
+        agent: ScriptedAgentTransport,
+        operations: (SessionId) -> ClientSessionOperations,
+    ): ClientSession =
         withContext(Dispatchers.Default) {
-            val opening = async { client.newSession(parameters) { _, _ -> operations } }
+            val opening = async { client.newSession(parameters) { sessionId, _ -> operations(sessionId) } }
             val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
             agent.answer(request, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(SessionId("session")))
             opening.await()

@@ -91,9 +91,12 @@ internal class ClientSessionImpl(
             val promptResponse = AcpMethod.AgentMethods.V1.SessionPrompt(protocol, PromptRequest(sessionId, content, _meta = _meta))
             logger.trace { "Received prompt response: $promptResponse" }
 
-            // after receiving prompt response we immediately close the current prompt channel
-            // and then waiting for draining all the updates that were sent during prompt execution
-            // only after that we emit the PromptResponseEvent to the outbound flow
+            /*
+             * The updates sent before the response have reached the holder, but some may still wait behind a slow
+             * delivery, such as a subagent's setup. Let them reach the turn, then close its channel and drain it, so
+             * the response event comes last.
+             */
+            holder.awaitLiveDeliveries()
             logger.trace { "Closing prompt channel" }
             endTurn(promptSession)
             logger.trace { "Waiting for prompt channel to close" }

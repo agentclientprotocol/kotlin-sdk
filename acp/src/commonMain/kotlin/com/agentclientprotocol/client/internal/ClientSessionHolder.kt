@@ -25,10 +25,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -80,8 +81,8 @@ internal sealed class QueuedItem {
  * The client's slot for one session id, a root or a subagent: buffers its updates, and the opened marker, in one
  * queue until the session is created, then delivers them to it.
  *
- * The queue has one consumer at a time, which closes it to switch to the session. An update that misses the closed
- * queue waits for the consumer and for the late update before it, so the updates keep their arrival order.
+ * The queue has one consumer at a time, which closes it to switch to the session. The updates that miss the closed
+ * queue are then delivered one at a time, in arrival order, after the consumer.
  *
  * @property protocol the connection, for the subagents' `session/cancel`
  * @property openingScope the connection's scope for the subagents' openings, so they don't run on the handler thread
@@ -117,8 +118,8 @@ internal sealed class ClientSessionHolder(
      */
     protected val queue = Channel<QueuedItem>(capacity = Channel.UNLIMITED)
 
-    // The delivery of the last update that missed the closed queue; the next one waits for it.
-    private val lateDeliveries = atomic<Job>(Job().apply { complete() })
+    // Fair, and the handlers reach it in arrival order, so the updates that miss the closed queue keep that order.
+    private val liveDelivery = Mutex()
     private val _subagents = atomic(Subagents())
 
     /**
@@ -300,28 +301,20 @@ internal sealed class ClientSessionHolder(
         if (queue.trySend(item).isSuccess) return true
 
         /*
-         * The common case: the session is open and no late update waits. An announcement takes the chain even then,
-         * because its setup may suspend and the updates after it must wait for it.
+         * The queue is closed by a drain. Wait for it to finish instead of awaiting the session: the holder may be
+         * failed because no opening claimed it, and that must not fail the update.
          */
-        if (item !is QueuedItem.Announcement && _session.isCompleted && lateDeliveries.value.isCompleted) {
-            return deliverToSession(item)
-        }
-
-        /*
-         * The channel is closed by a drain. Wait for it to finish instead of awaiting the session: the holder
-         * may be failed because no initialization claimed it, and that must not fail the notification.
-         * Also wait for the update that missed the channel before this one. Its waiter can resume after this
-         * update arrives, so without the chain this update could overtake it.
-         */
-        val delivered = CompletableDeferred<Unit>()
-        val previous = lateDeliveries.getAndSet(delivered)
-        try {
-            previous.join()
+        return liveDelivery.withLock {
             _session.join()
-            return deliverToSession(item)
-        } finally {
-            delivered.complete(Unit)
+            deliverToSession(item)
         }
+    }
+
+    /**
+     * Waits for the deliveries of [handleOrQueue] that run or wait now.
+     */
+    suspend fun awaitLiveDeliveries() {
+        liveDelivery.withLock {}
     }
 
     private suspend fun deliverToSession(item: QueuedItem): Boolean {

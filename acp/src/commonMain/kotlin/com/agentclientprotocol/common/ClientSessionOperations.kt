@@ -49,6 +49,11 @@ public interface ClientSessionOperations : FileSystemOperations, TerminalOperati
      * failure of `notify` is logged, as for any live update. A subagent session has no opening call, see
      * [com.agentclientprotocol.client.ClientSubagentSession].
      *
+     * The client delivers a session's events one at a time, in arrival order: the next one waits until `notify`
+     * returns, and so do the updates of a running prompt turn. So `notify` must not wait for a later event of its own
+     * session. For example, calling [com.agentclientprotocol.client.ClientSession.prompt] inside `notify` and
+     * collecting its flow there never returns.
+     *
      * On the agent, this sends a [SessionEvent.Update] to the client, and throws [IllegalStateException] for
      * [SessionEvent.Opened], which only the client runtime delivers. Agent code usually calls the `notify` extension
      * that takes a [SessionUpdate].
