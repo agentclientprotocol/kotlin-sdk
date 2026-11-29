@@ -432,6 +432,9 @@ C2 COMMITTED `2f43935` and PUSHED (user 2026-11-29; side effect accepted as is, 
 
 #2 + #3A DECIDED (user 2026-11-29, "let's go": option A fair Mutex per holder replaces `lateDeliveries` + fast path; #2 `prompt()` waits for queued deliveries; KDoc: one at a time, `notify` must not wait for a later update of its own session). Slice DONE, UNCOMMITTED for review (2026-11-29): `ClientSessionHolder.liveDelivery` Mutex (`handleOrQueue`: after failed `trySend`, `withLock { _session.join(); deliverToSession }`), `awaitLiveDeliveries()` called in `prompt()` before `endTurn`; `lateDeliveries`, fast path, announcement special case gone; KDoc on `ClientSessionOperations.notify` (one at a time, must not wait for a later event of its own session); AGENTS.md bullet; +2 tests (fail on old code). Product -2 LOC (+5 KDoc). check green 1st run, apiCheck green, acp.api unchanged. Follow-ups: spec still names `lateDeliveries` (~942-1375); `prompt()` started while the opening queue is open (e.g. from `notify(Opened)`) may have turn updates still queued (pre-existing). User asked (2026-11-29) where the Mutex lives and why not block the read loop: answered (per holder; deadlock on notify->agent request, head-of-line blocking, Protocol layering); offered a researcher to verify the Rust dispatch-loop claim.
 
+#12 DECIDED (user 2026-11-29): "each" — one `CompletableDeferred` of the factory's session replaces the latch; every held cancel is delivered after the factory returns. Slice to run after #2 + #3A is committed (single mode: one uncommitted slice at a time); it goes before queue item 2 (agent child fold folds what remains).
+#19 ASKED 2026-11-29 (orchestrator recommends dropping the window).
+
 Queue (start each only on the user's go-ahead; the user said "don't start new work, only schedule"):
 1. C2 registry entries (design APPROVED by the user 2026-11-29). Fold `SessionsStorage`'s side collections
    (`claims`, `failed`, `closing`) into one entry per id, with a sealed root state that admits no impossible
@@ -1229,4 +1232,4 @@ Notes:
 
 ## Open questions (waiting on the user)
 - Go-ahead for each slice after C2 in the queue under RESUME HERE.
-- #12, #19, Reg 4, Reg 14, Subagent 1, Subagent 4, PP 1 (see RESUME HERE).
+- #19, Reg 4, Reg 14, Subagent 1, Subagent 4, PP 1 (see RESUME HERE).
