@@ -634,6 +634,45 @@ class ClientSessionRegistryTest {
     }
 
     @Test
+    fun `a root failed with its call takes no subagents and serves no request while its cascade runs`() = runTest {
+        val drainEntered = CompletableDeferred<Unit>()
+        val releaseDrain = CompletableDeferred<Unit>()
+        val drainingRegistry = ClientSessionRegistry({ _, update, _ ->
+            if (update == text("root-queued")) {
+                drainEntered.complete(Unit)
+                releaseDrain.await()
+            }
+        }, protocol, openingScope)
+
+        lateinit var childHolder: SubagentSessionHolder
+        val failing = launch {
+            runCatching {
+                drainingRegistry.withOpeningCall<Unit> { call ->
+                    val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+                    drainingRegistry.deliverSessionUpdate(root, announce(child), null)
+                    childHolder = assertNotNull(drainingRegistry.childOrNull(rootHolder, child))
+                    drainingRegistry.deliverSessionUpdate(root, text("root-queued"), null)
+                    throw IllegalStateException("load failed")
+                }
+            }
+        }
+
+        // The cascade waits in the drain of the root's queue, before it reaches the child.
+        drainEntered.await()
+        try {
+            assertFalse(childHolder.isFailed)
+            val refused = assertFailsWith<JsonRpcException> { drainingRegistry.holderForRequest(root) }
+            assertEquals(-32002, refused.code, "a request for the failed root fails at once")
+            drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
+            assertNull(drainingRegistry.childOrNull(childHolder, grandchild), "nothing registers below the failed root")
+        } finally {
+            releaseDrain.complete(Unit)
+        }
+        failing.join()
+        assertTrue(childHolder.isFailed)
+    }
+
+    @Test
     fun `a subagent opening that the failure cascade stops takes no item once its notify returns`() = runTest {
         val handedOn = mutableListOf<SessionUpdate>()
         val drainEntered = CompletableDeferred<Unit>()
