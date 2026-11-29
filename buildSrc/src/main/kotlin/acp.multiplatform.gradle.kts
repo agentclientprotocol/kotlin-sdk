@@ -38,8 +38,10 @@ kotlin {
     wasmJs { nodejs() }
     iosArm64 {}
     iosSimulatorArm64 {}
-    // Future multiplatform targets can be added here without changing the code
-//     linuxX64(); macosX64(); mingwX64()
+    macosArm64()
+    macosX64()
+    linuxX64()
+    mingwX64()
 
     explicitApi = ExplicitApiMode.Strict
     jvmToolchain(21)
