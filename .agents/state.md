@@ -468,7 +468,7 @@ Queue (start each only on the user's go-ahead; the user said "don't start new wo
    `:393` (captured var); plus #17 `ElicitationSessionStore` `counter` + `entries` (site 8).
 5. #13 `PromptSession` (`runningCancels` + `_isCancelRequested`) → `Mutex` over plain fields (site 3).
 6. Site 5 `SubagentPendingPermissions` `signal` + `workState`: gone with #19, else fold (needs #19 decided).
-7. Site 7 v2 agent `SessionWrapper` `_activePrompt` + `_turn` → one `atomic<Job?>`: ASK the user, in or out of the PR.
+7. Site 7 v2 agent `SessionWrapper` `_activePrompt` + `_turn` → one `atomic<Job?>`: OUT of this PR (user 2026-11-29: skip v2, separate PR), with the deferred v2 close items.
 Then: reviewer over the milestone (reviews on), `git grep` for `.agents/` refs, and remind the user to delete
 `.agents/prompt.md`, `.agents/state.md`, `.agents/research/` before the PR merges.
 
@@ -1227,5 +1227,5 @@ Notes:
 
 ## Open questions (waiting on the user)
 - Go-ahead for each slice after C2 in the queue under RESUME HERE.
-- Site 7 (v2 agent): in or out of this PR? ASKED 2026-11-29 (orchestrator recommends out: next v2 PR).
+- #2/#3 ASKED 2026-11-29 (orchestrator recommends A + #2).
 - #2/#3, #12, #19, Reg 4, Reg 14, Subagent 1, Subagent 4, PP 1 (see RESUME HERE).
