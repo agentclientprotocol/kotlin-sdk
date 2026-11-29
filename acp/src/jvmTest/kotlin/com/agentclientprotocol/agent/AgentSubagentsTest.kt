@@ -111,6 +111,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -1105,7 +1106,7 @@ class AgentSubagentsTest {
     }
 
     @Test
-    fun `session cancel while a granted factory runs is delivered once, after it returns`() = withSubagents { f ->
+    fun `each session cancel held while a granted factory runs is delivered after it returns`() = withSubagents { f ->
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         val cancelClients = Channel<ClientSessionOperations>(Channel.UNLIMITED)
         announceProbe(f, cancels)
@@ -1124,21 +1125,143 @@ class AgentSubagentsTest {
                 })
             })
         }
+        try {
+            withTimeout(5.seconds) { announced.await() }
+            f.nextNotification()
+
+            // Two cancels while the factory runs: the probe's cancel proves both were handled, and held.
+            repeat(2) { f.fireCancel(childId) }
+            f.fireCancel(probeId)
+            assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+            assertTrue(cancels.isEmpty)
+            release.complete(Unit)
+            withTimeout(5.seconds) { announcing.await() }
+
+            repeat(2) {
+                assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
+                assertSame(context.client, cancelClients.receive())
+            }
+            f.fireCancel(probeId)
+            assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+            assertTrue(cancels.isEmpty)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `a held session cancel ends without a call when the factory throws`() = withSubagents { f ->
+        val cancels = Channel<SessionId>(Channel.UNLIMITED)
+        announceProbe(f, cancels)
+        val announced = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val announcing = async {
+            runCatching {
+                f.rootSubagents.announce(childId, {
+                    it.client.notify(announcement(childId, granted = true))
+                    announced.complete(Unit)
+                    release.await()
+                    throw RuntimeException("factory failed late")
+                })
+            }
+        }
+        try {
+            withTimeout(5.seconds) { announced.await() }
+            f.nextNotification()
+            val child = assertNotNull(f.agent.subagentOrNull(childId))
+            val held = async(start = CoroutineStart.UNDISPATCHED) { child.cancel() }
+            f.fireCancel(childId)
+            f.fireCancel(probeId)
+            assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+            assertFalse(held.isCompleted, "the cancel waits for the factory")
+
+            release.complete(Unit)
+            assertIs<RuntimeException>(withTimeout(5.seconds) { announcing.await() }.exceptionOrNull())
+
+            withTimeout(5.seconds) { held.await() }
+            f.nextNotification()
+            assertCancelIgnored(f, childId, cancels)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `closing the root while a granted factory runs ends its held cancels before the factory returns`() =
+        withSubagents { f ->
+            val cancels = Channel<SessionId>(Channel.UNLIMITED)
+            announceProbe(f, cancels)
+            val closingContext = f.newRoot(RootSession(closingId))
+            val announced = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val announcing = async {
+                assertNotNull(closingContext.subagents).announce(childId, {
+                    it.client.notify(announcement(childId, granted = true))
+                    announced.complete(Unit)
+                    release.await()
+                    TestSubagent(onCancel = { cancels.send(childId) })
+                })
+            }
+            try {
+                withTimeout(5.seconds) { announced.await() }
+                f.nextNotification()
+                val child = assertNotNull(f.agent.subagentOrNull(childId))
+                val held = async(start = CoroutineStart.UNDISPATCHED) { child.cancel() }
+                f.fireCancel(childId)
+                f.fireCancel(probeId)
+                assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+                assertFalse(held.isCompleted, "the cancel waits for the factory")
+
+                assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
+
+                withTimeout(5.seconds) { held.await() }
+                release.complete(Unit)
+                withTimeout(5.seconds) { announcing.await() }
+                f.fireCancel(probeId)
+                assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+                assertTrue(cancels.isEmpty)
+            } finally {
+                release.complete(Unit)
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a held session cancel is dropped when the root is closed before it resumes`() = withSubagents { f ->
+        val cancels = Channel<SessionId>(Channel.UNLIMITED)
+        val closingContext = f.newRoot(RootSession(closingId))
+        val announced = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val announcing = async {
+            assertNotNull(closingContext.subagents).announce(childId, {
+                it.client.notify(announcement(childId, granted = true))
+                announced.complete(Unit)
+                release.await()
+                TestSubagent(onCancel = { cancels.send(childId) })
+            })
+        }
         withTimeout(5.seconds) { announced.await() }
         f.nextNotification()
+        val child = assertNotNull(f.agent.subagentOrNull(childId))
+        // The held cancel resumes only when this dispatcher runs, after the factory returned and the root closed.
+        val dispatcher = StandardTestDispatcher()
+        val held = async(dispatcher) { child.cancel() }
+        try {
+            dispatcher.scheduler.runCurrent()
+            assertFalse(held.isCompleted, "the cancel waits for the factory")
 
-        // Two cancels while the factory runs: the probe's cancel proves both were handled, and held.
-        repeat(2) { f.fireCancel(childId) }
-        f.fireCancel(probeId)
-        assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
-        assertTrue(cancels.isEmpty)
-        release.complete(Unit)
-        withTimeout(5.seconds) { announcing.await() }
+            release.complete(Unit)
+            withTimeout(5.seconds) { announcing.await() }
+            assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
+            dispatcher.scheduler.runCurrent()
 
-        assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
-        assertSame(context.client, cancelClients.receive())
-        f.awaitCollectionsEnded()
-        assertTrue(cancels.isEmpty)
+            assertTrue(held.isCompleted)
+            assertTrue(cancels.isEmpty)
+        } finally {
+            release.complete(Unit)
+            held.cancel()
+            dispatcher.scheduler.runCurrent()
+        }
     }
 
     @Test

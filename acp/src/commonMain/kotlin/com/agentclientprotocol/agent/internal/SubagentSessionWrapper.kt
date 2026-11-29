@@ -23,7 +23,9 @@ import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,9 +69,10 @@ internal class SubagentSessionWrapper(
     private val _cancelGranted = atomic(false)
 
     /**
-     * Whether the factory is running. Guarded by [lock].
+     * The session the factory returned, or `null` if it threw or the child was removed first. Not completed while the
+     * factory runs.
      */
-    private var factoryRunning = false
+    private val factorySession = CompletableDeferred<AgentSubagentSession?>()
 
     /**
      * The last `state` the child's operations sent while the factory ran, for a factory that throws after the
@@ -78,17 +81,9 @@ internal class SubagentSessionWrapper(
     private var factoryState: StateUpdate? = null
 
     /**
-     * Whether a `session/cancel` arrived while the factory ran with cancel granted, to deliver once it returns.
-     * Guarded by [lock].
-     */
-    private var isCancelLatched = false
-
-    /**
      * The last `state` sent through the session's events. State sent through the client operations isn't seen here.
      */
     private var eventsState: StateUpdate? = null
-
-    private val _session = atomic<AgentSubagentSession?>(null)
 
     override val root: RootSessionWrapper = parent.root
 
@@ -107,9 +102,12 @@ internal class SubagentSessionWrapper(
     val isCancelGranted: Boolean get() = _cancelGranted.value
 
     /**
-     * The session the factory returned, or `null` while the factory runs or after it threw.
+     * The session the factory returned, or `null` while the factory runs, after it threw, or if the child was removed
+     * first.
      */
-    val session: AgentSubagentSession? get() = _session.value
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val session: AgentSubagentSession?
+        get() = if (factorySession.isCompleted) factorySession.getCompleted() else null
 
     /**
      * Throws [IllegalStateException] unless the announcement has been sent and the child is still registered.
@@ -141,8 +139,10 @@ internal class SubagentSessionWrapper(
      */
     suspend fun <S : AgentSubagentSession> announce(factory: AgentSubagentFactory<S>): S {
         val session = try {
-            runFactory(factory)
+            executeWithSession { factory.createSubagent(context) }
         } catch (e: Throwable) {
+            // A held cancel has no session to reach.
+            factorySession.complete(null)
             // Only the caller's own cancellation passes as is: the app's would tear down the caller's scope.
             val callerCancelled = e is CancellationException && !currentCoroutineContext().isActive
             val announced = !dropUnlessAnnounced()
@@ -154,6 +154,7 @@ internal class SubagentSessionWrapper(
                 else -> IllegalStateException("Subagent $sessionId is not announced: its factory failed", e)
             }
         }
+        factorySession.complete(session)
 
         if (dropUnlessAnnounced()) {
             throw IllegalStateException(
@@ -162,32 +163,6 @@ internal class SubagentSessionWrapper(
         }
 
         root.startAfterReplay { startCollection(session) }
-        return session
-    }
-
-    /**
-     * Runs the factory, then makes its session the target of `session/cancel` and delivers a cancel latched meanwhile.
-     */
-    private suspend fun <S : AgentSubagentSession> runFactory(factory: AgentSubagentFactory<S>): S {
-        synchronized(lock) { factoryRunning = true }
-        val session = try {
-            executeWithSession { factory.createSubagent(context) }
-        } catch (e: Throwable) {
-            synchronized(lock) {
-                factoryRunning = false
-                // There is no session for a latched cancel to reach.
-                isCancelLatched = false
-            }
-            throw e
-        }
-
-        // One step, so a session/cancel either is latched or finds the session.
-        val cancelLatched = synchronized(lock) {
-            factoryRunning = false
-            _session.value = session
-            isCancelLatched.also { isCancelLatched = false }
-        }
-        if (cancelLatched) deliverLatchedCancel(session)
         return session
     }
 
@@ -221,6 +196,8 @@ internal class SubagentSessionWrapper(
                 Phase.DROPPED, Phase.REMOVED -> {}
             }
         }
+        // Ends the cancels held for a factory that may never return.
+        factorySession.complete(null)
     }
 
     /**
@@ -271,46 +248,25 @@ internal class SubagentSessionWrapper(
     }
 
     /**
-     * Serves `session/cancel` for this child: calls [AgentSubagentSession.cancel] while the grant is in effect,
-     * latches it while the factory runs, and otherwise ignores it, because a notification can't get an error.
+     * Serves `session/cancel` for this child: calls [AgentSubagentSession.cancel] while the grant is in effect, waiting
+     * for the factory's session if the factory still runs, and otherwise ignores it, because a notification can't get
+     * an error.
      */
     suspend fun cancel() {
-        val session = _session.value ?: latchCancel() ?: return
-        if (!isCancelGranted) {
-            logger.info { "Ignoring session/cancel for subagent $sessionId: cancel is not granted" }
-            return
+        // Checked on arrival, before anything suspends, so a cancel without a grant is never held.
+        if (!isCancelGranted) return ignoreCancel("cancel is not granted")
+        if (!factorySession.isCompleted) {
+            logger.info { "Holding session/cancel for subagent $sessionId until its factory returns" }
         }
+
+        val session = factorySession.await() ?: return ignoreCancel("it has no session")
+        // A held cancel may find the grant revoked or the child gone.
+        if (!isCancelGranted || !isAnnounced) return ignoreCancel("cancel is no longer granted or it is removed")
         callCancel(session)
     }
 
-    /**
-     * Latches a `session/cancel` that found no session if the factory runs with cancel granted. Returns the session if
-     * the factory returned it meanwhile.
-     */
-    private fun latchCancel(): AgentSubagentSession? {
-        val latched = synchronized(lock) {
-            _session.value?.let { return it }
-            if (factoryRunning && _cancelGranted.value) isCancelLatched = true
-            isCancelLatched
-        }
-        logger.info {
-            if (latched) "Deferring session/cancel for subagent $sessionId until its factory returns"
-            else "Ignoring session/cancel for subagent $sessionId: it has no session"
-        }
-        return null
-    }
-
-    /**
-     * Delivers a `session/cancel` latched while the factory ran, if the cancel grant is still in effect.
-     */
-    private fun deliverLatchedCancel(session: AgentSubagentSession) {
-        root.subtreeScope.launch(asContextElement() + CoroutineName("Subagent $sessionId cancel")) {
-            if (!isCancelGranted) {
-                logger.info { "Dropping the session/cancel latched for subagent $sessionId: cancel is no longer granted" }
-                return@launch
-            }
-            callCancel(session)
-        }
+    private fun ignoreCancel(reason: String) {
+        logger.info { "Ignoring session/cancel for subagent $sessionId: $reason" }
     }
 
     private suspend fun callCancel(session: AgentSubagentSession) {
@@ -384,7 +340,7 @@ internal class SubagentSessionWrapper(
             throw e
         }
 
-        if (isLive && factoryRunning) factoryState = update.state.update(factoryState)
+        if (isLive && !factorySession.isCompleted) factoryState = update.state.update(factoryState)
         _phase.value = Phase.ANNOUNCED
     }
 }

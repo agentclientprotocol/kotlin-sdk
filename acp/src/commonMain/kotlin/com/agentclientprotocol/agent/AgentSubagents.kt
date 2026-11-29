@@ -85,9 +85,9 @@ public interface AgentSubagentSession {
      * through [events]. The SDK does not stop the collection.
      *
      * A cancel that arrives with no grant in effect is ignored. One that arrives with a grant in effect while the
-     * child's [AgentSubagentFactory.createSubagent] still runs is held until the factory returns this session, and
-     * then delivered once, outside the call to [AgentSubagents.announce], if a grant is still in effect. It is
-     * dropped if the factory throws.
+     * child's [AgentSubagentFactory.createSubagent] still runs is held until the factory returns this session. Each
+     * held cancel is then delivered, outside the call to [AgentSubagents.announce], if a grant is still in effect and
+     * the child is still registered. It is dropped if the factory throws.
      *
      * A grant sent while the root replays is never in effect (see [AgentSubagents]): to enable cancel for a
      * replayed child, send a fresh grant, for example through [events].
