@@ -162,7 +162,7 @@ class ClientSubagentSessionTest {
 
     private fun claimedRoot(): RootSessionHolder {
         val root = rootHolder()
-        assertTrue(root.claimForOpening(replayRequested = false, rootParameters))
+        root.recordOpening(replayRequested = false, rootParameters)
         return root
     }
 
@@ -577,20 +577,20 @@ class ClientSubagentSessionTest {
     fun `a root session has no subagents and its directories come from its parameters`() {
         val holder = rootHolder()
         val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList(), additionalDirectories = listOf("/lib"))
-        assertTrue(holder.claimForOpening(replayRequested = false, parameters))
+        holder.recordOpening(replayRequested = false, parameters)
         val root = rootSession(holder, parameters)
 
         assertTrue(root.subagents.isEmpty())
         assertEquals("/project", root.cwd)
         assertEquals(listOf("/lib"), root.additionalDirectories)
-        assertSame(parameters, holder.phase.opening?.parameters, "a child can read the parameters before the root session exists")
+        assertEquals("/project", holder.sessionCwd(), "a child can read the parameters before the root session exists")
     }
 
     @Test
     fun `a root session opened without additional directories reports an empty list`() {
         val holder = rootHolder()
         val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        assertTrue(holder.claimForOpening(replayRequested = false, parameters))
+        holder.recordOpening(replayRequested = false, parameters)
 
         assertEquals(emptyList(), rootSession(holder, parameters).additionalDirectories)
     }
@@ -599,7 +599,7 @@ class ClientSubagentSessionTest {
     fun `the root's subagents are the holder's list in announcement order and an earlier read stays unchanged`() {
         val holder = rootHolder()
         val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        assertTrue(holder.claimForOpening(replayRequested = false, parameters))
+        holder.recordOpening(replayRequested = false, parameters)
         val first = child(id = "first", parent = holder)
         val second = child(id = "second", parent = holder)
 
@@ -701,7 +701,7 @@ class ClientSubagentSessionTest {
         val child = setUpChild(parent = root, operations = operations)
 
         val rootSession = rootSession(root, rootParameters)
-        assertTrue(root.markOpened(NewSessionResponse(SessionId("root"))))
+        assertTrue(root.queueOpened(NewSessionResponse(SessionId("root"))))
         root.completeOpening(rootSession, root.drainHistory(rootSession))
         child.holder.markOpened(applyHeld = true)
         child.holder.session.await()
@@ -710,7 +710,7 @@ class ClientSubagentSessionTest {
 
     private data class Child(val holder: SubagentSessionHolder, val session: ClientSubagentSession)
 
-    private fun rootHolder() = RootSessionHolder(SessionId("root"), protocol, scope, { _, _ -> true }, { emptyList() })
+    private fun rootHolder() = RootSessionHolder(SessionId("root"), protocol, scope, { _, _ -> true })
 
     private fun rootSession(holder: RootSessionHolder, parameters: SessionCreationParameters) = ClientSessionImpl(
         client = Client(protocol),

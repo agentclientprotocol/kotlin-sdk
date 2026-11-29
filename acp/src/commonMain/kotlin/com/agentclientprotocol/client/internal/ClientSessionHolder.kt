@@ -197,7 +197,7 @@ internal sealed class ClientSessionHolder(
      * otherwise.
      */
     protected fun resolveHeldSubagentState() {
-        val applyHeld = root.phase.appliesHeldState
+        val applyHeld = root.appliesHeldState
         for (child in subagents) child.onParentOpened(applyHeld)
     }
 

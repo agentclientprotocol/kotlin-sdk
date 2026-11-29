@@ -7,16 +7,15 @@ import com.agentclientprotocol.client.BaseClientSession
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientSession
 import com.agentclientprotocol.client.GlobalSessionUpdateHandler
-import com.agentclientprotocol.client.internal.RootSessionHolder.Stage
 import com.agentclientprotocol.client.internal.SubagentSessionHolder.OpeningState
 import com.agentclientprotocol.common.SessionCreationParameters
+import com.agentclientprotocol.model.AcpCreatedSessionResponse
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
-import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
@@ -51,20 +50,42 @@ internal class ClientSessionRegistry(
     private val subagentScope: CoroutineScope,
 ) {
     /**
-     * The registry's state in one value, so each rule that spans the tree, the map and a close is one update.
+     * One run of [withOpeningCall]. Its identity is all it has: a claim records it, and a claim needs it running.
+     */
+    class OpeningCall internal constructor()
+
+    /**
+     * A root's claim by an opening call.
      *
+     * @property call the call that claimed the root, or `null` once that call succeeded, so the root is open
+     * @property answered whether the call's answer has queued the root's opened marker
+     */
+    private data class Claim(val call: OpeningCall?, val answered: Boolean = false)
+
+    /**
+     * The registry's state in one value, so each rule that spans the tree, the map, the openings and a close is one
+     * update. The sets and [claims] hold only trees in [sessions], since each add checks the owner in its update and
+     * [withoutTree] drops a tree's entries.
+     *
+     * @property openingCalls the running opening calls; while there is one, unknown ids get speculative root holders
      * @property sessions the holder that owns each id. It iterates in insertion order, so parents come before their
      * children.
+     * @property claims the roots that an opening call claimed; a failed call's claim stays until its tree leaves the map
      * @property failed the holders in the map that are failing or failed, and so take no children
      * @property closing the roots in the map whose close has started; a failed close leaves its root here
      */
     private data class SessionsStorage(
-        val openingCallsCount: Int = 0,
+        val openingCalls: PersistentSet<OpeningCall> = persistentSetOf(),
         val sessions: PersistentMap<SessionId, ClientSessionHolder> = persistentMapOf(),
+        val claims: PersistentMap<RootSessionHolder, Claim> = persistentMapOf(),
         val failed: PersistentSet<ClientSessionHolder> = persistentSetOf(),
         val closing: PersistentSet<RootSessionHolder> = persistentSetOf(),
     ) {
         fun owns(holder: ClientSessionHolder): Boolean = sessions[holder.sessionId] === holder
+
+        fun isAnswered(root: RootSessionHolder): Boolean = claims[root]?.answered == true
+
+        fun claimedBy(call: OpeningCall): List<RootSessionHolder> = claims.filterValues { it.call === call }.keys.toList()
 
         fun childOrNull(parent: ClientSessionHolder, id: SessionId): SubagentSessionHolder? =
             (sessions[id] as? SubagentSessionHolder)?.takeIf { it.parent === parent }
@@ -89,17 +110,27 @@ internal class ClientSessionRegistry(
                     if (map[root.sessionId] === root) map.remove(root.sessionId)
                     for (holder in descendants) map.remove(holder.sessionId)
                 },
+                claims = claims.remove(root),
                 failed = failed.removeAll { it.root === root },
                 closing = closing.remove(root),
             )
         }
 
         /**
-         * The root holders that no opening completed. Called only as the last opening ends, so no opening can complete
-         * one meanwhile.
+         * Without [call]. Its claims become open roots if it succeeded, and stay for their cascade if it failed. As the
+         * last call ends, the unclaimed roots, which no opening owns, leave the map.
          */
-        fun hangingRoots(): List<RootSessionHolder> =
-            sessions.values.filterIsInstance<RootSessionHolder>().filter { !it.session.isCompleted }
+        fun withoutCall(call: OpeningCall, succeeded: Boolean): SessionsStorage {
+            val ended = copy(
+                openingCalls = openingCalls.remove(call),
+                claims = if (succeeded) claims.mutate { map -> claimedBy(call).forEach { map[it] = map.getValue(it).copy(call = null) } } else claims,
+            )
+            if (ended.openingCalls.isNotEmpty()) return ended
+            val unclaimed = ended.unclaimedRoots()
+            return ended.copy(sessions = sessions.mutate { map -> unclaimed.forEach { map.remove(it.sessionId) } })
+        }
+
+        fun unclaimedRoots(): List<RootSessionHolder> = sessions.values.filterIsInstance<RootSessionHolder>().filter { it !in claims }
     }
 
     private val _sessions = atomic(SessionsStorage())
@@ -112,24 +143,25 @@ internal class ClientSessionRegistry(
         val current = _sessions.value
         // Fast path for the common case of an already registered session.
         current.sessions[sessionId]?.let { return it }
-        if (current.openingCallsCount == 0) return null
+        if (current.openingCalls.isEmpty()) return null
 
-        // Built at most once, however often the update reruns.
-        val speculative by lazy(LazyThreadSafetyMode.NONE) {
-            RootSessionHolder(sessionId, protocol, subagentScope, ::failSubagentTree, ::descendantsOf)
-        }
+        val speculative = speculativeHolder(sessionId)
         return _sessions.updateAndGet { storage ->
-            if (sessionId in storage.sessions || storage.openingCallsCount == 0) storage
-            else storage.copy(sessions = storage.sessions.put(sessionId, speculative))
+            if (sessionId in storage.sessions || storage.openingCalls.isEmpty()) storage
+            else storage.copy(sessions = storage.sessions.put(sessionId, speculative.value))
         }.sessions[sessionId]
     }
+
+    /**
+     * A root holder for [sessionId], built at most once however often an update that adds it reruns.
+     */
+    private fun speculativeHolder(sessionId: SessionId): Lazy<RootSessionHolder> =
+        lazy(LazyThreadSafetyMode.NONE) { RootSessionHolder(sessionId, protocol, subagentScope, ::failSubagentTree) }
 
     /**
      * Returns the subagent [id] registered under [parent], failed or not, or `null`.
      */
     fun childOrNull(parent: ClientSessionHolder, id: SessionId): SubagentSessionHolder? = _sessions.value.childOrNull(parent, id)
-
-    private fun descendantsOf(root: RootSessionHolder): List<SubagentSessionHolder> = _sessions.value.descendantsOf(root)
 
     /**
      * Whether [root] still owns its id, so a `session/close` for that id reaches the session that [root] serves. A
@@ -141,13 +173,13 @@ internal class ClientSessionRegistry(
      * Marks [root] closing, then answers the current and later permission requests of the root and of every subagent
      * below it with `cancelled`. The root stays closing if the close fails, and a second call changes nothing.
      *
-     * @throws IllegalStateException if the root isn't answered yet
+     * @throws IllegalStateException if the root still owns its id but isn't answered yet
      */
     fun markClosing(root: RootSessionHolder) {
-        // An answer is final, so this check can't go stale.
-        check(root.phase.isAtLeast(Stage.ANSWERED)) { "Root session ${root.sessionId} is closed before its answer" }
         val before = _sessions.getAndUpdate { storage ->
-            if (storage.owns(root)) storage.copy(closing = storage.closing.add(root)) else storage
+            if (!storage.owns(root)) return@getAndUpdate storage
+            check(storage.isAnswered(root)) { "Root session ${root.sessionId} is closed before its answer" }
+            storage.copy(closing = storage.closing.add(root))
         }
 
         // A subagent registered after the update sees the mark and closes its own permissions.
@@ -203,17 +235,19 @@ internal class ClientSessionRegistry(
      *
      * @throws JsonRpcException with `-32002` if no such holder owns the id
      */
-    fun holderForRequest(sessionId: SessionId): ClientSessionHolder =
-        when (val registered = _sessions.value.sessions[sessionId]) {
+    fun holderForRequest(sessionId: SessionId): ClientSessionHolder {
+        val current = _sessions.value
+        return when (val registered = current.sessions[sessionId]) {
             /*
              * Don't create a holder or serve an unclaimed one: a wait for it would last until the last opening
              * ends, and a holder made here would block a later subagent with this id. The Rust SDK fails such a
              * request at once too.
              */
-            is RootSessionHolder -> registered.takeIf { it.phase.isAtLeast(Stage.CLAIMED) }
+            is RootSessionHolder -> registered.takeIf { it in current.claims }
             is SubagentSessionHolder -> registered
             null -> null
         } ?: throw JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, "Session $sessionId not found")
+    }
 
     /**
      * Returns the session [sessionId] for a request of the agent, waiting until its opening finishes.
@@ -263,21 +297,21 @@ internal class ClientSessionRegistry(
 
         val registered = childOrNull(parent, update.sessionId)
         if (registered != null) {
-            feedSubagentPermissions(parent, registered, update)
+            feedSubagentPermissions(registered, update)
             return QueuedItem.Patch(update, meta, registered)
         }
 
         val child = registerChild(parent, update.sessionId) ?: return QueuedItem.Update(update, meta)
-        feedSubagentPermissions(parent, child, update)
+        feedSubagentPermissions(child, update)
         return QueuedItem.Announcement(update, meta, child)
     }
 
     /**
      * Feeds a subagent's `state` to its permission requests in wire order, which the parent's consumer can lag behind.
      */
-    private fun feedSubagentPermissions(parent: ClientSessionHolder, child: SubagentSessionHolder, update: SessionUpdate.SubagentUpdate) {
+    private fun feedSubagentPermissions(child: SubagentSessionHolder, update: SessionUpdate.SubagentUpdate) {
         if (update.state != MaybeUndefined.Undefined) {
-            child.permissions.onState(update.state.valueOrNull(), live = parent.root.phase.isAtLeast(Stage.ANSWERED))
+            child.permissions.onState(update.state.valueOrNull(), live = _sessions.value.isAnswered(child.root))
         }
     }
 
@@ -287,7 +321,7 @@ internal class ClientSessionRegistry(
      * @return the child's holder, or `null` if it didn't enter the session map, so the announcement is a plain update
      */
     private fun registerChild(parent: ClientSessionHolder, childId: SessionId): SubagentSessionHolder? {
-        val child = SubagentSessionHolder(childId, parent) // takes the root's opened marker if answered
+        val child = SubagentSessionHolder(childId, parent)
         val root = parent.root
         fun SessionsStorage.parentLive() = owns(root) && parent !in failed
         fun SessionsStorage.accepts() = parentLive() && childId !in sessions
@@ -307,38 +341,91 @@ internal class ClientSessionRegistry(
         }
 
         /*
-         * This runs on the read loop before the next message, so no permission request of the child reaches the app
-         * first.
+         * This runs on the read loop before the next message, so the marker comes before any update of the child, and
+         * no permission request of the child reaches the app first. The answer's walk queues the marker of a child
+         * registered before it, so each child gets one.
          */
+        if (before.isAnswered(root)) child.markOpened(applyHeld = root.appliesHeldState)
         if (root in before.closing) child.permissions.close()
         return child
     }
 
     /**
-     * Claims the holder of [sessionId] for `session/load` or `session/resume`, before the request goes out. Must run
-     * under [withOpeningCall], so that the holder exists.
+     * Claims the holder of [sessionId] for `session/load` or `session/resume` by [call], before the request goes out.
+     *
+     * @throws IllegalStateException if the id is open, being opened or a subagent's
      */
     fun claimBeforeRequest(
+        call: OpeningCall,
         sessionId: SessionId,
         replayRequested: Boolean,
         parameters: SessionCreationParameters,
-    ): RootSessionHolder {
-        val sessionHolder = getOrCreateSessionHolderOrNull(sessionId) ?: acpFail("Session $sessionId not found")
-        check(sessionHolder is RootSessionHolder && sessionHolder.claimForOpening(replayRequested, parameters)) {
-            "Session $sessionId is already open or being opened"
+    ): RootSessionHolder =
+        claim(call, sessionId, replayRequested, parameters) ?: error("Session $sessionId is already open or being opened")
+
+    /**
+     * Claims the holder of [sessionId] for `session/new` or `session/fork` by [call], whose answer first names the id.
+     * Returns `null` if the id is taken or [call] has ended.
+     *
+     * It runs in the call's response hook, so it must not block.
+     */
+    fun claimOnAnswer(call: OpeningCall, sessionId: SessionId, parameters: SessionCreationParameters): RootSessionHolder? =
+        claim(call, sessionId, replayRequested = false, parameters)
+
+    /**
+     * Records the claim of [sessionId] by the running [call]: of an unclaimed root holder, or of a new one if the id is
+     * free. The winner then stores the call's parameters, which outlive the claim.
+     */
+    private fun claim(
+        call: OpeningCall,
+        sessionId: SessionId,
+        replayRequested: Boolean,
+        parameters: SessionCreationParameters,
+    ): RootSessionHolder? {
+        val speculative = speculativeHolder(sessionId)
+        fun SessionsStorage.claimable(): RootSessionHolder? =
+            (sessions[sessionId] ?: speculative.value).let { it as? RootSessionHolder }
+                ?.takeIf { call in openingCalls && it !in claims }
+
+        val before = _sessions.getAndUpdate { storage ->
+            val holder = storage.claimable() ?: return@getAndUpdate storage
+            storage.copy(sessions = storage.sessions.put(sessionId, holder), claims = storage.claims.put(holder, Claim(call)))
         }
-        return sessionHolder
+        val claimed = before.claimable() ?: return null
+        claimed.recordOpening(replayRequested, parameters)
+        return claimed
     }
 
     /**
-     * Claims the holder of [sessionId] for `session/new` or `session/fork`, whose answer first names the id. Returns
-     * `null` if the id is taken.
-     *
-     * It runs in the call's response hook, so it must not block, and under [withOpeningCall].
+     * Returns the root holder of [sessionId] if [call] claimed it.
      */
-    fun claimOnAnswer(sessionId: SessionId, parameters: SessionCreationParameters): RootSessionHolder? {
-        val sessionHolder = getOrCreateSessionHolderOrNull(sessionId) as? RootSessionHolder ?: return null
-        return sessionHolder.takeIf { it.claimForOpening(replayRequested = false, parameters) }
+    fun claimedRootOrNull(call: OpeningCall, sessionId: SessionId): RootSessionHolder? {
+        val current = _sessions.value
+        return (current.sessions[sessionId] as? RootSessionHolder)?.takeIf { current.claims[it]?.call === call }
+    }
+
+    /**
+     * Marks the claimed [root] answered, puts its opened marker with [response] after every update queued so far, and
+     * puts a marker into the queue of every subagent below it.
+     *
+     * It runs in the opening call's response hook, so it must not suspend, block or throw.
+     *
+     * @return `false` if no marker was queued: the root has no claim, was already answered, or its holder failed
+     */
+    fun markOpened(root: RootSessionHolder, response: AcpCreatedSessionResponse): Boolean {
+        val before = _sessions.getAndUpdate { storage ->
+            val claim = storage.claims[root]
+            if (claim == null || claim.answered) storage
+            else storage.copy(claims = storage.claims.put(root, claim.copy(answered = true)))
+        }
+        if (root !in before.claims || before.isAnswered(root)) return false
+        // A failed holder's queue is closed, and its tree is on its way out of the map.
+        if (!root.queueOpened(response)) return false
+
+        // A subagent's opening closes its queue only after this marker; a failed one's is closed and skipped.
+        val applyHeld = root.appliesHeldState
+        for (child in before.descendantsOf(root)) child.markOpened(applyHeld)
+        return true
     }
 
     private suspend fun handleUnconnectedSessionUpdate(sessionId: SessionId, update: SessionUpdate, _meta: JsonElement?) {
@@ -361,7 +448,8 @@ internal class ClientSessionRegistry(
     }
 
     /**
-     * Fails the subagent [child] and every subagent below it. They keep their ids until their root's tree is removed.
+     * Fails the subagent [child] and every subagent below it. They keep their ids until their root's tree is removed,
+     * so the parent's later `subagent_update`s for them don't announce a second holder and no opening claims the ids.
      *
      * @return `false` if the opening of [child] was already completing or stopped, so this failed nothing
      */
@@ -419,42 +507,45 @@ internal class ClientSessionRegistry(
     }
 
     /**
-     * Runs the opening call [block], so that while it runs, early updates for unknown ids get speculative holders.
-     * When the last one ends, the root holders that no opening completed are removed and failed.
+     * Runs the opening call [block] with its token. While it runs, early updates for unknown ids get speculative
+     * holders, and only then can it claim a root.
+     *
+     * When [block] throws, the roots it claimed are failed with its failure, wrapped, so an agent request waiting for
+     * such a session gets an internal error (-32603) rather than cancelled (-32800) for a bare `CancellationException`.
+     * The caller gets the original failure. When the last call ends, the root holders that no opening claimed are
+     * removed and failed.
      */
-    suspend fun <T> withOpeningCall(block: suspend () -> T): T {
-        _sessions.update { it.copy(openingCallsCount = it.openingCallsCount + 1) }
-        try {
-            return block()
-        } finally {
-            val before = _sessions.getAndUpdate { storage ->
-                when (storage.openingCallsCount) {
-                    0 -> storage
-                    /*
-                     * No opening runs any more, so an incomplete root holder belongs to no session. Subagent holders
-                     * are exempt: they end with their own setup or with their parent.
-                     */
-                    1 -> storage.copy(
-                        openingCallsCount = 0,
-                        sessions = storage.sessions.mutate { map -> storage.hangingRoots().forEach { map.remove(it.sessionId) } },
-                    )
-                    else -> storage.copy(openingCallsCount = storage.openingCallsCount - 1)
-                }
-            }
-            if (before.openingCallsCount == 0) {
-                logger.error { "Assertion failed: openingCallsCount should be positive, got 0" }
-            }
-            /*
-             * The same roots that the update removed: a root out of the map can't be claimed, so its completion can't
-             * change meanwhile.
-             */
-            val hangingSessions = if (before.openingCallsCount == 1) before.hangingRoots() else emptyList()
-            for (holder in hangingSessions) {
-                logger.trace { "Removing hanging session ${holder.sessionId}" }
-                // No opening claimed it, so its buffered updates are unconnected after all.
-                failRootTree(holder, AcpExpectedError("Session ${holder.sessionId} not found"))
-            }
+    suspend fun <T> withOpeningCall(block: suspend (OpeningCall) -> T): T {
+        val call = OpeningCall()
+        _sessions.update { it.copy(openingCalls = it.openingCalls.add(call)) }
+        val result = try {
+            block(call)
+        } catch (throwable: Throwable) {
+            endOpeningCall(call, throwable)
+            throw throwable
         }
+        endOpeningCall(call, failure = null)
+        return result
     }
 
+    /**
+     * Ends [call] in one update, after which a late response hook of the call claims nothing, then fails what that
+     * update left without an owner.
+     */
+    private suspend fun endOpeningCall(call: OpeningCall, failure: Throwable?): Unit = withContext(NonCancellable) {
+        val before = _sessions.getAndUpdate { it.withoutCall(call, succeeded = failure == null) }
+        if (failure != null) {
+            for (holder in before.claimedBy(call)) {
+                failRootTree(holder, IllegalStateException("Failed to create session ${holder.sessionId}", failure))
+            }
+        }
+
+        if (before.openingCalls.size > 1) return@withContext
+        // The same roots that the update removed: a root out of the map can't be claimed any more.
+        for (holder in before.unclaimedRoots()) {
+            logger.trace { "Removing hanging session ${holder.sessionId}" }
+            // No opening claimed it, so its buffered updates are unconnected after all.
+            failRootTree(holder, AcpExpectedError("Session ${holder.sessionId} not found"))
+        }
+    }
 }

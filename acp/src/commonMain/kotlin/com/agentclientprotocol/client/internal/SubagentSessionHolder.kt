@@ -4,7 +4,6 @@ package com.agentclientprotocol.client.internal
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientSubagentSession
-import com.agentclientprotocol.client.internal.RootSessionHolder.Stage
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.common.notify
@@ -69,12 +68,6 @@ internal class SubagentSessionHolder(
     private val _subagent = atomic<ClientSubagentSession?>(null)
 
     override val permissions: SubagentPendingPermissions = SubagentPendingPermissions()
-
-    init {
-        // After the root's answer, the opened marker is the first item, queued before the holder is reachable.
-        val phase = root.phase
-        if (phase.isAtLeast(Stage.ANSWERED)) markOpened(applyHeld = phase.appliesHeldState)
-    }
 
     override val root: RootSessionHolder get() = parent.root
 

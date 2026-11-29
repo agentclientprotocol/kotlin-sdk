@@ -621,6 +621,8 @@ public class Client(
      * opening of the id fails before it sends its own. Otherwise the hook claims the id that [sessionIdOf] reads from
      * the answer. Exactly one of [earlyOperations] and [factory] is set: [earlyOperations], which need [knownId], get
      * the updates as they arrive; [factory] creates the operations after the answer, and the updates wait for them.
+     *
+     * A failure, cancellation included, fails the claimed holder when the opening call ends.
      */
     private suspend fun <R : AcpCreatedSessionResponse> openSession(
         sessionParameters: SessionCreationParameters,
@@ -629,53 +631,36 @@ public class Client(
         earlyOperations: ClientSessionOperations? = null,
         factory: ClientOperationsFactory? = null,
         request: suspend (onResponse: (R) -> Unit) -> R,
-    ): ClientSession = sessions.withOpeningCall {
-        // Inside the opening call, so that a load or resume of an id this client doesn't hold yet finds a holder.
-        val claimed = ClaimedHolder(knownId?.let { sessions.claimBeforeRequest(it.sessionId, it.replayRequested, sessionParameters) })
-        try {
-            coroutineScope {
-                val earlyDelivery = earlyOperations?.let { operations ->
-                    val sessionHolder = checkNotNull(claimed.value)
-                    // Without `callApp`, the app's cancellation would end this child without failing the scope.
-                    async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
-                }
-
-                val sessionResponse = request { response ->
-                    val sessionHolder = claimed.value
-                        ?: sessions.claimOnAnswer(sessionIdOf(response), sessionParameters).also { claimed.value = it }
-                    sessionHolder?.markOpened(response)
-                }
-                val sessionId = sessionIdOf(sessionResponse)
-                // A normal return means the hook has run.
-                val sessionHolder = claimed.value ?: error("Session $sessionId is already open or being opened")
-
-                val operations = earlyOperations ?: callApp("createClientOperations") {
-                    checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
-                }
-                val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
-                val opened = if (earlyDelivery != null) {
-                    val opened = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
-                    sessionHolder.applyEarlyState(session)
-                    opened
-                } else {
-                    sessionHolder.drainHistory(session)
-                }
-                sessionHolder.completeOpening(session, opened)
-                session
+    ): ClientSession = sessions.withOpeningCall { call ->
+        val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
+        coroutineScope {
+            val earlyDelivery = earlyOperations?.let { operations ->
+                val sessionHolder = checkNotNull(claimedBeforeRequest)
+                // Without `callApp`, the app's cancellation would end this child without failing the scope.
+                async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
             }
-        } catch (throwable: Throwable) {
-            /*
-             * The only place an opening fails its holder. The hook may have claimed one, and queued its marker, before a
-             * cancellation won; failing the holder drops the marker. A hook that runs after this read, as while the
-             * connection closes, leaves its holder to the reaping at the end of the last opening call.
-             *
-             * Wrapped, so an agent request waiting for the session gets an internal error (-32603) rather than
-             * cancelled (-32800) for a bare `CancellationException`. The caller gets the original failure.
-             */
-            claimed.value?.let { holder ->
-                sessions.failRootTree(holder, IllegalStateException("Failed to create session ${holder.sessionId}", throwable))
+
+            val sessionResponse = request { response ->
+                val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
+                sessionHolder?.let { sessions.markOpened(it, response) }
             }
-            throw throwable
+            val sessionId = sessionIdOf(sessionResponse)
+            // A normal return means the hook has run.
+            val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
+
+            val operations = earlyOperations ?: callApp("createClientOperations") {
+                checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
+            }
+            val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
+            val opened = if (earlyDelivery != null) {
+                val opened = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
+                sessionHolder.applyEarlyState(session)
+                opened
+            } else {
+                sessionHolder.drainHistory(session)
+            }
+            sessionHolder.completeOpening(session, opened)
+            session
         }
     }
 
@@ -722,20 +707,6 @@ public class Client(
  * @property replayRequested whether the call asks for a replay of the history, which only `session/load` does
  */
 private class KnownSessionId(val sessionId: SessionId, val replayRequested: Boolean)
-
-/**
- * The holder that an opening call has claimed, if any. The response hook may set it on the read loop while the
- * caller's failure path reads it.
- */
-private class ClaimedHolder(initial: RootSessionHolder?) {
-    private val holder = atomic(initial)
-
-    var value: RootSessionHolder?
-        get() = holder.value
-        set(value) {
-            holder.value = value
-        }
-}
 
 private inline fun <reified TInterface> sessionMethodNotFound(method: AcpMethod): Nothing {
     jsonRpcMethodNotFound("Session object does not implement ${TInterface::class.simpleName} to handle method $method")

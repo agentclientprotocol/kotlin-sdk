@@ -1,7 +1,6 @@
 package com.agentclientprotocol.client.internal
 
 import com.agentclientprotocol.annotations.UnstableApi
-import com.agentclientprotocol.client.internal.RootSessionHolder.Stage
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
@@ -30,9 +29,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -110,7 +107,7 @@ class ClientSessionHolderTest {
     fun `early delivery hands the queued updates and the arriving updates to the operations in arrival order`() = runTest {
         val holder = holder()
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
-        assertTrue(holder.claimForOpening(replayRequested = true, parameters))
+        holder.recordOpening(replayRequested = true, parameters)
 
         val operations = RecordingOperations()
         val delivery = async { holder.deliverEarly(operations) }
@@ -118,7 +115,7 @@ class ClientSessionHolderTest {
         assertEquals(listOf<SessionUpdate>(queuedUpdate), operations.updates)
 
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-        assertTrue(holder.markOpened(response))
+        assertTrue(holder.queueOpened(response))
         assertSame(response, delivery.await()?.response)
         assertEquals(listOf<SessionUpdate>(queuedUpdate, lateUpdate), operations.updates)
     }
@@ -128,12 +125,12 @@ class ClientSessionHolderTest {
         val holder = holder()
         val releaseFirst = CompletableDeferred<Unit>()
         val operations = RecordingOperations(beforeEach = { update -> if (update == queuedUpdate) releaseFirst.await() })
-        assertTrue(holder.claimForOpening(replayRequested = true, parameters))
+        holder.recordOpening(replayRequested = true, parameters)
         val delivery = launch { holder.deliverEarly(operations) }
 
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-        holder.markOpened(response)
+        holder.queueOpened(response)
         runCurrent()
         assertTrue(operations.updates.isEmpty(), "the second update must wait until the operations return from the first")
 
@@ -145,11 +142,11 @@ class ClientSessionHolderTest {
     @Test
     fun `early delivery stops at the marker without delivering it and leaves the later updates queued`() = runTest {
         val holder = holder()
-        assertTrue(holder.claimForOpening(replayRequested = false, parameters))
+        holder.recordOpening(replayRequested = false, parameters)
         val operations = RecordingOperations()
 
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
-        assertTrue(holder.markOpened(response))
+        assertTrue(holder.queueOpened(response))
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
 
         assertSame(response, holder.deliverEarly(operations)?.response)
@@ -179,9 +176,9 @@ class ClientSessionHolderTest {
     @Test
     fun `a failed opening drops its marker`() = runTest {
         val holder = holder()
-        assertTrue(holder.claimForOpening(replayRequested = true, parameters))
+        holder.recordOpening(replayRequested = true, parameters)
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
-        assertTrue(holder.markOpened(response))
+        assertTrue(holder.queueOpened(response))
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
 
         val unconnected = mutableListOf<SessionUpdate>()
@@ -193,60 +190,13 @@ class ClientSessionHolderTest {
     @Test
     fun `the marker goes only into an open queue`() = runTest {
         val holder = holder()
-        assertTrue(holder.claimForOpening(replayRequested = true, parameters))
+        holder.recordOpening(replayRequested = true, parameters)
         holder.failAndDrainQueue(IllegalStateException("load failed")) { _, _ -> }
 
-        assertFalse(holder.markOpened(response))
-        assertFalse(holder.phase.isAtLeast(Stage.ANSWERED))
+        assertFalse(holder.queueOpened(response))
     }
 
-    @Test
-    fun `marking a holder opened records the answer`() {
-        val holder = holder()
-        assertTrue(holder.claimForOpening(replayRequested = false, parameters))
-        assertFalse(holder.phase.isAtLeast(Stage.ANSWERED))
-
-        assertTrue(holder.markOpened(response))
-        assertTrue(holder.phase.isAtLeast(Stage.ANSWERED))
-        assertSame(parameters, holder.phase.opening?.parameters, "the answer keeps the claim's opening")
-    }
-
-    @Test
-    fun `an answer without a claim or a second answer is refused`() {
-        val unclaimed = holder()
-        assertFailsWith<IllegalStateException> { unclaimed.markOpened(response) }
-        assertFalse(unclaimed.phase.isAtLeast(Stage.CLAIMED))
-
-        val answered = holder()
-        assertTrue(answered.claimForOpening(replayRequested = false, parameters))
-        assertTrue(answered.markOpened(response))
-        assertFailsWith<IllegalStateException> { answered.markOpened(response) }
-    }
-
-    @Test
-    fun `one opening call owns a holder`() = runTest {
-        val load = holder()
-        assertNull(load.phase.opening)
-        assertTrue(load.claimForOpening(replayRequested = true, parameters))
-        assertEquals(true, load.phase.opening?.replayRequested)
-        assertFalse(load.claimForOpening(replayRequested = true, parameters), "a second load")
-        assertFalse(load.claimForOpening(replayRequested = false, parameters), "a resume of a holder that a load owns")
-        assertEquals(true, load.phase.opening?.replayRequested, "a refused claim leaves the holder unchanged")
-
-        val resume = holder()
-        assertTrue(resume.claimForOpening(replayRequested = false, parameters))
-        assertEquals(false, resume.phase.opening?.replayRequested)
-        assertFalse(resume.claimForOpening(replayRequested = false, parameters), "a second resume")
-        assertFalse(resume.claimForOpening(replayRequested = true, parameters), "a load of a holder that a resume owns")
-
-        val failed = holder()
-        failed.failAndDrainQueue(IllegalStateException("load failed")) { _, _ -> }
-        assertTrue(failed.isFailed)
-        assertFalse(failed.claimForOpening(replayRequested = true, parameters), "an opening of a failed holder")
-        assertNull(failed.phase.opening)
-    }
-
-    private fun holder() = RootSessionHolder(SessionId("session"), protocol, scope, { _, _ -> true }, { emptyList() })
+    private fun holder() = RootSessionHolder(SessionId("session"), protocol, scope, { _, _ -> true })
 
     private class RecordingOperations(
         private val beforeEach: suspend (SessionUpdate) -> Unit = {},

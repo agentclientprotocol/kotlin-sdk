@@ -19,16 +19,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
- * The holder of a root session, which one opening call claims and answers.
- *
- * @param descendantsOf returns the subagents registered below a root, parents first, without suspending
+ * The holder of a root session, which one opening call claims and answers. The claim and the answer live in the
+ * registry's snapshot; the holder keeps the claiming call's [Opening], which outlives them.
  */
 internal class RootSessionHolder(
     sessionId: SessionId,
     protocol: Protocol,
     openingScope: CoroutineScope,
     failSubagentTree: suspend (SubagentSessionHolder, Throwable) -> Boolean,
-    private val descendantsOf: (RootSessionHolder) -> List<SubagentSessionHolder>,
 ) : ClientSessionHolder(sessionId, protocol, openingScope, failSubagentTree) {
     /**
      * The opening call that claimed a root's holder.
@@ -37,45 +35,10 @@ internal class RootSessionHolder(
      * @property parameters the call's parameters, which give the subagents their working directories before the root's
      * [ClientSession] exists
      */
-    class Opening(val replayRequested: Boolean, val parameters: SessionCreationParameters)
+    private class Opening(val replayRequested: Boolean, val parameters: SessionCreationParameters)
 
-    /**
-     * The stages of a root's opening, in order. A close is the registry's mark, not a stage.
-     */
-    enum class Stage { UNCLAIMED, CLAIMED, ANSWERED }
-
-    /**
-     * One snapshot of a root's lifecycle; [opening] is `null` only before the claim.
-     */
-    class RootPhase private constructor(private val stage: Stage, val opening: Opening?) {
-        /**
-         * Whether the root has reached [stage].
-         */
-        fun isAtLeast(stage: Stage): Boolean = this.stage >= stage
-
-        /**
-         * The phase after the claim by [opening], or `null` if a call has already claimed the root.
-         */
-        fun claimedByOrNull(opening: Opening): RootPhase? =
-            if (stage == Stage.UNCLAIMED) RootPhase(Stage.CLAIMED, opening) else null
-
-        /**
-         * The phase after the answer, or `null` unless the root is claimed and not answered yet.
-         */
-        fun answeredOrNull(): RootPhase? = if (stage == Stage.CLAIMED) RootPhase(Stage.ANSWERED, opening) else null
-
-        /**
-         * Whether the subagent values held back until the opened marker take effect at the marker. After a call that
-         * replayed the history they are history too, and are dropped.
-         */
-        val appliesHeldState: Boolean get() = opening?.replayRequested != true
-
-        companion object {
-            val UNCLAIMED: RootPhase = RootPhase(Stage.UNCLAIMED, opening = null)
-        }
-    }
-
-    private val _phase = atomic(RootPhase.UNCLAIMED)
+    // Written once, by the claim's winner right after its update.
+    private val _opening = atomic<Opening?>(null)
 
     /*
      * The last session state that the early updates carried. Only [deliverEarly] writes them, and [applyEarlyState]
@@ -88,10 +51,10 @@ internal class RootSessionHolder(
     private var earlyConfigOptions: SessionUpdate.ConfigOptionUpdate? = null
 
     /**
-     * The current snapshot of this root's lifecycle. Read it once for a decision that needs both its stage and its
-     * opening.
+     * Whether the subagent values held back until the opened marker take effect at the marker. After a call that
+     * replayed the history they are history too, and are dropped.
      */
-    val phase: RootPhase get() = _phase.value
+    val appliesHeldState: Boolean get() = _opening.value?.replayRequested != true
 
     override val root: RootSessionHolder get() = this
 
@@ -102,42 +65,22 @@ internal class RootSessionHolder(
     override fun sessionAdditionalDirectories(): List<String> = claimedParameters().additionalDirectories ?: emptyList()
 
     private fun claimedParameters(): SessionCreationParameters =
-        checkNotNull(phase.opening) { "Session $sessionId is not claimed" }.parameters
+        checkNotNull(_opening.value) { "Session $sessionId is not claimed" }.parameters
 
     /**
-     * Makes the opening call that asked for [replayRequested] with [parameters] the owner of this holder.
-     *
-     * @return `false` if the holder already has an owner or has completed
+     * Stores the opening of the call that has just claimed this holder.
      */
-    fun claimForOpening(replayRequested: Boolean, parameters: SessionCreationParameters): Boolean {
-        // A completed holder's queue is closed, so it couldn't take the opened marker.
-        if (_session.isCompleted) return false
-        val unclaimed = phase
-        val claimed = unclaimed.claimedByOrNull(Opening(replayRequested, parameters)) ?: return false
-        return _phase.compareAndSet(unclaimed, claimed)
+    fun recordOpening(replayRequested: Boolean, parameters: SessionCreationParameters) {
+        check(_opening.compareAndSet(null, Opening(replayRequested, parameters))) { "Session $sessionId is already claimed" }
     }
 
     /**
-     * Puts the opened marker with [response] after every update queued so far, marks the root answered, and puts an
-     * opened marker into the queue of every subagent below it.
-     *
-     * It runs in the opening call's response hook, so it must not suspend or block. A subagent registered later takes
-     * its marker when its holder is created.
+     * Puts the opened marker with [response] after every update queued so far. It runs in the response hook, so it
+     * doesn't suspend or block.
      *
      * @return `false` if the holder failed, so its queue is closed and the marker dropped
-     * @throws IllegalStateException if no call has claimed the holder, or it was already answered
      */
-    fun markOpened(response: AcpCreatedSessionResponse): Boolean {
-        val claimed = phase
-        val answered = checkNotNull(claimed.answeredOrNull()) { "Root session $sessionId is answered without a claim, or twice" }
-        if (queue.trySend(QueuedItem.Opened(response)).isFailure) return false
-        check(_phase.compareAndSet(claimed, answered)) { "The phase of root session $sessionId changed during its answer" }
-
-        // A subagent's opening closes its queue only after this marker; a failed one's is closed and skipped.
-        val applyHeld = answered.appliesHeldState
-        for (child in descendantsOf(this)) child.markOpened(applyHeld)
-        return true
-    }
+    fun queueOpened(response: AcpCreatedSessionResponse): Boolean = queue.trySend(QueuedItem.Opened(response)).isSuccess
 
     /**
      * Hands the updates queued before the opened marker to [session] and returns the marker undelivered, for

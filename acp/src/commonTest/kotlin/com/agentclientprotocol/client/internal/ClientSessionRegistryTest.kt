@@ -4,7 +4,6 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientSubagentSession
 import com.agentclientprotocol.client.SubagentOperations
-import com.agentclientprotocol.client.internal.RootSessionHolder.Stage
 import com.agentclientprotocol.client.internal.SubagentSessionHolder.OpeningState
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
@@ -96,15 +95,15 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `a subagent registered before the answer gets its marker at the answer and one registered after gets it first`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = false, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = false, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
             registry.deliverSessionUpdate(child, text("child-history"), null)
             registry.deliverSessionUpdate(child, announce(grandchild), null)
             val grandchildHolder = assertNotNull(registry.childOrNull(childHolder, grandchild))
 
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
             val late = SessionId("late")
             registry.deliverSessionUpdate(root, announce(late), null)
             val lateHolder = assertNotNull(registry.childOrNull(rootHolder, late))
@@ -124,9 +123,9 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `a subagent registered after the close started has its permission requests answered cancelled`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = false, parameters)
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = false, parameters)
+            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
             registry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
             assertEquals("answered", answerOf(childHolder), "before the close, a request reaches the app")
@@ -145,15 +144,13 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `only an answered root is marked closing and a second close keeps the mark`() = runTest {
-        val unclaimed = RootSessionHolder(SessionId("unclaimed"), protocol, scope, { _, _ -> true }, { emptyList() })
-        assertFailsWith<IllegalStateException> { registry.markClosing(unclaimed) }
-        assertFalse(unclaimed.phase.isAtLeast(Stage.CLAIMED), "a rejected close leaves an unclaimed holder so")
+        // A holder that owns no id, as after its tree was removed, takes no mark and passes.
+        registry.markClosing(RootSessionHolder(SessionId("unowned"), protocol, scope, { _, _ -> true }))
 
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             assertFailsWith<IllegalStateException> { registry.markClosing(rootHolder) }
-            assertFalse(rootHolder.phase.isAtLeast(Stage.ANSWERED), "a rejected close leaves an unanswered holder so")
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()), "the opening that owns it is still answered")
+            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()), "the opening that owns it is still answered")
             registry.deliverSessionUpdate(root, announce(child), null)
             assertEquals("answered", answerOf(assertNotNull(registry.childOrNull(rootHolder, child))), "a rejected close closes nothing")
 
@@ -169,8 +166,8 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `a failed subagent keeps its id while its root lives and its subtree fails with it`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
             registry.deliverSessionUpdate(child, announce(grandchild), null)
@@ -190,7 +187,7 @@ class ClientSessionRegistryTest {
              */
             for (holder in listOf(childHolder, grandchildHolder)) {
                 assertSame(holder, registry.holderForRequest(holder.sessionId), "${holder.sessionId} keeps its id")
-                assertNull(registry.claimOnAnswer(holder.sessionId, parameters), "${holder.sessionId}: an opening of the id is refused")
+                assertNull(registry.claimOnAnswer(call, holder.sessionId, parameters), "${holder.sessionId}: an opening of the id is refused")
             }
 
             // A later patch of the failed subagent stays a patch, and nothing registers under it.
@@ -202,7 +199,7 @@ class ClientSessionRegistryTest {
             assertNull(registry.childOrNull(childHolder, SessionId("under-failed")))
 
             val delivered = Recorder()
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(delivered))
             assertEquals(listOf<SessionUpdate>(announce(child), announce(child)), delivered.updates)
         }
@@ -210,20 +207,79 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `an opening of a subagent's id is refused`() = runTest {
-        registry.withOpeningCall {
-            registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
 
-            val refused = runCatching { registry.claimBeforeRequest(child, replayRequested = true, parameters) }
+            val refused = runCatching { registry.claimBeforeRequest(call, child, replayRequested = true, parameters) }
             assertEquals("Session $child is already open or being opened", refused.exceptionOrNull()?.message)
-            assertNull(registry.claimOnAnswer(child, parameters))
+            assertNull(registry.claimOnAnswer(call, child, parameters))
         }
     }
 
     @Test
+    fun `one opening call claims a root and its answer is marked once`() = runTest {
+        registry.withOpeningCall { call ->
+            val load = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+            assertFalse(load.appliesHeldState, "a load drops the held-back state")
+            assertNull(registry.claimOnAnswer(call, root, parameters), "a second opening of the id")
+            assertFailsWith<IllegalStateException> { registry.claimBeforeRequest(call, root, replayRequested = false, parameters) }
+            assertFalse(load.appliesHeldState, "a refused claim leaves the holder's opening unchanged")
+
+            assertFailsWith<IllegalStateException> { registry.markClosing(load) }
+            assertTrue(registry.markOpened(load, LoadSessionResponse()))
+            assertFalse(registry.markOpened(load, LoadSessionResponse()), "a second answer queues no marker")
+            registry.markClosing(load)
+
+            val created = assertNotNull(registry.claimOnAnswer(call, SessionId("created"), parameters))
+            assertTrue(created.appliesHeldState)
+            assertEquals("/root", created.sessionCwd())
+        }
+        assertFalse(registry.markOpened(RootSessionHolder(root, protocol, scope, { _, _ -> true }), LoadSessionResponse()), "an answer without a claim")
+    }
+
+    @Test
+    fun `a call that has ended claims nothing while another opening runs`() = runTest {
+        registry.withOpeningCall { running ->
+            val ended = registry.withOpeningCall { it }
+            registry.deliverSessionUpdate(root, text("early"), null)
+
+            // As the response hook of a call that was cancelled and didn't wait for the answer.
+            assertNull(registry.claimOnAnswer(ended, root, parameters))
+            assertFailsWith<IllegalStateException> { registry.claimBeforeRequest(ended, root, replayRequested = true, parameters) }
+            val refused = assertFailsWith<JsonRpcException> { registry.holderForRequest(root) }
+            assertEquals(-32002, refused.code, "a request for the unclaimed holder fails at once")
+
+            assertNotNull(registry.claimOnAnswer(running, root, parameters), "the running call can still claim it")
+        }
+    }
+
+    @Test
+    fun `a failed opening call fails its root and the end of the last call fails the unclaimed ones`() = runTest {
+        val speculative = SessionId("speculative")
+        val failure = IllegalStateException("load failed")
+        lateinit var claimed: RootSessionHolder
+        val thrown = runCatching {
+            registry.withOpeningCall<Unit> { call ->
+                claimed = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+                registry.deliverSessionUpdate(root, text("queued"), null)
+                registry.deliverSessionUpdate(speculative, text("early"), null)
+                throw failure
+            }
+        }.exceptionOrNull()
+
+        assertSame(failure, thrown, "the caller gets the original failure")
+        val cause = assertNotNull(claimed.session.getCompletionExceptionOrNull())
+        assertEquals("Failed to create session $root", cause.message)
+        assertSame(failure, cause.cause)
+        assertEquals(listOf<Pair<SessionId, SessionUpdate>>(root to text("queued"), speculative to text("early")), unconnected)
+        for (id in listOf(root, speculative)) assertFalse(registry.isSessionCompleted(id), "$id left the map")
+    }
+
+    @Test
     fun `a failing root stops its subagents' openings so that none starts afterwards`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
 
@@ -242,8 +298,8 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `removing a tree frees its ids and fails its unopened subagents and starts no opening afterwards`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = false, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = false, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
             registry.deliverSessionUpdate(child, announce(grandchild), null)
@@ -278,7 +334,7 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `an opening starts once and stopping it returns the running one`() = runTest {
-        val holder = SubagentSessionHolder(child, RootSessionHolder(root, protocol, this, { _, _ -> true }, { emptyList() }))
+        val holder = SubagentSessionHolder(child, RootSessionHolder(root, protocol, this, { _, _ -> true }))
         val session = ClientSubagentSession(holder, Recorder(), protocol)
         holder.startOpening(session)
         runCurrent()
@@ -302,8 +358,8 @@ class ClientSessionRegistryTest {
             }
         }
 
-        registry.withOpeningCall {
-            val (rootHolder, childHolder) = openRootWithChild(childOperations, liveUpdate = text("live"))
+        registry.withOpeningCall { call ->
+            val (rootHolder, childHolder) = openRootWithChild(call, childOperations, liveUpdate = text("live"))
             val request = async { runCatching { registry.awaitSession(child) } }
             runCurrent()
             openingScheduler.runCurrent()
@@ -355,8 +411,8 @@ class ClientSessionRegistryTest {
             }
         }
 
-        drainingRegistry.withOpeningCall {
-            val (rootHolder, _) = openRootWithChild(
+        drainingRegistry.withOpeningCall { call ->
+            val (rootHolder, _) = openRootWithChild(call, 
                 childOperations,
                 history = listOf(text("first"), text("second"), text("third")),
                 registry = drainingRegistry,
@@ -412,14 +468,14 @@ class ClientSessionRegistryTest {
             override suspend fun createSubagentOperations(sessionId: SessionId): ClientSessionOperations = childOperations
         }
 
-        drainingRegistry.withOpeningCall {
-            val rootHolder = drainingRegistry.claimBeforeRequest(root, replayRequested = true, parameters)
+        drainingRegistry.withOpeningCall { call ->
+            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             drainingRegistry.deliverSessionUpdate(root, announce(child), null)
             val childHolder = assertNotNull(drainingRegistry.childOrNull(rootHolder, child))
             drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
             val grandchildHolder = assertNotNull(drainingRegistry.childOrNull(childHolder, grandchild))
             drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+            assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(rootOperations))
             openingScheduler.runCurrent()
             assertTrue(factoryEntered.isCompleted, "the child's opening sets the grandchild up")
@@ -444,8 +500,8 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `a subagent whose opening finished counts as opened and closed after the removal`() = runTest {
-        registry.withOpeningCall {
-            val (rootHolder, childHolder) = openRootWithChild(Recorder())
+        registry.withOpeningCall { call ->
+            val (rootHolder, childHolder) = openRootWithChild(call, Recorder())
             openingScheduler.runCurrent()
             val session = assertIs<ClientSubagentSession>(childHolder.session.await())
 
@@ -459,9 +515,9 @@ class ClientSessionRegistryTest {
     @Test
     fun `an announcement whose id another holder owns is a plain update and registers nothing`() = runTest {
         val speculative = SessionId("speculative")
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
-            registry.claimBeforeRequest(SessionId("other"), replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+            registry.claimBeforeRequest(call, SessionId("other"), replayRequested = true, parameters)
             registry.deliverSessionUpdate(speculative, text("speculative"), null)
 
             for (id in listOf(root, SessionId("other"), speculative)) {
@@ -470,7 +526,7 @@ class ClientSessionRegistryTest {
             }
 
             val delivered = Recorder()
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(delivered))
             assertEquals(listOf<SessionUpdate>(announce(root), announce(SessionId("other")), announce(speculative)), delivered.updates)
         }
@@ -482,8 +538,8 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `only a session whose opening succeeded counts as completed`() = runTest {
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             registry.deliverSessionUpdate(root, announce(child), null)
             assertNull(registry.completedSessionOrNull(root), "an opening root is not completed")
             assertNull(registry.completedSessionOrNull(child), "an opening subagent is not completed")
@@ -499,8 +555,8 @@ class ClientSessionRegistryTest {
         for (attempt in 1..3) {
             val attemptChild = SessionId("child-$attempt")
             val attemptGrandchild = SessionId("grandchild-$attempt")
-            registry.withOpeningCall {
-                val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+            registry.withOpeningCall { call ->
+                val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
                 registry.deliverSessionUpdate(root, announce(attemptChild), null)
                 registry.deliverSessionUpdate(attemptChild, announce(attemptGrandchild), null)
                 assertNotNull(registry.childOrNull(rootHolder, attemptChild)?.let { registry.childOrNull(it, attemptGrandchild) })
@@ -511,8 +567,8 @@ class ClientSessionRegistryTest {
             }
         }
 
-        registry.withOpeningCall {
-            val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             for (attempt in 1..3) {
                 registry.deliverSessionUpdate(root, announce(SessionId("child-$attempt")), null)
                 assertNotNull(registry.childOrNull(rootHolder, SessionId("child-$attempt")), "a later load registers child-$attempt again")
@@ -523,9 +579,9 @@ class ClientSessionRegistryTest {
     @Test
     fun `a failed root's tree is out of the session map when its failure returns even while another opening runs`() = runTest {
         // The outer opening keeps the end of the last opening from removing anything.
-        registry.withOpeningCall {
-            val failed = registry.withOpeningCall {
-                val rootHolder = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+        registry.withOpeningCall { call ->
+            val failed = registry.withOpeningCall { inner ->
+                val rootHolder = registry.claimBeforeRequest(inner, root, replayRequested = true, parameters)
                 registry.deliverSessionUpdate(root, announce(child), null)
                 registry.deliverSessionUpdate(child, announce(grandchild), null)
                 registry.failRootTree(rootHolder, IllegalStateException("load failed"))
@@ -534,7 +590,7 @@ class ClientSessionRegistryTest {
             }
             assertFailsWith<JsonRpcException> { registry.holderForRequest(child) }
 
-            val retried = registry.claimBeforeRequest(root, replayRequested = true, parameters)
+            val retried = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             assertTrue(retried !== failed)
 
             registry.deliverSessionUpdate(root, announce(child), null)
@@ -556,8 +612,8 @@ class ClientSessionRegistryTest {
             }
         }, protocol, openingScope)
 
-        drainingRegistry.withOpeningCall {
-            val rootHolder = drainingRegistry.claimBeforeRequest(root, replayRequested = true, parameters)
+        drainingRegistry.withOpeningCall { call ->
+            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             drainingRegistry.deliverSessionUpdate(root, announce(child), null)
             drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
 
@@ -566,14 +622,14 @@ class ClientSessionRegistryTest {
             drainEntered.await()
             assertTrue(rootHolder.isFailed)
 
-            val refused = runCatching { drainingRegistry.claimBeforeRequest(root, replayRequested = true, parameters) }
+            val refused = runCatching { drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) }
             assertEquals("Session $root is already open or being opened", refused.exceptionOrNull()?.message)
             drainingRegistry.deliverSessionUpdate(root, text("during"), null)
             assertEquals<Pair<SessionId, SessionUpdate>>(root to text("during"), handedOn.last(), "an update meanwhile is unconnected")
 
             releaseDrain.complete(Unit)
             failing.join()
-            assertTrue(drainingRegistry.claimBeforeRequest(root, replayRequested = true, parameters) !== rootHolder)
+            assertTrue(drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) !== rootHolder)
         }
     }
 
@@ -608,11 +664,11 @@ class ClientSessionRegistryTest {
             override suspend fun createSubagentOperations(sessionId: SessionId): ClientSessionOperations = childOperations
         }
 
-        drainingRegistry.withOpeningCall {
-            val rootHolder = drainingRegistry.claimBeforeRequest(root, replayRequested = true, parameters)
+        drainingRegistry.withOpeningCall { call ->
+            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
             drainingRegistry.deliverSessionUpdate(root, announce(child), null)
             for (name in listOf("first", "second", "third")) drainingRegistry.deliverSessionUpdate(child, text(name), null)
-            assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+            assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(rootOperations))
             val opening = notifyEntered.await()
 
@@ -635,6 +691,7 @@ class ClientSessionRegistryTest {
      * it. Returns the holders of both; the root's has completed, the child's opening is started but hasn't run.
      */
     private suspend fun openRootWithChild(
+        call: ClientSessionRegistry.OpeningCall,
         childOperations: ClientSessionOperations,
         liveUpdate: SessionUpdate? = null,
         history: List<SessionUpdate> = emptyList(),
@@ -643,11 +700,11 @@ class ClientSessionRegistryTest {
         val rootOperations = object : ClientSessionOperations by Recorder(), SubagentOperations {
             override suspend fun createSubagentOperations(sessionId: SessionId): ClientSessionOperations = childOperations
         }
-        val rootHolder = registry.claimBeforeRequest(root, replayRequested = false, parameters)
+        val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = false, parameters)
         registry.deliverSessionUpdate(root, announce(child), null)
         val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
         for (update in history) registry.deliverSessionUpdate(child, update, null)
-        assertTrue(rootHolder.markOpened(LoadSessionResponse()))
+        assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
         if (liveUpdate != null) registry.deliverSessionUpdate(child, liveUpdate, null)
 
         val rootSession = ClientSessionImpl(
