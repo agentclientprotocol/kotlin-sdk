@@ -428,6 +428,8 @@ the holder (`recordOpening`); failed-subagent-keeps-id reason added to `failSuba
 accepted (2026-11-29): a failed call leaves `openingCalls` before its cascade, so an unrelated unknown-id update
 during it goes straight to the global handler. Product net −2 LOC; `check` green (2nd run, JS flake).
 
+C2 DONE, UNCOMMITTED for the user's review (2026-11-29): registry + test + AGENTS.md (2 v1-client bullets). Facts 1-5 true. Shape as designed (`RootState` 5 states, `Entry.Root/Subagent`, `SessionsStorage(openingCalls, sessions)`); `claimedBy(call)` one nullable root; `withoutCall` sets Open/Failed in the same update; `failTree` also moves a root still owning its id to Failed (test-only path). Both suggested changes adopted: Failed root -> agent request `-32002` at once (was wait then -32603; waiting ones still -32603); `registerChild` refuses all under a Failed root (+1 test, fails on old code each check). Side effect to decide: `Failed` drops "answered", so a failed root's child `subagent_update` state counts as not live during the cascade (before: an answered-then-failed root counted live, `idle(cancelled)` could answer `cancelled`); keep old = `Failed(answered)`. `isOpen` kept as `owns && !isFailed`. Registry +154/-80 (~+74 net, mostly KDoc'd types). check green 2nd run (JS ICE 1st), apiCheck green, acp.api unchanged.
+
 Queue (start each only on the user's go-ahead; the user said "don't start new work, only schedule"):
 1. C2 registry entries (design APPROVED by the user 2026-11-29). Fold `SessionsStorage`'s side collections
    (`claims`, `failed`, `closing`) into one entry per id, with a sealed root state that admits no impossible
@@ -1224,6 +1226,7 @@ Notes:
 - Temporary `.agents/` references left in code by programmers: none reported.
 
 ## Open questions (waiting on the user)
-- Go-ahead for C2 (design approved), then each later slice in the queue under RESUME HERE.
+- C2 review/commit; `Failed(answered)` or accept the not-live side effect.
+- Go-ahead for each slice after C2 in the queue under RESUME HERE.
 - Site 7 (v2 agent): in or out of this PR?
 - #2/#3, #12, #19, Reg 4, Reg 14, Subagent 1, Subagent 4, PP 1 (see RESUME HERE).
