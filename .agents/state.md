@@ -1,4 +1,4 @@
-# State: concurrency-simplification review of the v1 runtimes (current goal, 2026-11-26); before it: comment-trim pass over the PR (2026-11-26); before that: KDoc improvements pass (2026-11-25); earlier goal: implement v1 subagents per docs/superpowers/specs/2026-11-07-v1-subagents-architecture.md
+# State: concurrency simplification of the v1 runtimes: the shared-state rule and its slices (current goal, 2026-11-26..29); before it: comment-trim pass over the PR (2026-11-26); before that: KDoc improvements pass (2026-11-25); earlier goal: implement v1 subagents per docs/superpowers/specs/2026-11-07-v1-subagents-architecture.md
 
 ## Settings
 mode: single · branch: eugenethedev/subagents · reviews: on (one reviewer per finished milestone)
@@ -406,6 +406,86 @@ mode: single · branch: eugenethedev/subagents · reviews: on (one reviewer per 
   local function; `failStoppedTree` removed; each opening stopped once, `markClosed` once per holder.
 
 ## Next
+
+### RESUME HERE (written 2026-11-29 for a fresh orchestrator session)
+
+Current goal: implement the `### Shared state` rule (in AGENTS.md since B1; source text
+`.agents/research/shared-state-rule.md`, with the 8-site list) slice by slice. Settings: mode single, branch
+`eugenethedev/subagents`, programmers on `opus`. Each slice is left UNCOMMITTED for the user's review, and the user
+says when to commit. Never push unless asked (the B1 push was a one-off). Working style (user): discuss items one at
+a time; don't report slice progress in chat until a discussion is finished, record it here; no `.agents/` refs in
+code, tests or docs. Nothing is running; the working tree is clean at the commit after `4ad36e4`.
+
+Done in this goal since the rule: B1 `02750a6` (tree in the registry snapshot; pushed with `aed8a5e`); C1 `4ad36e4`
+(not pushed): `SessionsStorage.openingCalls: PersistentSet<OpeningCall>` replaces the count; `claims:
+PersistentMap<RootSessionHolder, Claim(call: OpeningCall?, answered)>` replaces `RootPhase`/`Stage`/
+`claimForOpening`; claim = one update that needs its call running (late response hook claims nothing → agent request
+gets `-32002` at once; user accepted); end of call = one update (success → `call = null`; failure keeps the claim
+until `failRootTree`'s `withoutTree`; last call reaps unclaimed roots, no `isCompleted` read); `registry.markOpened`
+returns `false`, decides first then queues markers; a new child's marker comes from the snapshot its registration
+replaced (holder `init` gone); `ClaimedHolder`, `hangingRoots()` gone; params + `replayRequested` stay write-once on
+the holder (`recordOpening`); failed-subagent-keeps-id reason added to `failSubagentTree` KDoc + AGENTS.md. User
+accepted (2026-11-29): a failed call leaves `openingCalls` before its cascade, so an unrelated unknown-id update
+during it goes straight to the global handler. Product net −2 LOC; `check` green (2nd run, JS flake).
+
+Queue (start each only on the user's go-ahead; the user said "don't start new work, only schedule"):
+1. C2 registry entries (design APPROVED by the user 2026-11-29). Fold `SessionsStorage`'s side collections
+   (`claims`, `failed`, `closing`) into one entry per id, with a sealed root state that admits no impossible
+   combination; `openingCalls` stays a separate field (connection-level):
+   ```kotlin
+   private sealed interface RootState {
+       data object Speculative : RootState                                          // early update's holder, unclaimed
+       data class Claimed(val call: OpeningCall) : RootState                        // before the answer
+       data class Answered(val call: OpeningCall, val closing: Boolean) : RootState // marker queued, call running
+       data class Open(val closing: Boolean) : RootState                            // the call succeeded
+       data object Failed : RootState                                               // failed call's cascade
+   }
+   private sealed interface Entry {
+       data class Root(val holder: RootSessionHolder, val state: RootState) : Entry
+       data class Subagent(val holder: SubagentSessionHolder, val failed: Boolean) : Entry
+   }
+   // SessionsStorage(openingCalls, sessions: PersistentMap<SessionId, Entry>)
+   ```
+   Facts to verify first (orchestrator read them): roots fail only via `failRootTree` from the end of a failed call
+   and the reap; the reap removes a speculative root before failing it (so no failed speculative entry); an open root
+   never fails; a close can start between the answer and the call's end (app code gets the session while the
+   history drains, e.g. via the v1 `clientSession` accessor; that's why `markClosing` checks "answered"); once
+   failed, nothing needs `closing`. If any fact is false, adjust the states and report. Also: the end of a call finds
+   its root by `call` in `Claimed`/`Answered` (a root already `Failed` no longer matches → never failed twice);
+   `claimedBy(call)` returns ONE root (an opening claims at most one); `withoutTree` just drops entries. Suggested,
+   programmer to decide and report: a `Failed` root fails agent requests at once with `-32002` (simpler); 
+   `registerChild` refuses every registration once the root is `Failed`. No other behaviour change, no API change;
+   update the `SessionsStorage` KDoc and the AGENTS.md v1-client bullets that name the side sets. `./gradlew check`.
+2. Agent child fold (rule site 1): `SubagentSessionWrapper` `_phase`, `_cancelGranted`, `_session` + `factoryRunning`,
+   `factoryState`, `isCancelLatched` → one `State` value, still written under `lock` (sends); keep the grant's
+   publish-before-send with restore on failure (`sendOnParentStreamLocked`), noted at the site.
+3. Client folds (sites 4 + 6): `ClientSubagentSession` 7 atomics → one value (patch applied in one write;
+   `heldCapabilities`/`heldState` stay plain, consumer-owned); `SubagentSessionHolder` `opening` + `_subagent` →
+   session moves into `OpeningState`.
+4. #7 purification: `Agent.createSession`/`removeRoot`; `Protocol:295` (`response.cancel()` inside a CAS lambda) and
+   `:393` (captured var); plus #17 `ElicitationSessionStore` `counter` + `entries` (site 8).
+5. #13 `PromptSession` (`runningCancels` + `_isCancelRequested`) → `Mutex` over plain fields (site 3).
+6. Site 5 `SubagentPendingPermissions` `signal` + `workState`: gone with #19, else fold (needs #19 decided).
+7. Site 7 v2 agent `SessionWrapper` `_activePrompt` + `_turn` → one `atomic<Job?>`: ASK the user, in or out of the PR.
+Then: reviewer over the milestone (reviews on), `git grep` for `.agents/` refs, and remind the user to delete
+`.agents/prompt.md`, `.agents/state.md`, `.agents/research/` before the PR merges.
+
+User decisions still open (from `simplify-final-report.md`): #2/#3 sequential live `notify` (fair Mutex) vs document
+the overlap; #12 S2 held cancel once vs each; #19 post-cancel window; readability Reg 4, Reg 14, Subagent 1,
+Subagent 4, PP 1 (if #19 rejected). Outside this PR: #5, #20 (batches). (#18 R17 D1 was settled by registry B.)
+
+Small follow-ups (ask before doing): tests that run `failRootTree` while a deferred blocks the drain hang instead of
+failing (release the deferred in a `finally`); the reap removes a speculative root before its drain, so an update for
+that id can overtake its queued ones (pre-existing, window slightly longer since C1); `failRootTree` may run for a
+root whose session completed if the caller is cancelled at the very end of the opening (verify after C1); the design
+spec under `docs/superpowers/specs/` uses old names; `isSessionCompleted` is used only by tests; subagent unit tests
+use a test-side copy of the handler lambda; `removeSessionTree` closes subagent permissions twice (harmless); batch
+identity guard `Protocol:319`; `RootSessionHolder.kt` imports `ClientSessionImpl` from its own package; subagent ids
+are freed only with their root's tree (could free after `ended` only if the spec makes it final); `scratch/
+RegistryTest.bak` left by the C1 programmer (gitignored). Known flake: Kotlin/JS ICE in
+`:acp:compileTestDevelopmentExecutableKotlinJs`, rerun once.
+
+### History (older notes, newest goal first)
 SIMPLIFICATION REVIEW GOAL (user 2026-11-26, current). Analysis only: no product change; reports in
 `.agents/research/simplify-*.md`. Questions: (1) per race/edge case: real problem? spec-required or our invention
 (why, pros/cons, worth keeping)? if both yes but complex, can it be simplified? (2) CAS (`update`/`getAndUpdate`/
@@ -571,7 +651,7 @@ NO-DECISION LIST DONE (D1, S1, S1b, S1c, S2–S6). Remaining: #7/#13/#17 + lock 
   → keep them on the holder, write-once. Options: A opening-call tokens in the snapshot (claim records its call;
   ending a call drops it, returns its root, reaps when empty; late hook claim refused → agent requests get -32002 at
   once; removes `ClaimedHolder`, `hangingRoots`, `isCompleted` reads; ~−20..30) / B `opened` flag (no behaviour
-  change, adds a state) / C claim+answer only, reap keeps the exception. USER CHOSE A (2026-11-28; token design explained in chat). CONFIRMED (2026-11-28): late-hook -32002 change OK; params stay on the holder write-once; add the failed-subagent-keeps-id reason to failSubagentTree KDoc + AGENTS.md. C1 programmer RESUMED, uncommitted for review. C1 DONE UNCOMMITTED (check green 2nd run, JS ICE 1st; no API change; product -2 net): encoding openingCalls set + claims map Claim(call?, answered); registry.markOpened returns false; registerChild queues child marker from replaced snapshot (init gone). Deviation: failed call keeps claim until failRootTree removes tree (avoids double fail by reap + claim during cascade). To confirm: failed call leaves openingCalls before its cascade, so unknown-id updates during it go straight to unconnected. Follow-ups: tests hang instead of fail (release deferred in finally); reap drain overtake window slightly longer. SCHEDULED C2 (user 2026-11-29, after C1 commits; proposed, awaiting OK): claimedBy(call) returns one root + fold SessionsStorage side sets (claims/failed/closing) into per-id entries: sessions: Map<SessionId, Entry>, RootEntry(holder, claim?, failed, closing), SubagentEntry(holder, failed); openingCalls stays (connection-level). No behaviour change. Was waiting: A/B/C; for A accept
+  change, adds a state) / C claim+answer only, reap keeps the exception. USER CHOSE A (2026-11-28; token design explained in chat). CONFIRMED (2026-11-28): late-hook -32002 change OK; params stay on the holder write-once; add the failed-subagent-keeps-id reason to failSubagentTree KDoc + AGENTS.md. C1 programmer RESUMED, uncommitted for review. C1 COMMITTED 4ad36e4 (check green 2nd run, JS ICE 1st; no API change; product -2 net): encoding openingCalls set + claims map Claim(call?, answered); registry.markOpened returns false; registerChild queues child marker from replaced snapshot (init gone). Deviation: failed call keeps claim until failRootTree removes tree (avoids double fail by reap + claim during cascade). To confirm: failed call leaves openingCalls before its cascade, so unknown-id updates during it go straight to unconnected. Follow-ups: tests hang instead of fail (release deferred in finally); reap drain overtake window slightly longer. SCHEDULED C2 (user 2026-11-29; superseded by the sealed-state design under RESUME HERE): claimedBy(call) returns one root + fold SessionsStorage side sets (claims/failed/closing) into per-id entries: sessions: Map<SessionId, Entry>, RootEntry(holder, claim?, failed, closing), SubagentEntry(holder, failed); openingCalls stays (connection-level). No behaviour change. Was waiting: A/B/C; for A accept
   the late-hook change; params stay on the holder. Follow-ups: `markOpened` throws in the hook (return false);
   `Client.kt:667-670` comment should name the concurrent-opening condition. Was pending: (2) why
   `Stage.CLOSING` is gone (Root note); (3) `Registration` enum (Registry note 1); (4) `startClosing` vs
@@ -1144,4 +1224,6 @@ Notes:
 - Temporary `.agents/` references left in code by programmers: none reported.
 
 ## Open questions (waiting on the user)
-- None.
+- Go-ahead for C2 (design approved), then each later slice in the queue under RESUME HERE.
+- Site 7 (v2 agent): in or out of this PR?
+- #2/#3, #12, #19, Reg 4, Reg 14, Subagent 1, Subagent 4, PP 1 (see RESUME HERE).
