@@ -18,6 +18,7 @@ import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AcpRequest
 import com.agentclientprotocol.model.CancelNotification
+import com.agentclientprotocol.model.CancelRequestNotification
 import com.agentclientprotocol.model.ClientCapabilities
 import com.agentclientprotocol.model.CloseSessionRequest
 import com.agentclientprotocol.model.CloseSessionResponse
@@ -91,10 +92,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CopyableThrowable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -115,6 +119,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -150,8 +155,17 @@ class AgentSubagentsTest {
         @Volatile
         var responseFailure: Throwable? = null
 
+        /**
+         * Runs while the SDK builds the response that opens this session, before [responseFailure] is thrown.
+         */
+        @Volatile
+        var onBuildResponse: () -> Unit = {}
+
         override val availableModes: List<SessionMode>
-            get() = responseFailure?.let { throw it } ?: emptyList()
+            get() {
+                onBuildResponse()
+                return responseFailure?.let { throw it } ?: emptyList()
+            }
 
         override suspend fun postInitialize() {
             context.complete(checkNotNull(currentCoroutineContext()[SessionWrapperContextElement.Key]))
@@ -2069,58 +2083,146 @@ class AgentSubagentsTest {
     @Test
     fun `a grant whose send starts in the replay window precedes the load response, however late the transport takes it`() =
         withSubagents { f ->
-            val loaded = RootSession(loadedId)
             val cancels = Channel<SessionId>(Channel.UNLIMITED)
             val lateGrant = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant()))
-            val grantInTransport = CompletableDeferred<Unit>()
-            val handlerSuspended = CompletableDeferred<Unit>()
-            val grantReleased = CountDownLatch(1)
-            f.transport.onSend = { message ->
-                if (message.sessionNotificationOrNull()?.update == lateGrant) {
-                    grantInTransport.complete(Unit)
-                    // Hold the grant on its sender's thread, after the SDK decided how to count it.
-                    grantReleased.await(5, TimeUnit.SECONDS)
+
+            val received = loadWithReplaySendHeld(f, lateGrant, TestSubagent(onCancel = { cancels.send(childId) }))
+
+            assertEquals(
+                listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(loadedId, lateGrant)),
+                received.dropLast(1).map { it.sessionNotificationOrNull() },
+                "a grant counted as history must precede the load response",
+            )
+            assertIs<JsonRpcSuccessResponse>(received.last())
+            assertFalse(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
+            announceProbe(f, cancels)
+            assertCancelIgnored(f, childId, cancels)
+        }
+
+    @Test
+    fun `a child's own update whose send starts in the replay window precedes the load response, however late the transport takes it`() =
+        withSubagents { f ->
+            val history = text("history from another thread")
+
+            val received = loadWithReplaySendHeld(f, history)
+
+            assertEquals(
+                listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, history)),
+                received.dropLast(1).map { it.sessionNotificationOrNull() },
+                "a history update must precede the load response",
+            )
+            assertIs<JsonRpcSuccessResponse>(received.last())
+        }
+
+    @Test
+    fun `updates whose send starts while the load is being answered follow the response and are live`() =
+        withSubagents { f ->
+            val loaded = RootSession(loadedId)
+            val cancels = Channel<SessionId>(Channel.UNLIMITED)
+            val responseSent = CompletableDeferred<Unit>()
+            lateinit var lateSends: List<Deferred<Unit>>
+            loaded.replay = {
+                val child = announceReplayedChild(TestSubagent(onCancel = { cancels.send(childId) }))
+                // The load handler marked the window closing before it sends the response.
+                f.transport.onSend = { message ->
+                    if (message is JsonRpcSuccessResponse && responseSent.complete(Unit)) {
+                        lateSends = startLateSends(child)
+                    }
                 }
             }
-            lateinit var sender: Job
-            loaded.replay = {
-                lateinit var child: AgentSubagentContext
-                currentSubagents().announce(childId, { context ->
-                    child = context
-                    context.client.notify(announcement(childId))
-                    TestSubagent(onCancel = { cancels.send(childId) })
-                })
-                sender = CoroutineScope(Dispatchers.IO).launch { child.client.notify(lateGrant) }
-                grantInTransport.await()
-                /*
-                 * Runs once the load handler suspends after this replay returns. A response it lets through is
-                 * dispatched to the test's event loop before the release below.
-                 */
-                val handlerDispatcher = checkNotNull(currentCoroutineContext()[ContinuationInterceptor])
-                CoroutineScope(handlerDispatcher).launch { handlerSuspended.complete(Unit) }
-            }
-            launch {
-                handlerSuspended.await()
-                grantReleased.countDown()
-            }
 
-            try {
-                val received = f.load(loaded)
+            val received = f.load(loaded)
 
-                assertEquals(
-                    listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(loadedId, lateGrant)),
-                    received.dropLast(1).map { it.sessionNotificationOrNull() },
-                    "a grant counted as history must precede the load response",
-                )
-                assertIs<JsonRpcSuccessResponse>(received.last())
-                withTimeout(5.seconds) { sender.join() }
-                assertFalse(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
-                announceProbe(f, cancels)
-                assertCancelIgnored(f, childId, cancels)
-            } finally {
-                grantReleased.countDown()
+            assertEquals(
+                listOf(SessionNotification(loadedId, announcement(childId))),
+                received.dropLast(1).map { it.sessionNotificationOrNull() },
+                "an update that waits for the load response must not precede it",
+            )
+            assertIs<JsonRpcSuccessResponse>(received.last())
+            assertEquals(lateUpdates(), List(2) { f.nextNotification() }.toSet())
+            withTimeout(5.seconds) { lateSends.awaitAll() }
+            assertTrue(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
+            f.fireCancel(childId)
+            assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
+        }
+
+    @Test
+    fun `sends waiting for the load to be answered fail when its response can't be built`() = withSubagents { f ->
+        val loaded = RootSession(loadedId)
+        val building = CompletableDeferred<Unit>()
+        lateinit var lateSends: List<Deferred<Unit>>
+        loaded.replay = {
+            val child = announceReplayedChild()
+            loaded.onBuildResponse = { if (building.complete(Unit)) lateSends = startLateSends(child) }
+        }
+        loaded.responseFailure = RuntimeException("modes unavailable")
+
+        val received = f.load(loaded)
+
+        assertIs<JsonRpcErrorResponse>(received.last())
+        assertLateSendsFail(f, lateSends)
+    }
+
+    @Test
+    fun `sends waiting for the load to be answered fail when the load is cancelled`() = withSubagents { f ->
+        val loaded = RootSession(loadedId)
+        val history = text("history from another thread")
+        val historyInTransport = CompletableDeferred<Unit>()
+        val handlerSuspended = CompletableDeferred<Unit>()
+        val historyReleased = CountDownLatch(1)
+        f.transport.onSend = { message ->
+            if (message.sessionNotificationOrNull()?.update == history) {
+                historyInTransport.complete(Unit)
+                // The load handler waits for this send, so it is still waiting when the cancel arrives.
+                historyReleased.await(5, TimeUnit.SECONDS)
             }
         }
+        lateinit var child: AgentSubagentContext
+        loaded.replay = {
+            child = announceReplayedChild()
+            CoroutineScope(Dispatchers.IO).launch { child.client.notify(history) }
+            historyInTransport.await()
+            val handlerDispatcher = checkNotNull(currentCoroutineContext()[ContinuationInterceptor])
+            CoroutineScope(handlerDispatcher).launch { handlerSuspended.complete(Unit) }
+        }
+
+        try {
+            val loadId = RequestId.create("load")
+            f.openable.byId[loadedId] = loaded
+            val load = async {
+                f.transport.fireTestRequest(
+                    AcpMethod.AgentMethods.V1.SessionLoad.methodName,
+                    ACPJson.encodeToJsonElement(
+                        AcpMethod.AgentMethods.V1.SessionLoad.requestSerializer,
+                        LoadSessionRequest(loadedId, ".", emptyList()),
+                    ),
+                    loadId,
+                )
+            }
+            handlerSuspended.await()
+            val lateSends = startLateSends(child)
+            f.transport.fireTestNotification(
+                AcpMethod.MetaMethods.CancelRequest.methodName,
+                ACPJson.encodeToJsonElement(
+                    AcpMethod.MetaMethods.CancelRequest.serializer,
+                    CancelRequestNotification(loadId),
+                ),
+            )
+            /*
+             * Removing the cancelled load's subagents takes the child's lock, which the held send keeps: release it
+             * once the removal has started.
+             */
+            withContext(Dispatchers.IO) {
+                withTimeout(5.seconds) { while (f.agent.subagentOrNull(childId) != null) yield() }
+            }
+            historyReleased.countDown()
+
+            assertIs<JsonRpcErrorResponse>(withTimeout(5.seconds) { load.await() }.last())
+            assertLateSendsFail(f, lateSends)
+        } finally {
+            historyReleased.countDown()
+        }
+    }
 
     @Test
     fun `subagents announced from postInitialize are live, however the session was opened`() = withSubagents { f ->
@@ -2607,6 +2709,105 @@ class AgentSubagentsTest {
         { context.client.requestPermissions(SessionUpdate.ToolCallUpdate(ToolCallId("t")), emptyList()) },
         { context.client.fsReadTextFile("/a") },
     )
+
+    /**
+     * Loads a root whose replay announces [childId] with [session], then sends [update] through the child's client
+     * from another thread. The transport holds [update] on its sender's thread, after the SDK decided how to count it,
+     * until the load handler suspends after the replay. Returns what was sent up to the load response, once the send
+     * has returned.
+     */
+    private suspend fun CoroutineScope.loadWithReplaySendHeld(
+        f: Fixture,
+        update: SessionUpdate,
+        session: AgentSubagentSession = TestSubagent(),
+    ): List<JsonRpcMessage> {
+        val loaded = RootSession(loadedId)
+        val inTransport = CompletableDeferred<Unit>()
+        val handlerSuspended = CompletableDeferred<Unit>()
+        val released = CountDownLatch(1)
+        f.transport.onSend = { message ->
+            if (message.sessionNotificationOrNull()?.update == update) {
+                inTransport.complete(Unit)
+                released.await(5, TimeUnit.SECONDS)
+            }
+        }
+        lateinit var sender: Job
+        loaded.replay = {
+            val child = announceReplayedChild(session)
+            sender = CoroutineScope(Dispatchers.IO).launch { child.client.notify(update) }
+            inTransport.await()
+            /*
+             * Runs once the load handler suspends after this replay returns. A response it lets through is
+             * dispatched to the test's event loop before the release below.
+             */
+            val handlerDispatcher = checkNotNull(currentCoroutineContext()[ContinuationInterceptor])
+            CoroutineScope(handlerDispatcher).launch { handlerSuspended.complete(Unit) }
+        }
+        val releaser = launch {
+            handlerSuspended.await()
+            released.countDown()
+        }
+
+        try {
+            val received = f.load(loaded)
+            withTimeout(5.seconds) { sender.join() }
+            return received
+        } finally {
+            released.countDown()
+            releaser.cancel()
+        }
+    }
+
+    /**
+     * Announces [childId] from a replay, under the replaying root, and returns its context.
+     */
+    private suspend fun announceReplayedChild(session: AgentSubagentSession = TestSubagent()): AgentSubagentContext {
+        lateinit var context: AgentSubagentContext
+        currentSubagents().announce(childId, {
+            context = it
+            it.client.notify(announcement(childId))
+            session
+        })
+        return context
+    }
+
+    private val lateText = text("late")
+
+    /**
+     * Starts sends of a cancel grant and of an update on the child's own stream through [child]'s client, on other
+     * threads, and returns once each has suspended or returned.
+     */
+    private fun startLateSends(child: AgentSubagentContext): List<Deferred<Unit>> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val grant = SessionUpdate.SubagentUpdate(child.sessionId, capabilities = MaybeUndefined.Value(grant()))
+        return listOf(grant, lateText).map { update ->
+            scope.async(start = CoroutineStart.UNDISPATCHED) { child.client.notify(update) }
+        }
+    }
+
+    /**
+     * What [startLateSends] sends for [childId], as the client gets it.
+     */
+    private fun lateUpdates(): Set<SessionNotification> {
+        val grant = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant()))
+        return setOf(SessionNotification(loadedId, grant), SessionNotification(childId, lateText))
+    }
+
+    /**
+     * Asserts that each of [lateSends] failed because its load failed, and that the loaded root and its child are gone.
+     */
+    private suspend fun assertLateSendsFail(f: Fixture, lateSends: List<Deferred<Unit>>) {
+        lateSends.forEach { send ->
+            val failure = assertFailsWith<IllegalStateException> { withTimeout(5.seconds) { send.await() } }
+            // A timeout is an IllegalStateException too.
+            assertFalse(failure is CancellationException, "$failure")
+        }
+        assertNull(f.agent.subagentOrNull(childId))
+        assertIs<JsonRpcErrorResponse>(
+            f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
+        )
+        f.assertNothingMoreSent()
+    }
 
     private val probeId = SessionId("probe")
 

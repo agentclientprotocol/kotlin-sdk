@@ -156,11 +156,18 @@ public fun interface AgentSubagentFactory<out S : AgentSubagentSession> {
  *
  * ### Replay
  *
- * During the root's `session/load`, until the transport has accepted its response, every subagent announced below
- * the root replays a recorded one, and every update sent for them is history, as the subagents spec defines it: a
- * cancel grant is never in effect, and a state doesn't count as active. If the load fails, including when its
- * response can't be built or sent, every subagent announced during it is removed with the root. Subagents announced
- * at any other time are live.
+ * During the root's `session/load`, every subagent announced below the root replays a recorded one. An update sent
+ * for them through [AgentSubagentContext.client] counts by when its send starts:
+ * - before [AgentSession.replayHistory] returns, it is history, as the subagents spec defines it: a cancel grant is
+ *   never in effect, and a state doesn't count as active. The load response follows it;
+ * - later, until the transport has accepted the load response, `notify` suspends until then. The update follows the
+ *   response and is live: a cancel grant in it takes effect.
+ *
+ * So a request batched with the `session/load` that sends such an update after the replay hangs, and the load with
+ * it: the batch's one response waits for both.
+ *
+ * If the load fails, including when its response can't be built or sent, every subagent announced during it is
+ * removed with the root, and a `notify` still waiting fails. Subagents announced at any other time are live.
  *
  * The returned session's [AgentSubagentSession.events] are live: their collection starts once the transport has
  * accepted the load response, before [AgentSession.postInitialize], and their updates are fresh patches to the

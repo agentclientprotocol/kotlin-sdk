@@ -246,7 +246,7 @@ internal class SubagentSessionWrapper(
         runCatching {
             val update = SubagentUpdate(sessionId, state = Value(Unknown()))
             // A collection starts only once the replay window has closed.
-            synchronized(lock) { sendOnParentStreamLocked(update, null, isLive = true) }
+            synchronized(lock) { sendSubagentUpdateLocked(update, null, isLive = true) }
         }.onFailure { logger.debug(it) { "Could not report subagent $sessionId unknown after its events ended" } }
     }
 
@@ -286,26 +286,26 @@ internal class SubagentSessionWrapper(
     }
 
     /**
-     * Sends an update other than this child's own [SessionUpdate.SubagentUpdate] on the child's stream.
+     * Sends an update of this child's session, such as a message or a tool call, on the child's stream. Its own
+     * [SessionUpdate.SubagentUpdate] goes through [sendSubagentUpdate] instead.
      */
-    fun sendOnOwnStream(notification: SessionUpdate, _meta: JsonElement?) {
-        // Under the lock, so nothing is sent once the child was removed.
-        synchronized(lock) {
-            checkAnnounced()
-            AcpMethod.ClientMethods.V1.SessionUpdate(protocol, SessionNotification(sessionId, notification, _meta))
+    suspend fun sendSessionUpdate(notification: SessionUpdate, _meta: JsonElement?) {
+        // The SDK tracks nothing of it, but the client tells history from live by the side of the load response.
+        root.sendSubtreeUpdate {
+            // Under the lock, so nothing is sent once the child was removed.
+            synchronized(lock) {
+                checkAnnounced()
+                AcpMethod.ClientMethods.V1.SessionUpdate(protocol, SessionNotification(sessionId, notification, _meta))
+            }
         }
     }
 
     /**
-     * Sends this child's own [SessionUpdate.SubagentUpdate] on the parent's stream.
+     * Sends this child's own [SessionUpdate.SubagentUpdate], on the parent's stream: it announces the child, or updates
+     * its state and cancel grant.
      */
-    suspend fun sendOnParentStream(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
-        val isHistory = root.startSubtreeUpdate()
-        try {
-            synchronized(lock) { sendOnParentStreamLocked(update, _meta, isLive = !isHistory) }
-        } finally {
-            if (isHistory) root.endHistoryUpdate()
-        }
+    suspend fun sendSubagentUpdate(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
+        root.sendSubtreeUpdate { isLive -> synchronized(lock) { sendSubagentUpdateLocked(update, _meta, isLive) } }
     }
 
     private fun sendFactoryFailureCorrection() {
@@ -321,7 +321,7 @@ internal class SubagentSessionWrapper(
                 state = if (reportUnknown) MaybeUndefined.Value(StateUpdate.Unknown()) else MaybeUndefined.Undefined,
             )
             // Only after the replay window closed, which reportFactoryFailure checked.
-            sendOnParentStreamLocked(correction, null, isLive = true)
+            sendSubagentUpdateLocked(correction, null, isLive = true)
         }
     }
 
@@ -329,7 +329,7 @@ internal class SubagentSessionWrapper(
      * Sends a [SessionUpdate.SubagentUpdate] for this child on the parent's stream, with [lock] held. Unless [isLive],
      * it is history: it neither grants cancel nor counts as the factory's last state.
      */
-    private fun sendOnParentStreamLocked(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?, isLive: Boolean) {
+    private fun sendSubagentUpdateLocked(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?, isLive: Boolean) {
         val current = state.value
         checkRegistered(current.phase)
 

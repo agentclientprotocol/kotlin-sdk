@@ -204,9 +204,9 @@ internal class SubagentClientOperations(
                 "SubagentUpdate for ${notification.sessionId} cannot be sent through the client operations of " +
                     "subagent $sessionId: announce nested subagents through subagents.announce"
             }
-            subagent.sendOnParentStream(notification, _meta)
+            subagent.sendSubagentUpdate(notification, _meta)
         } else {
-            subagent.sendOnOwnStream(notification, _meta)
+            subagent.sendSessionUpdate(notification, _meta)
         }
     }
 }

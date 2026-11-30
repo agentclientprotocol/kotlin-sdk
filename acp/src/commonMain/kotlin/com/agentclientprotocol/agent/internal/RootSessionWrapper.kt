@@ -59,8 +59,8 @@ internal class RootSessionWrapper(
     /**
      * An open replay window of `session/load`.
      *
-     * @property historyUpdates the subtree's `SubagentUpdate` sends that count as history and may not have reached the
-     * transport yet
+     * @property historyUpdates the subagents' update sends that count as history and may not have reached the transport
+     * yet
      * @property closing whether the load is about to be answered, so a new send can no longer count as history
      * @property pendingCollections the starts of the replayed subagents' event collections, deferred by
      * [startCollectionAfterReplay] until the window closes; [endReplay] runs each once, so the collections' live
@@ -95,17 +95,28 @@ internal class RootSessionWrapper(
     }
 
     /**
-     * Starts a send of a subtree `SubagentUpdate`. A history send must call [endHistoryUpdate] once the transport has
+     * Runs [send], which sends an update of one of this root's subagents, so that the update reaches the transport on
+     * the side of the load response it counts for. [send] gets whether the update is live: `false` while the replay
+     * window is open, when it is history and the response waits for it.
+     *
+     * While the load is about to be answered, it first waits for the window to close, since the update would otherwise
+     * reach the transport on either side of the response. A failed load closes the window too. A request batched with
+     * the load that sends such an update before it returns therefore hangs: the batch's one response frame waits for
      * it.
-     *
-     * While the load is about to be answered, it waits for the window to close, since the send would otherwise reach
-     * the transport on either side of the response. A request batched with the load that sends such an update before
-     * it returns therefore hangs: the batch's one response frame waits for it.
-     *
-     * @return `true` if the send is history, because the window is open and the send is counted in it; `false` if
-     * the window is closed, so the send is live
      */
-    suspend fun startSubtreeUpdate(): Boolean {
+    suspend fun <T> sendSubtreeUpdate(send: (isLive: Boolean) -> T): T {
+        val isHistory = startSubtreeUpdate()
+        try {
+            return send(!isHistory)
+        } finally {
+            if (isHistory) replayWindow.update { it?.copy(historyUpdates = it.historyUpdates - 1) }
+        }
+    }
+
+    /**
+     * Returns `true` if the window is open and the send is counted in it, or `false` once the window is closed.
+     */
+    private suspend fun startSubtreeUpdate(): Boolean {
         while (true) {
             val window = replayWindow.value ?: return false
             if (window.closing) {
@@ -114,13 +125,6 @@ internal class RootSessionWrapper(
                 return true
             }
         }
-    }
-
-    /**
-     * Ends a history send that [startSubtreeUpdate] counted.
-     */
-    fun endHistoryUpdate() {
-        replayWindow.update { it?.copy(historyUpdates = it.historyUpdates - 1) }
     }
 
     /**
