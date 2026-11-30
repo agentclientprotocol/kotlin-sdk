@@ -249,8 +249,8 @@ public class Agent(
                      A job-state check alone is not enough, and it would regress the second case.
                      `cancel()` here only calls `session.cancel()` and never cancels the turn's job, so after
                      a real client cancel the job is still active. The turn needs a cancel-requested flag,
-                     like v1's `PromptSession.isCancelRequested` in `agent/Agent.kt`, set by `cancel()` for
-                     the turn registered when the cancel arrives.
+                     like the `requested` flag of v1's `PromptSession` in `agent/internal/RootSessionWrapper.kt`,
+                     set by `cancel()` for the turn registered when the cancel arrives.
 
                      Apply the same split before insertion: answer `-32800` only after a cancel, otherwise
                      fail the receipt with a non-cancellation exception so it becomes `-32603`. Keep the SDK's

@@ -197,13 +197,13 @@ internal class RootSessionWrapper(
                 /*
                  * A cancelled turn answers only after the session's cancel() returns: the response must follow
                  * every aborted operation and every update, including those sent from cancel().
-                 */
-                promptSession.awaitCancels()
-                /*
+                 *
                  * The session's cancel() may stop the turn cooperatively, so its flow ends normally before the
                  * SDK cancels the job. The client still cancelled the turn and must get the `cancelled` reason.
+                 *
+                 * The wait goes first, so it runs even for a cancelled job.
                  */
-                val isCancelled = promptJob.isCancelled || promptSession.isCancelRequested
+                val isCancelled = promptSession.awaitCancels() || promptJob.isCancelled
                 failure?.let { e ->
                     if (!isCancelled) throw e
                     logger.debug(e) { "Prompt turn failed after a cancel; answering as cancelled" }
@@ -240,41 +240,32 @@ internal class RootSessionWrapper(
 
 private class PromptSession(val promptJob: Job) {
     /**
-     * The number of cancels still running for this turn, or [ANSWERING] once the turn has passed the wait for
-     * them and is about to answer.
+     * The cancels of this turn: how many still run, whether any started, and whether the turn is answering.
+     * Once it answers, nothing changes.
      */
-    private val runningCancels = MutableStateFlow(0)
+    private data class Cancels(val running: Int = 0, val requested: Boolean = false, val answering: Boolean = false)
 
-    private val _isCancelRequested = atomic(false)
-
-    /**
-     * Whether a `session/cancel` targeted this turn before it started answering.
-     */
-    val isCancelRequested: Boolean get() = _isCancelRequested.value
+    private val cancels = MutableStateFlow(Cancels())
 
     /**
      * Registers a cancel for this turn. Returns `false` if the turn is already answering.
      */
-    fun startCancel(): Boolean {
-        val started = runningCancels.getAndUpdate { if (it == ANSWERING) it else it + 1 } != ANSWERING
-        if (started) _isCancelRequested.value = true
-        return started
-    }
+    fun startCancel(): Boolean =
+        !cancels.getAndUpdate { if (it.answering) it else it.copy(running = it.running + 1, requested = true) }.answering
 
     fun finishCancel() {
-        runningCancels.update { it - 1 }
+        cancels.update { it.copy(running = it.running - 1) }
     }
 
     /**
-     * Suspends until no cancel is running for this turn, then marks the turn as answering.
+     * Suspends until no cancel is running for this turn, marks the turn as answering, and returns whether a
+     * cancel targeted it.
      */
-    suspend fun awaitCancels() {
-        while (!runningCancels.compareAndSet(0, ANSWERING)) {
-            runningCancels.first { it == 0 }
+    suspend fun awaitCancels(): Boolean {
+        while (true) {
+            val current = cancels.first { it.running == 0 }
+            // Compares by equality, which is enough: equal states are interchangeable.
+            if (cancels.compareAndSet(current, current.copy(answering = true))) return current.requested
         }
-    }
-
-    private companion object {
-        const val ANSWERING = -1
     }
 }
