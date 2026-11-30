@@ -51,39 +51,35 @@ internal class SubagentSessionWrapper(
     private enum class Phase { PENDING, ANNOUNCED, DROPPED, REMOVED }
 
     /**
-     * Makes each own [SessionUpdate.SubagentUpdate] send atomic with its tracking, and orders every send against
-     * dropping or removing the child. Held only around non-suspending sends.
+     * What the SDK tracks of this child's own [SessionUpdate.SubagentUpdate]s.
+     *
+     * @property phase [Phase.ANNOUNCED] only once the announcement was sent, so an operation that sees it can't
+     * overtake the announcement
+     * @property cancelGranted whether cancel is granted, from the live updates sent for this child on any path
+     * @property factoryState the last live `state` sent while the factory ran, for a factory that throws after the
+     * announcement
+     */
+    private data class State(
+        val phase: Phase = Phase.PENDING,
+        val cancelGranted: Boolean = false,
+        val factoryRunning: Boolean = true,
+        val factoryState: StateUpdate? = null,
+    )
+
+    /**
+     * Makes each own [SessionUpdate.SubagentUpdate] send atomic with its tracking in [state], and orders every send
+     * against dropping or removing the child. Every write of [state] holds it, and it is held only around
+     * non-suspending sends.
      */
     private val lock = SynchronizedObject()
 
-    /**
-     * Written under [lock], and [Phase.ANNOUNCED] only once the announcement was sent, so an operation that sees it
-     * can't overtake the announcement.
-     */
-    private val _phase = atomic(Phase.PENDING)
+    private val state = atomic(State())
 
     /**
-     * Whether cancel is granted, from the live [SessionUpdate.SubagentUpdate]s sent for this child on any path.
-     * Written under [lock] before the update is sent, so a `session/cancel` right after the grant is routed.
-     */
-    private val _cancelGranted = atomic(false)
-
-    /**
-     * The session the factory returned, or `null` if it threw or the child was removed first. Not completed while the
-     * factory runs.
+     * The session the factory returned, or `null` if it threw or the child was removed first. Completed after the
+     * write that ends the factory's run or removes the child.
      */
     private val factorySession = CompletableDeferred<AgentSubagentSession?>()
-
-    /**
-     * The last `state` the child's operations sent while the factory ran, for a factory that throws after the
-     * announcement. Guarded by [lock].
-     */
-    private var factoryState: StateUpdate? = null
-
-    /**
-     * The last `state` sent through the session's events. State sent through the client operations isn't seen here.
-     */
-    private var eventsState: StateUpdate? = null
 
     override val root: RootSessionWrapper = parent.root
 
@@ -94,12 +90,12 @@ internal class SubagentSessionWrapper(
 
     private val context = AgentSubagentContext(sessionId, clientOperations, subagents)
 
-    val isAnnounced: Boolean get() = _phase.value == Phase.ANNOUNCED
+    val isAnnounced: Boolean get() = state.value.phase == Phase.ANNOUNCED
 
     /**
      * Whether `session/cancel` for this child is currently granted to the client.
      */
-    val isCancelGranted: Boolean get() = _cancelGranted.value
+    val isCancelGranted: Boolean get() = state.value.cancelGranted
 
     /**
      * The session the factory returned, or `null` while the factory runs, after it threw, or if the child was removed
@@ -113,12 +109,13 @@ internal class SubagentSessionWrapper(
      * Throws [IllegalStateException] unless the announcement has been sent and the child is still registered.
      */
     fun checkAnnounced() {
-        if (_phase.value == Phase.PENDING) error("Subagent $sessionId is not announced yet: send its SubagentUpdate first")
-        checkRegistered()
+        val phase = state.value.phase
+        if (phase == Phase.PENDING) error("Subagent $sessionId is not announced yet: send its SubagentUpdate first")
+        checkRegistered(phase)
     }
 
-    private fun checkRegistered() {
-        when (_phase.value) {
+    private fun checkRegistered(phase: Phase) {
+        when (phase) {
             Phase.PENDING, Phase.ANNOUNCED -> {}
             Phase.DROPPED -> error("Subagent $sessionId is not registered")
             Phase.REMOVED -> error("Subagent $sessionId is not registered: its root session ${root.sessionId} is closed")
@@ -141,11 +138,10 @@ internal class SubagentSessionWrapper(
         val session = try {
             executeWithSession { factory.createSubagent(context) }
         } catch (e: Throwable) {
-            // A held cancel has no session to reach.
-            factorySession.complete(null)
             // Only the caller's own cancellation passes as is: the app's would tear down the caller's scope.
             val callerCancelled = e is CancellationException && !currentCoroutineContext().isActive
-            val announced = !dropUnlessAnnounced()
+            // A held cancel has no session to reach.
+            val announced = !endFactory(null)
             if (announced) reportFactoryFailure()
             throw when {
                 callerCancelled -> e
@@ -154,9 +150,8 @@ internal class SubagentSessionWrapper(
                 else -> IllegalStateException("Subagent $sessionId is not announced: its factory failed", e)
             }
         }
-        factorySession.complete(session)
 
-        if (dropUnlessAnnounced()) {
+        if (endFactory(session)) {
             throw IllegalStateException(
                 "Subagent $sessionId is not announced: its factory must send the announcement before returning"
             )
@@ -167,19 +162,18 @@ internal class SubagentSessionWrapper(
     }
 
     /**
-     * Unregisters this child unless it was announced, so its operations fail, and returns whether it is dropped.
+     * Ends the factory's run with [session], or `null` if it threw, and unregisters this child unless it was announced,
+     * so its operations fail. Returns whether it is dropped.
      */
-    private fun dropUnlessAnnounced(): Boolean {
-        val dropped = synchronized(lock) {
-            when (_phase.value) {
-                Phase.ANNOUNCED, Phase.REMOVED -> false
-                Phase.PENDING -> {
-                    _phase.value = Phase.DROPPED
-                    true
-                }
-                Phase.DROPPED -> true
-            }
+    private fun endFactory(session: AgentSubagentSession?): Boolean {
+        val ended = synchronized(lock) {
+            val current = state.value
+            val phase = if (current.phase == Phase.PENDING) Phase.DROPPED else current.phase
+            current.copy(phase = phase, factoryRunning = false).also { state.value = it }
         }
+        factorySession.complete(session)
+
+        val dropped = ended.phase == Phase.DROPPED
         if (dropped) agent.unregisterSubagent(this)
         return dropped
     }
@@ -190,9 +184,10 @@ internal class SubagentSessionWrapper(
      */
     fun remove() {
         synchronized(lock) {
-            when (_phase.value) {
-                Phase.PENDING -> _phase.value = Phase.DROPPED
-                Phase.ANNOUNCED -> _phase.value = Phase.REMOVED
+            val current = state.value
+            when (current.phase) {
+                Phase.PENDING -> state.value = current.copy(phase = Phase.DROPPED)
+                Phase.ANNOUNCED -> state.value = current.copy(phase = Phase.REMOVED)
                 Phase.DROPPED, Phase.REMOVED -> {}
             }
         }
@@ -214,6 +209,7 @@ internal class SubagentSessionWrapper(
 
     private fun startCollection(session: AgentSubagentSession) {
         root.subtreeScope.launch(asContextElement() + CoroutineName("Subagent $sessionId events")) {
+            var eventsState: StateUpdate? = null
             val failure = try {
                 session.events.collect { update ->
                     clientOperations.notify(update)
@@ -226,15 +222,16 @@ internal class SubagentSessionWrapper(
             } catch (e: Throwable) {
                 e
             }
-            onFeedEnd(failure)
+            onFeedEnd(failure, eventsState)
         }
     }
 
     /**
-     * Reports `unknown` if the events, which completed or failed with [failure], ended while the last state they sent
-     * is active, since the client can no longer observe the child. The child stays registered.
+     * Reports `unknown` if the events, which completed or failed with [failure], ended while [eventsState], the last
+     * state they sent, is active, since the client can no longer observe the child. State sent through the client
+     * operations isn't seen there. The child stays registered.
      */
-    private suspend fun onFeedEnd(failure: Throwable?) {
+    private suspend fun onFeedEnd(failure: Throwable?, eventsState: StateUpdate?) {
         if (failure != null) {
             logger.warn(failure) { "Events of subagent $sessionId failed" }
         } else {
@@ -261,7 +258,10 @@ internal class SubagentSessionWrapper(
 
         val session = factorySession.await() ?: return ignoreCancel("it has no session")
         // A held cancel may find the grant revoked or the child gone.
-        if (!isCancelGranted || !isAnnounced) return ignoreCancel("cancel is no longer granted or it is removed")
+        val current = state.value
+        if (!current.cancelGranted || current.phase != Phase.ANNOUNCED) {
+            return ignoreCancel("cancel is no longer granted or it is removed")
+        }
         callCancel(session)
     }
 
@@ -299,8 +299,9 @@ internal class SubagentSessionWrapper(
 
     private fun sendFactoryFailureCorrection() {
         synchronized(lock) {
-            val revokeGrant = _cancelGranted.value
-            val reportUnknown = factoryState.isActiveState()
+            val current = state.value
+            val revokeGrant = current.cancelGranted
+            val reportUnknown = current.factoryState.isActiveState()
             if (!revokeGrant && !reportUnknown) return
 
             val correction = SessionUpdate.SubagentUpdate(
@@ -322,26 +323,31 @@ internal class SubagentSessionWrapper(
      * replay window it is history: it neither grants cancel nor counts as the factory's last state.
      */
     private fun sendOnParentStreamLocked(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
-        checkRegistered()
+        val current = state.value
+        checkRegistered(current.phase)
 
         val isLive = !root.isReplaying
-        val wasGranted = _cancelGranted.value
-        if (isLive) {
-            _cancelGranted.value = when (val capabilities = update.capabilities) {
-                MaybeUndefined.Undefined -> wasGranted
-                MaybeUndefined.Null -> false
-                is MaybeUndefined.Value -> capabilities.value.cancel != null
-            }
+        val capabilities = if (isLive) update.capabilities else MaybeUndefined.Undefined
+        val granted = when (capabilities) {
+            MaybeUndefined.Undefined -> current.cancelGranted
+            MaybeUndefined.Null -> false
+            is MaybeUndefined.Value -> capabilities.value.cancel != null
         }
+        /*
+         * The grant is published before the send, so a `session/cancel` right after it is routed, and restored if the
+         * send fails. A reader may have seen the new grant meanwhile.
+         */
+        state.value = current.copy(cancelGranted = granted)
         try {
             AcpMethod.ClientMethods.V1.SessionUpdate(protocol, SessionNotification(parent.sessionId, update, _meta))
         } catch (e: Throwable) {
-            _cancelGranted.value = wasGranted
+            state.value = current
             throw e
         }
 
-        if (isLive && !factorySession.isCompleted) factoryState = update.state.update(factoryState)
-        _phase.value = Phase.ANNOUNCED
+        val factoryState =
+            if (isLive && current.factoryRunning) update.state.update(current.factoryState) else current.factoryState
+        state.value = current.copy(phase = Phase.ANNOUNCED, cancelGranted = granted, factoryState = factoryState)
     }
 }
 
