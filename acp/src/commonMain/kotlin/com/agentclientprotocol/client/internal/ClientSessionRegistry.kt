@@ -265,7 +265,8 @@ internal class ClientSessionRegistry(
 
     /**
      * Removes [root] and every subagent below it after the agent answered its `session/close`, and closes the
-     * subagents. A second removal of [root] removes nothing from the map.
+     * subagents. A second removal of [root] removes nothing from the map. The caller must have run [markClosing], which
+     * closes the tree's permissions.
      *
      * @return the ids that were removed from the session map
      */
@@ -283,7 +284,6 @@ internal class ClientSessionRegistry(
         return withContext(NonCancellable) {
             val subagentsBottomUp = settlesHolder.entries.reversed()
             for ((holder, settles) in subagentsBottomUp) {
-                holder.permissions.close()
                 // Fail it only if this stop settled it; otherwise its opening or an earlier stop settles it.
                 if (settles) failHolder(holder, AcpExpectedError("Session ${holder.sessionId} closed")) else holder.markClosed()
             }
@@ -336,11 +336,6 @@ internal class ClientSessionRegistry(
         val session = _sessions.value.sessions[sessionId]?.holder?.session ?: return null
         @OptIn(ExperimentalCoroutinesApi::class)
         return if (session.isCompleted && session.getCompletionExceptionOrNull() == null) session.getCompleted() else null
-    }
-
-    fun isSessionCompleted(sessionId: SessionId): Boolean {
-        val holder = _sessions.value.sessions[sessionId]?.holder
-        return holder != null && holder.session.isCompleted
     }
 
     /**

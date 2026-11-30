@@ -273,7 +273,10 @@ class ClientSessionRegistryTest {
         assertEquals("Failed to create session $root", cause.message)
         assertSame(failure, cause.cause)
         assertEquals(listOf<Pair<SessionId, SessionUpdate>>(root to text("queued"), speculative to text("early")), unconnected)
-        for (id in listOf(root, speculative)) assertFalse(registry.isSessionCompleted(id), "$id left the map")
+        // Before the probe, whose end would reap a speculative root that stayed.
+        registry.deliverSessionUpdate(speculative, text("after"), null)
+        assertEquals<Pair<SessionId, SessionUpdate>>(speculative to text("after"), unconnected.last(), "the speculative root left the map")
+        assertClaimable(root, "the failed root left the map")
     }
 
     @Test
@@ -553,8 +556,9 @@ class ClientSessionRegistryTest {
             assertNull(registry.completedSessionOrNull(root), "an opening root is not completed")
             assertNull(registry.completedSessionOrNull(child), "an opening subagent is not completed")
 
-            assertTrue(registry.failSubagentTree(assertNotNull(registry.childOrNull(rootHolder, child)), IllegalStateException("setup failed")))
-            assertTrue(registry.isSessionCompleted(child), "the failed subagent stays in the map")
+            val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
+            assertTrue(registry.failSubagentTree(childHolder, IllegalStateException("setup failed")))
+            assertSame(childHolder, registry.childOrNull(rootHolder, child), "the failed subagent stays in the map")
             assertNull(registry.completedSessionOrNull(child), "a failed subagent is not completed")
         }
     }
@@ -572,7 +576,7 @@ class ClientSessionRegistryTest {
                 registry.failRootTree(rootHolder, IllegalStateException("load failed"))
             }
             for (id in listOf(root, attemptChild, attemptGrandchild)) {
-                assertFalse(registry.isSessionCompleted(id), "$id is still in the map after attempt $attempt")
+                assertClaimable(id, "$id is still in the map after attempt $attempt")
             }
         }
 
@@ -594,7 +598,7 @@ class ClientSessionRegistryTest {
                 registry.deliverSessionUpdate(root, announce(child), null)
                 registry.deliverSessionUpdate(child, announce(grandchild), null)
                 registry.failRootTree(rootHolder, IllegalStateException("load failed"))
-                for (id in listOf(root, child, grandchild)) assertFalse(registry.isSessionCompleted(id), "$id is still in the map")
+                for (id in listOf(root, child, grandchild)) assertClaimable(id, "$id is still in the map")
                 rootHolder
             }
             assertFailsWith<JsonRpcException> { registry.holderForRequest(child) }
@@ -778,6 +782,21 @@ class ClientSessionRegistryTest {
         )
         rootHolder.completeOpening(rootSession, rootHolder.drainHistory(rootSession))
         return rootHolder to childHolder
+    }
+
+    /**
+     * Asserts that [id] left the session map, so an opening can claim it as a root: the probe's call then fails, which
+     * fails its root and removes it again.
+     */
+    private suspend fun assertClaimable(id: SessionId, message: String) {
+        val probe = IllegalStateException("probe")
+        val thrown = runCatching {
+            registry.withOpeningCall<Unit> { call ->
+                registry.claimBeforeRequest(call, id, replayRequested = true, parameters)
+                throw probe
+            }
+        }.exceptionOrNull()
+        assertSame(probe, thrown, message)
     }
 
     /**
