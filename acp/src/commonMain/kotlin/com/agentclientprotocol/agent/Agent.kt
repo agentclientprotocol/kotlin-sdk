@@ -15,6 +15,7 @@ import com.agentclientprotocol.protocol.*
 import com.agentclientprotocol.util.SequenceToPaginatedResponseAdapter
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.update
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.mutate
@@ -417,17 +418,14 @@ public class Agent(
          * cleaned up before the replay, which may announce the same ids again; the old root's turn and AgentSession
          * are left alone.
          */
-        var replaced: RootSessionWrapper? = null
-        var removed = emptyList<SubagentSessionWrapper>()
-        _sessions.update { table ->
+        val before = _sessions.getAndUpdate { table ->
             check(sessionWrapper.sessionId !in table.subagents) {
                 "Session ${sessionWrapper.sessionId} is already registered on this connection as a subagent"
             }
-            replaced = table.roots[sessionWrapper.sessionId]
-            removed = replaced?.let { table.subagentsOf(it) }.orEmpty()
+            val removed = table.roots[sessionWrapper.sessionId]?.let { table.subagentsOf(it) }.orEmpty()
             SessionTable(table.roots.put(sessionWrapper.sessionId, sessionWrapper), table.withoutSubagents(removed))
         }
-        replaced?.let { cleanUpSubtree(it, removed) }
+        before.roots[sessionWrapper.sessionId]?.let { cleanUpSubtree(it, before.subagentsOf(it)) }
 
         if (replayHistory != null) {
             try {
@@ -512,13 +510,11 @@ public class Agent(
      * Removes [root] with every subagent below it, and cleans its subtree up. A root that replaced [root] stays.
      */
     private fun removeRoot(root: RootSessionWrapper) {
-        var removed = emptyList<SubagentSessionWrapper>()
-        _sessions.update { table ->
-            removed = table.subagentsOf(root)
+        val before = _sessions.getAndUpdate { table ->
             val roots = if (table.roots[root.sessionId] === root) table.roots.remove(root.sessionId) else table.roots
-            SessionTable(roots, table.withoutSubagents(removed))
+            SessionTable(roots, table.withoutSubagents(table.subagentsOf(root)))
         }
-        cleanUpSubtree(root, removed)
+        cleanUpSubtree(root, before.subagentsOf(root))
     }
 
     /**

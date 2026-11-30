@@ -292,12 +292,10 @@ public class Protocol(
             throw ce
         } finally {
             // Cancel all outgoing requests and remove them from the global pending requests map
+            outgoing.values.forEach { it.response.cancel() }
             pendingOutgoingRequests.update { pendingOutgoing ->
                 pendingOutgoing.mutate { pendingOutgoing ->
-                    outgoing.entries.forEach { (id, request) ->
-                        request.response.cancel()
-                        if (pendingOutgoing[id] === request) pendingOutgoing.remove(id)
-                    }
+                    outgoing.forEach { (id, request) -> if (pendingOutgoing[id] === request) pendingOutgoing.remove(id) }
                 }
             }
         }
@@ -388,12 +386,8 @@ public class Protocol(
      * already been collected and discards its after-response work.
      */
     public fun cancelPendingIncomingRequest(requestId: RequestId, ce: CancellationException? = null) {
-        var incoming: IncomingRequest? = null
         val incomingRequestId = IncomingRequestId(requestId)
-        pendingIncomingRequests.getAndUpdate {
-            incoming = it[incomingRequestId]
-            it.remove(incomingRequestId)
-        }
+        val incoming = pendingIncomingRequests.getAndUpdate { it.remove(incomingRequestId) }[incomingRequestId]
         if (incoming != null) {
             logger.trace { "Canceling pending incoming request: $requestId" }
             incoming.handlerJob.cancel(ce)

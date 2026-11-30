@@ -4,7 +4,9 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.SessionId
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.update
+import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentMapOf
 
 /**
@@ -18,42 +20,24 @@ import kotlinx.collections.immutable.persistentMapOf
 internal class ElicitationSessionStore(
     private val maxCapacity: Int = MAX_ELICITATION_ENTRIES,
 ) {
-    private data class Entry(val sessionId: SessionId, val ordinal: Long)
+    // Insertion-ordered, so the oldest entries come first.
+    private val entries = atomic(persistentMapOf<ElicitationId, SessionId>())
 
-    private val counter = atomic(0L)
-    private val entries = atomic(persistentMapOf<ElicitationId, Entry>())
-
-    operator fun get(elicitationId: ElicitationId): SessionId? = entries.value[elicitationId]?.sessionId
+    operator fun get(elicitationId: ElicitationId): SessionId? = entries.value[elicitationId]
 
     fun put(elicitationId: ElicitationId, sessionId: SessionId) {
-        entries.update { it.put(elicitationId, Entry(sessionId, counter.getAndIncrement())) }
-        if (entries.value.size > maxCapacity) {
-            evictOldestHalf()
+        entries.update { map ->
+            // Removed first, so an overwritten entry counts as the newest.
+            val next = map.remove(elicitationId).put(elicitationId, sessionId)
+            if (next.size <= maxCapacity) next
+            else next.mutate { evicted -> next.keys.take(next.size / 2).forEach(evicted::remove) }
         }
     }
 
-    fun remove(elicitationId: ElicitationId): SessionId? {
-        val sessionId = entries.value[elicitationId]?.sessionId
-        entries.update { it.remove(elicitationId) }
-        return sessionId
-    }
+    fun remove(elicitationId: ElicitationId): SessionId? = entries.getAndUpdate { it.remove(elicitationId) }[elicitationId]
 
     fun removeBySession(sessionId: SessionId) {
-        val toRemove = entries.value.filter { it.value.sessionId == sessionId }.map { it.key }
-        entries.update {
-            toRemove.fold(it) { acc, elicitationId -> acc.remove(elicitationId) }
-        }
-    }
-
-    private fun evictOldestHalf() {
-        val value = entries.value
-        val toRemove = value.entries
-            .sortedBy { it.value.ordinal }
-            .take(value.size / 2)
-            .map { it.key }
-        entries.update {
-            toRemove.fold(it) { acc, elicitationId -> acc.remove(elicitationId) }
-        }
+        entries.update { map -> map.mutate { it.values.removeAll { value -> value == sessionId } } }
     }
 
     companion object {
