@@ -11,6 +11,7 @@ import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.ClientCapabilities
 import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.Implementation
+import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.StateUpdate
 import com.agentclientprotocol.model.SubagentCapabilities
 import com.agentclientprotocol.protocol.Protocol
@@ -76,8 +77,12 @@ suspend fun runSubagentsClient(
         runTurn(session, view, "Review, clean up and test the change")
         runTurn(session, view, "Ask the $NATIVE_AGENT_REQUEST to plan the release")
 
-        // Before closing, wait until every listed subagent has opened and none reports foreground work.
-        view.awaitSettled(session)
+        /*
+         * Before closing, wait until the subagents that the scripted agent starts are listed, every listed one has
+         * opened, and none reports foreground work. The close may drop what a subagent's stream hasn't delivered yet,
+         * such as the announcements of its own subagents.
+         */
+        view.awaitSettled(session, expected = if (declareSubagents) scriptedSubagents else emptyList())
         view.showTree(session.subagents, "before close")
 
         /*
@@ -156,15 +161,27 @@ private suspend fun runTurn(session: ClientSession, view: ClientTranscript, requ
 const val LOADING = "user: load the closed session again"
 
 /**
- * Waits until every subagent listed below [root] has delivered its `Opened` and none reports foreground work.
- *
- * A subagent's `Opened` follows the announcements of its own subagents in its stream, so once every listed one has
- * opened, the list is complete as far as the agent had announced before the opening call's answer.
+ * The subagents that the sample's agent starts in the live run, at any depth. The client knows them only because it
+ * runs against that scripted agent.
  */
-private suspend fun ClientTranscript.awaitSettled(root: ClientSession) = awaitUntil {
-    val all = root.subagents.descendants()
-    all.all(::hasOpened) && all.none { it.state.isActive() }
-}
+internal val scriptedSubagents: List<SessionId> =
+    listOf("reviewer", "cleaner", "tester", "tester-probe", "relay-planner", "relay-notes").map(::SessionId)
+
+/**
+ * Waits until the [expected] subagents are listed below [root], every listed subagent has delivered its `Opened`, and
+ * none reports foreground work.
+ *
+ * Each stream is delivered on its own, so a subagent that has opened and gone idle may still be delivering the live
+ * announcements of its own subagents: [expected] covers those. A replayed subagent's `Opened` follows the
+ * announcements in its history, so after a load the wait needs no [expected]. Either way, it doesn't ensure that each
+ * stream has delivered its last update.
+ */
+internal suspend fun ClientTranscript.awaitSettled(root: ClientSession, expected: List<SessionId> = emptyList()) =
+    awaitUntil {
+        val all = root.subagents.descendants()
+        val listed = all.map { it.sessionId }
+        listed.containsAll(expected) && all.all(::hasOpened) && all.none { it.state.isActive() }
+    }
 
 /**
  * Whether a state reports foreground work. An unrecognized state counts as active, as the SDK's agent side treats it:
