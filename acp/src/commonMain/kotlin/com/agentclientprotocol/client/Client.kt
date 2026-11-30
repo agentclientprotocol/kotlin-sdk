@@ -362,7 +362,8 @@ public class Client(
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the new session
      * @throws IllegalStateException if the agent answers with the id of a session that is open or being opened in
-     *   this client
+     *   this client. The client then sends nothing for that id, so it doesn't close the agent's new session: a
+     *   `session/close` with that id could close the session the client already holds.
      */
     public suspend fun newSession(sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         return openSession(sessionParameters, knownId = null, sessionIdOf = NewSessionResponse::sessionId, factory = operationsFactory) { onResponse ->
@@ -495,7 +496,8 @@ public class Client(
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the forked session
      * @throws IllegalStateException if the agent answers with the id of a session that is open or being opened in
-     *   this client
+     *   this client. The client then sends nothing for that id, so it doesn't close the agent's new session: a
+     *   `session/close` with that id could close the session the client already holds.
      */
     @UnstableApi
     public suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {

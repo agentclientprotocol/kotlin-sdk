@@ -112,7 +112,7 @@ internal class SubagentSessionHolder(
      * @throws IllegalStateException if a session was already set up
      */
     fun startOpening(session: ClientSubagentSession) {
-        val job = openingScope.launch(start = CoroutineStart.LAZY) { completeOpening() }
+        val job = openingScope.launch(start = CoroutineStart.LAZY) { runOpening() }
         val before = try {
             opening.getAndUpdate {
                 when (it) {
@@ -144,13 +144,13 @@ internal class SubagentSessionHolder(
         opening.getAndUpdate { it as? OpeningState.Stopped ?: OpeningState.Stopped(it.subagent) }
 
     /**
-     * The subagent's opening: delivers the queue up to the opened marker and the marker, waits for the parent's holder,
-     * then delivers the rest and completes this holder.
+     * Runs the subagent's whole opening: delivers the queue up to the opened marker and the marker, waits for the
+     * parent's holder, then delivers the rest and completes this holder.
      *
      * A failure before the marker fails this holder, and a failure after it is logged. A failure after the opening was
      * stopped or cancelled fails nothing, because whoever stopped it fails the holder.
      */
-    private suspend fun completeOpening() {
+    private suspend fun runOpening() {
         try {
             val session = requireSubagent()
             val opened = session.executeWithSession {
