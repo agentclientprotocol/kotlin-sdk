@@ -409,6 +409,9 @@ mode: single · branch: eugenethedev/subagents · reviews: on (one reviewer per 
 
 ### RESUME HERE (written 2026-11-29 for a fresh orchestrator session)
 
+LATEST (2026-11-30): R-replay COMMITTED `deed1e4` (findings 4, 2, 1 + rename `sendSubagentUpdate`/`sendSubagentUpdateLocked`/`sendSessionUpdate`); `ReplayWindow` extracted COMMITTED `2b19108` (internal class `agent/internal/ReplayWindow.kt`: `isOpen`, `runAfterClose`, `send`, `awaitHistorySends`, `close`; root exposes `replayWindow`; `ReplayWindowTest` in commonTest; class KDoc shortened by the user's request). Both PUSHED. Next: slice R-isOpen (finding 3) on the user's go. Still open with the user: Reg 4 (rename locals `settlesHolder`/`settles` in `removeSessionTree`), Reg 14 (`session/new`/`fork` answered with a taken id: throw leaves the agent's session unclosed; document or send `session/close`), Subagent 1 (`completeOpening` -> `runOpening`). Obsolete: Subagent 4 (`_subagent` gone, `d8929f8`), PP 1 (gone with #19). Optional: comment in `Agent.kt` on `removeRoot` before `replayWindow.close()`; root own updates during load; timeout guard on old failed-load `notify` tests; two-concurrent-cancels test; stale tracked spec `docs/superpowers/specs/2026-11-07-v1-subagents-architecture.md`.
+
+
 Current goal: implement the `### Shared state` rule (in AGENTS.md since B1; source text
 `.agents/research/shared-state-rule.md`, with the 8-site list) slice by slice. Settings: mode single, branch
 `eugenethedev/subagents`, programmers on `opus`. Each slice is left UNCOMMITTED for the user's review, and the user
@@ -1233,4 +1236,4 @@ Notes:
 
 ## Open questions (waiting on the user)
 - Go-ahead for each slice after C2 in the queue under RESUME HERE.
-- Reg 4, Reg 14, Subagent 1, Subagent 4 (see RESUME HERE).
+- Reg 4, Reg 14, Subagent 1 (see LATEST under RESUME HERE); Subagent 4 and PP 1 are obsolete.
