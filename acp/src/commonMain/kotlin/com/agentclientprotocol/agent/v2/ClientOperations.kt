@@ -27,6 +27,9 @@ public interface ClientOperations {
     /**
      * Sends `session/update` for this session, including while no prompt is running.
      *
+     * Emit the user message that acknowledges a prompt and the idle update that ends its turn through
+     * [AgentSession.prompt].
+     *
      * Available once the session has an id: from anywhere for `session/new` and `session/fork` once creation
      * has returned, and inside `AgentSupport.resumeSession` as well, so history can be replayed before
      * `session/resume` answers.

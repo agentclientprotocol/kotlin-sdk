@@ -4,9 +4,11 @@ package com.agentclientprotocol.samples
 
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.v2.ClientInfo
 import com.agentclientprotocol.model.Implementation
@@ -87,23 +89,17 @@ private class EchoV2Session(override val sessionId: SessionId, private val clien
         return configOptions // Always return every option and its current value.
     }
 
-    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<SessionUpdate> = flow {
+    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<UpdateWithMeta> = flow {
         turn += 1
         val text = content.filterIsInstance<ContentBlock.Text>().joinToString(" ") { it.text }
         val mode = responseMode.value
         val reply = if (mode.value == "uppercase") text.uppercase() else text
 
-        emit(
-            SessionUpdate.UserMessage(
-                UserMessage(MessageId("user-$turn"), MaybeUndefined.Value(content))
-            )
-        )
+        val userMessage = UserMessage(MessageId("user-$turn"), MaybeUndefined.Value(content))
+        emit(SessionUpdate.UserMessage(userMessage))
         emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
-        emit(
-            SessionUpdate.AgentMessageChunk(
-                ContentChunk(MessageId("agent-$turn"), ContentBlock.Text("Echo: $reply"))
-            )
-        )
+        val chunk = ContentChunk(MessageId("agent-$turn"), ContentBlock.Text("Echo: $reply"))
+        emit(SessionUpdate.AgentMessageChunk(chunk))
         if (mode.value == "uppercase" && responseMode.compareAndSet(mode, SessionConfigValueId("echo"))) {
             // Agent-initiated changes use the same full configuration state as setter responses.
             client.notify(SessionUpdate.ConfigOptionUpdate(ConfigOptionUpdate(configOptions)))

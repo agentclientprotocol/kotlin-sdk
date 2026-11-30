@@ -5,9 +5,11 @@ package com.agentclientprotocol.tck.v2
 import com.agentclientprotocol.acp.LIB_VERSION
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.v2.ClientInfo
 import com.agentclientprotocol.model.AuthMethodId
@@ -201,7 +203,7 @@ private class TckAgentSession(
         stored.cancelTurn()
     }
 
-    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<SessionUpdate> = flow {
+    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<UpdateWithMeta> = flow {
         val cancelSignal = CompletableDeferred<Unit>()
         stored.cancelSignal = cancelSignal
 
@@ -271,12 +273,12 @@ private class TckAgentSession(
         emitState(StateUpdate.Idle(stopReason = StopReason.EndTurn))
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.emitState(state: StateUpdate) {
+    private suspend fun FlowCollector<UpdateWithMeta>.emitState(state: StateUpdate) {
         stored.state = state
         emit(SessionUpdate.StateUpdate(state))
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.emitPlan(planId: PlanId, status: PlanEntryStatus) {
+    private suspend fun FlowCollector<UpdateWithMeta>.emitPlan(planId: PlanId, status: PlanEntryStatus) {
         emit(
             SessionUpdate.PlanUpdate(
                 PlanUpdate(PlanUpdateContent.Items(planId, listOf(PlanEntry("Echo the prompt", PlanEntryPriority.High, status))))
@@ -284,7 +286,7 @@ private class TckAgentSession(
         )
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.emitCancelled(toolCallId: ToolCallId) {
+    private suspend fun FlowCollector<UpdateWithMeta>.emitCancelled(toolCallId: ToolCallId) {
         emit(
             SessionUpdate.ToolCallUpdate(
                 ToolCallUpdate(toolCallId = toolCallId, status = MaybeUndefined.Value(ToolCallStatus.Cancelled))

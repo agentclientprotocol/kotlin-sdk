@@ -11,6 +11,7 @@ import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.StateUpdate
 import com.agentclientprotocol.protocol.acpFail
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -34,6 +35,12 @@ public interface AgentSession {
     public val availableCommands: List<AvailableCommand> get() = emptyList()
 
     /**
+     * One `session/update` notification: the update and the metadata it came with.
+     */
+    @UnstableApi
+    public class UpdateWithMeta(public val update: SessionUpdate, public val _meta: JsonElement? = null)
+
+    /**
      * Runs one turn as a flow of `session/update` notifications. The turn ends when the flow completes.
      *
      * What the [prompt lifecycle](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle) requires
@@ -49,8 +56,8 @@ public interface AgentSession {
      * The receipt is not part of that order: updates, permission requests, and elicitations may reach the
      * client before or after its `prompt()` call returns, which ACP requires clients to tolerate.
      *
-     * [_meta] belongs to the prompt request. Flow updates and any SDK-generated idle update carry no
-     * notification metadata. To attach metadata to an update, pass it to [ClientOperations.notify].
+     * [_meta] belongs to the prompt request. Use `emit(update, metadata)` to attach metadata to an
+     * individual notification. An SDK-generated idle update has no notification metadata.
      *
      * Before insertion, flow failure, cancellation, or completion rejects the request. A [StateUpdate.Idle]
      * with the `cancelled` stop reason also rejects the request with cancellation. That `emit` does not
@@ -63,7 +70,7 @@ public interface AgentSession {
      * explicit reporting. None of the defined stop reasons describes a failure, so only the implementation
      * can say why its turn ended.
      */
-    public fun prompt(content: List<ContentBlock>, _meta: JsonElement? = null): Flow<SessionUpdate>
+    public fun prompt(content: List<ContentBlock>, _meta: JsonElement? = null): Flow<UpdateWithMeta>
 
     /**
      * Handles `session/set_config_option` for this session, returning the options as they now stand.
@@ -91,4 +98,12 @@ public interface AgentSession {
      * work throws on abort has to catch that and report `cancelled` rather than let it surface as an error.
      */
     public suspend fun cancel() {}
+}
+
+/**
+ * Emits [update] from an [AgentSession.prompt] flow, with [_meta] as the notification's metadata.
+ */
+@UnstableApi
+public suspend fun FlowCollector<AgentSession.UpdateWithMeta>.emit(update: SessionUpdate, _meta: JsonElement? = null) {
+    emit(AgentSession.UpdateWithMeta(update, _meta))
 }
