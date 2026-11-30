@@ -203,18 +203,6 @@ public class Agent(
             }
         }
 
-        protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionResume) { params: ResumeSessionRequest ->
-            checkNotSubagent(params.sessionId)
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
-            val created = createSession(sessionParameters) { agentSupport.resumeSession(params.sessionId, sessionParameters) }
-            return@setRequestOutcomeHandler created.mapResponse { session ->
-                ResumeSessionResponse(
-                    modes = session.asModeState(),
-                    models = session.asModelState()
-                )
-            }
-        }
-
         protocol.setRequestHandler(AcpMethod.AgentMethods.V1.SessionSetMode) { params: SetSessionModeRequest ->
             val session = getSessionOrThrow(params.sessionId)
             return@setRequestHandler session.executeWithSession {
