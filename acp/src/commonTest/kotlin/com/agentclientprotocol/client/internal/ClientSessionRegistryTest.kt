@@ -413,33 +413,37 @@ class ClientSessionRegistryTest {
         }
 
         drainingRegistry.withOpeningCall { call ->
-            val (rootHolder, _) = openRootWithChild(call, 
-                childOperations,
-                history = listOf(text("first"), text("second"), text("third")),
-                registry = drainingRegistry,
-            )
-            val request = async { runCatching { drainingRegistry.awaitSession(child) } }
-            runCurrent()
-            openingScheduler.runCurrent()
-            assertTrue(notifyEntered.isCompleted, "the opening is in notify before the opened marker")
+            try {
+                val (rootHolder, _) = openRootWithChild(call,
+                    childOperations,
+                    history = listOf(text("first"), text("second"), text("third")),
+                    registry = drainingRegistry,
+                )
+                val request = async { runCatching { drainingRegistry.awaitSession(child) } }
+                runCurrent()
+                openingScheduler.runCurrent()
+                assertTrue(notifyEntered.isCompleted, "the opening is in notify before the opened marker")
 
-            /*
-             * The close cancels the opening and fails the holder, and its drain waits in the handler. The opening then
-             * runs, on its own scheduler, into the failure of its notify, while the close's drain is not done.
-             */
-            val closing = launch { drainingRegistry.removeSessionTree(rootHolder) }
-            runCurrent()
-            assertTrue(drainEntered.isCompleted)
-            openingScheduler.runCurrent()
-            releaseDrain.complete(Unit)
-            closing.join()
+                /*
+                 * The close cancels the opening and fails the holder, and its drain waits in the handler. The opening then
+                 * runs, on its own scheduler, into the failure of its notify, while the close's drain is not done.
+                 */
+                val closing = launch { drainingRegistry.removeSessionTree(rootHolder) }
+                runCurrent()
+                assertTrue(drainEntered.isCompleted)
+                openingScheduler.runCurrent()
+                releaseDrain.complete(Unit)
+                closing.join()
 
-            assertEquals("Session $child closed", request.await().exceptionOrNull()?.message)
-            assertEquals(
-                listOf("enter ${text("second")}", "exit ${text("second")}", "enter ${text("third")}", "exit ${text("third")}"),
-                handedOn,
-                "one drain hands the queue on, in order",
-            )
+                assertEquals("Session $child closed", request.await().exceptionOrNull()?.message)
+                assertEquals(
+                    listOf("enter ${text("second")}", "exit ${text("second")}", "enter ${text("third")}", "exit ${text("third")}"),
+                    handedOn,
+                    "one drain hands the queue on, in order",
+                )
+            } finally {
+                releaseDrain.complete(Unit)
+            }
         }
     }
 
@@ -470,32 +474,36 @@ class ClientSessionRegistryTest {
         }
 
         drainingRegistry.withOpeningCall { call ->
-            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
-            drainingRegistry.deliverSessionUpdate(root, announce(child), null)
-            val childHolder = assertNotNull(drainingRegistry.childOrNull(rootHolder, child))
-            drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
-            val grandchildHolder = assertNotNull(drainingRegistry.childOrNull(childHolder, grandchild))
-            drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
-            assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
-            assertNotNull(rootHolder.deliverEarly(rootOperations))
-            openingScheduler.runCurrent()
-            assertTrue(factoryEntered.isCompleted, "the child's opening sets the grandchild up")
+            try {
+                val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+                drainingRegistry.deliverSessionUpdate(root, announce(child), null)
+                val childHolder = assertNotNull(drainingRegistry.childOrNull(rootHolder, child))
+                drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
+                val grandchildHolder = assertNotNull(drainingRegistry.childOrNull(childHolder, grandchild))
+                drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
+                assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
+                assertNotNull(rootHolder.deliverEarly(rootOperations))
+                openingScheduler.runCurrent()
+                assertTrue(factoryEntered.isCompleted, "the child's opening sets the grandchild up")
 
-            /*
-             * The cascade cancels the child's opening and waits in the drain of the child's queue, before it reaches
-             * the grandchild. The opening then runs into the failure of the grandchild's setup.
-             */
-            val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
-            runCurrent()
-            assertTrue(drainEntered.isCompleted)
-            openingScheduler.runCurrent()
-            releaseDrain.complete(Unit)
-            failing.join()
+                /*
+                 * The cascade cancels the child's opening and waits in the drain of the child's queue, before it reaches
+                 * the grandchild. The opening then runs into the failure of the grandchild's setup.
+                 */
+                val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
+                runCurrent()
+                assertTrue(drainEntered.isCompleted)
+                openingScheduler.runCurrent()
+                releaseDrain.complete(Unit)
+                failing.join()
 
-            assertEquals(
-                "Session $child, the parent of subagent session $grandchild, failed",
-                grandchildHolder.session.getCompletionExceptionOrNull()?.message,
-            )
+                assertEquals(
+                    "Session $child, the parent of subagent session $grandchild, failed",
+                    grandchildHolder.session.getCompletionExceptionOrNull()?.message,
+                )
+            } finally {
+                releaseDrain.complete(Unit)
+            }
         }
     }
 
@@ -614,23 +622,27 @@ class ClientSessionRegistryTest {
         }, protocol, openingScope)
 
         drainingRegistry.withOpeningCall { call ->
-            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
-            drainingRegistry.deliverSessionUpdate(root, announce(child), null)
-            drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
+            try {
+                val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+                drainingRegistry.deliverSessionUpdate(root, announce(child), null)
+                drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
 
-            // The cascade has failed the root and waits in the drain of the child's queue.
-            val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
-            drainEntered.await()
-            assertTrue(rootHolder.isFailed)
+                // The cascade has failed the root and waits in the drain of the child's queue.
+                val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
+                drainEntered.await()
+                assertTrue(rootHolder.isFailed)
 
-            val refused = runCatching { drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) }
-            assertEquals("Session $root is already open or being opened", refused.exceptionOrNull()?.message)
-            drainingRegistry.deliverSessionUpdate(root, text("during"), null)
-            assertEquals<Pair<SessionId, SessionUpdate>>(root to text("during"), handedOn.last(), "an update meanwhile is unconnected")
+                val refused = runCatching { drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) }
+                assertEquals("Session $root is already open or being opened", refused.exceptionOrNull()?.message)
+                drainingRegistry.deliverSessionUpdate(root, text("during"), null)
+                assertEquals<Pair<SessionId, SessionUpdate>>(root to text("during"), handedOn.last(), "an update meanwhile is unconnected")
 
-            releaseDrain.complete(Unit)
-            failing.join()
-            assertTrue(drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) !== rootHolder)
+                releaseDrain.complete(Unit)
+                failing.join()
+                assertTrue(drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) !== rootHolder)
+            } finally {
+                releaseDrain.complete(Unit)
+            }
         }
     }
 
@@ -705,23 +717,28 @@ class ClientSessionRegistryTest {
         }
 
         drainingRegistry.withOpeningCall { call ->
-            val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
-            drainingRegistry.deliverSessionUpdate(root, announce(child), null)
-            for (name in listOf("first", "second", "third")) drainingRegistry.deliverSessionUpdate(child, text(name), null)
-            assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
-            assertNotNull(rootHolder.deliverEarly(rootOperations))
-            val opening = notifyEntered.await()
+            try {
+                val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
+                drainingRegistry.deliverSessionUpdate(root, announce(child), null)
+                for (name in listOf("first", "second", "third")) drainingRegistry.deliverSessionUpdate(child, text(name), null)
+                assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
+                assertNotNull(rootHolder.deliverEarly(rootOperations))
+                val opening = notifyEntered.await()
 
-            val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
-            // The cascade has cancelled the opening, and hands the queue on while the opening is still in notify.
-            drainEntered.await()
-            releaseNotify.complete(Unit)
-            opening.join()
-            releaseDrain.complete(Unit)
-            failing.join()
+                val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
+                // The cascade has cancelled the opening, and hands the queue on while the opening is still in notify.
+                drainEntered.await()
+                releaseNotify.complete(Unit)
+                opening.join()
+                releaseDrain.complete(Unit)
+                failing.join()
 
-            assertEquals(listOf<SessionUpdate>(text("first")), childUpdates.value)
-            assertEquals(listOf<SessionUpdate>(text("second"), text("third")), handedOn)
+                assertEquals(listOf<SessionUpdate>(text("first")), childUpdates.value)
+                assertEquals(listOf<SessionUpdate>(text("second"), text("third")), handedOn)
+            } finally {
+                releaseNotify.complete(Unit)
+                releaseDrain.complete(Unit)
+            }
         }
     }
 
