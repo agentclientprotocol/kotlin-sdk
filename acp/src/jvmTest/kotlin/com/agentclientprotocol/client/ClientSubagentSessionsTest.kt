@@ -47,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -378,37 +379,6 @@ class ClientSubagentSessionsTest {
     }
 
     @Test
-    fun `foreground work before the answer counts for cancel after a resume and not after a load`() = withClient { client, agent ->
-        for (opening in allOpenings) {
-            val world = SubagentWorld()
-            val root = SessionId("root-$opening")
-            val child = SessionId("child-$opening")
-            val open = async { opening.open(client, root, parameters, world) }
-            val request = agent.receiveRequest(opening.method)
-            agent.sendUpdate(root, announce(child, capabilities = cancelGrant, state = StateUpdate.Running()))
-            opening.answer(agent, request, root)
-            // After a load the grant is history, so a live one is needed to cancel at all.
-            if (opening.replayRequested) agent.sendUpdate(root, announce(child, capabilities = cancelGrant))
-            val session = open.await()
-            world.awaitOperations(root).awaitEvents(if (opening.replayRequested) 3 else 2)
-
-            val subagent = session.subagents.single()
-            subagent.cancel()
-            assertEquals(child, cancelledSessionId(agent))
-            val permission = agent.sendRequest(AcpMethod.ClientMethods.V1.SessionRequestPermission, permissionRequest(child, "after-cancel"))
-            val answer = decode(agent.awaitResponse(permission), AcpMethod.ClientMethods.V1.SessionRequestPermission.responseSerializer)
-
-            if (opening.replayRequested) {
-                assertEquals(TreeOperations.ALLOWED, answer, "$opening: the history's running confirms no work")
-                assertEquals(1, world.awaitOperations(child).permissionRequests.value.size, "$opening")
-            } else {
-                assertEquals(RequestPermissionResponse(RequestPermissionOutcome.Cancelled), answer, "$opening: the promoted running is work being cancelled")
-                assertTrue(world.awaitOperations(child).permissionRequests.value.isEmpty(), "$opening")
-            }
-        }
-    }
-
-    @Test
     fun `an idle cancelled before the answer answers the requests pending at its arrival after a resume and not after a load`() =
         withClient { client, agent ->
             for (opening in allOpenings) {
@@ -457,29 +427,41 @@ class ClientSubagentSessionsTest {
                 }
             }
         }
-        val session = openLive(client, agent, root, world)
-        agent.sendUpdate(root, announce(child, capabilities = cancelGrant, state = StateUpdate.Running()))
-        world.awaitOperations(child).awaitEvents(1)
-        val subagent = session.subagents.single()
-
-        // A cancel while the child runs blocks later requests until its next state.
-        subagent.cancel()
-        cancelledSessionId(agent)
-        val blocked = agent.sendRequest(AcpMethod.ClientMethods.V1.SessionRequestPermission, permissionRequest(child, "blocked"))
-        assertEquals(
-            RequestPermissionResponse(RequestPermissionOutcome.Cancelled),
-            decode(agent.awaitResponse(blocked), AcpMethod.ClientMethods.V1.SessionRequestPermission.responseSerializer),
-        )
+        openLive(client, agent, root, world)
+        agent.sendUpdate(root, announce(child, state = StateUpdate.Running()))
+        val childOperations = world.awaitOperations(child)
+        childOperations.awaitEvents(1)
+        childOperations.answerPermission = { awaitCancellation() }
+        val pending = agent.sendRequest(AcpMethod.ClientMethods.V1.SessionRequestPermission, permissionRequest(child, "pending"))
+        childOperations.awaitPermissionRequests(1)
 
         agent.sendUpdate(root, blocking)
         entered.await()
-        agent.sendUpdate(root, announce(child, state = StateUpdate.Running()))
-        val allowed = agent.sendRequest(AcpMethod.ClientMethods.V1.SessionRequestPermission, permissionRequest(child, "allowed"))
+        agent.sendUpdate(root, announce(child, state = StateUpdate.Idle(IdleStopReason.Cancelled)))
 
-        assertEquals(TreeOperations.ALLOWED, decode(agent.awaitResponse(allowed), AcpMethod.ClientMethods.V1.SessionRequestPermission.responseSerializer))
-        assertEquals(listOf(SessionUpdate.ToolCallUpdate(ToolCallId("allowed"))), world.awaitOperations(child).permissionRequests.value)
+        assertEquals(
+            RequestPermissionResponse(RequestPermissionOutcome.Cancelled),
+            decode(agent.awaitResponse(pending), AcpMethod.ClientMethods.V1.SessionRequestPermission.responseSerializer),
+        )
         assertFalse(release.isCompleted, "the request is answered while the parent's notify is still blocked")
         release.complete(Unit)
+    }
+
+    @Test
+    fun `a permission request that arrives after the client cancels a running subagent reaches the app`() = withClient { client, agent ->
+        val world = SubagentWorld()
+        val root = SessionId("root")
+        val child = SessionId("child")
+        val session = openLive(client, agent, root, world)
+        agent.sendUpdate(root, announce(child, capabilities = cancelGrant, state = StateUpdate.Running()))
+        world.awaitOperations(child).awaitEvents(1)
+
+        session.subagents.single().cancel()
+        cancelledSessionId(agent)
+        val later = agent.sendRequest(AcpMethod.ClientMethods.V1.SessionRequestPermission, permissionRequest(child, "later"))
+
+        assertEquals(TreeOperations.ALLOWED, decode(agent.awaitResponse(later), AcpMethod.ClientMethods.V1.SessionRequestPermission.responseSerializer))
+        assertEquals(listOf(SessionUpdate.ToolCallUpdate(ToolCallId("later"))), world.awaitOperations(child).permissionRequests.value)
     }
 
     @Test

@@ -38,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -505,7 +506,7 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `cancel answers the pending permission requests and blocks later ones while work is confirmed`() = runTest {
+    fun `cancel answers the pending permission requests and later ones reach the app while the subagent runs`() = runTest {
         val operations = WaitingChildOperations()
         val (holder, child) = openChild(operations)
         child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
@@ -516,9 +517,12 @@ class ClientSubagentSessionTest {
         child.cancel()
 
         assertEquals(RequestPermissionResponse(RequestPermissionOutcome.Cancelled), pending.await())
-        val later = holder.answerPermissionRequest(toolCall("later"), emptyList(), null)
-        assertEquals(RequestPermissionResponse(RequestPermissionOutcome.Cancelled), later)
-        assertEquals(listOf(toolCall("pending")), operations.requests, "the later request never reached the app")
+        val later = backgroundScope.async { holder.answerPermissionRequest(toolCall("later"), emptyList(), null) }
+        val reachedApp = select { operations.started.onReceive { true }; later.onAwait { false } }
+        assertTrue(reachedApp, "the later request reached the app")
+        operations.answers.send(ALLOWED)
+        assertEquals(ALLOWED, later.await())
+        assertEquals(listOf(toolCall("pending"), toolCall("later")), operations.requests)
     }
 
     @Test

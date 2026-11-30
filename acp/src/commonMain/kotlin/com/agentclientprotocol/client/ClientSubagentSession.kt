@@ -152,9 +152,8 @@ public class ClientSubagentSession internal constructor(
      * The call returns once the notification is sent. It checks the grant itself, so it never acts on an outdated
      * value of [canCancel].
      *
-     * The subagent's pending permission requests are answered `cancelled`, even if sending fails. While the agent last
-     * reported foreground work, `running` or `requires_action`, later requests are answered `cancelled` too, without
-     * reaching [operations], until the agent reports the next state.
+     * The subagent's pending permission requests are answered `cancelled`, even if sending fails. Later requests reach
+     * [operations] as usual.
      *
      * @throws IllegalStateException without sending or answering anything, if the agent hasn't granted the cancel
      * control or this session is closed
