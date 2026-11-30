@@ -29,7 +29,7 @@ private val logger = KotlinLogging.logger {}
 /**
  * The root session of the client.
  *
- * @param isOpen whether [holder] still owns its id
+ * @param closeTarget what a close of [holder] may do now
  * @param markClosing marks [holder] closing and answers its tree's permission requests with `cancelled`
  * @param onClosed removes the closed root's tree after a successful close
  */
@@ -42,7 +42,7 @@ internal class ClientSessionImpl(
     override val operations: ClientSessionOperations,
     private val createdResponse: AcpCreatedSessionResponse,
     private val protocol: Protocol,
-    private val isOpen: () -> Boolean,
+    private val closeTarget: () -> ClientSessionRegistry.CloseTarget,
     private val markClosing: () -> Unit,
     private val onClosed: suspend () -> Unit,
     private val holder: RootSessionHolder,
@@ -125,13 +125,10 @@ internal class ClientSessionImpl(
     }
 
     override suspend fun close(_meta: JsonElement?): CloseSessionResponse {
-        /*
-         * The request carries only the id, so only the holder that still owns it may send it. A live root's holder
-         * leaves the map only through a successful close, so a holder that is gone and hasn't failed was closed.
-         */
-        if (!isOpen()) {
-            check(!holder.isFailed) { "Session $sessionId failed to open and can't be closed" }
-            return CloseSessionResponse()
+        when (closeTarget()) {
+            ClientSessionRegistry.CloseTarget.OPEN -> {}
+            ClientSessionRegistry.CloseTarget.FAILED -> error("Session $sessionId failed to open and can't be closed")
+            ClientSessionRegistry.CloseTarget.CLOSED -> return CloseSessionResponse()
         }
 
         /*

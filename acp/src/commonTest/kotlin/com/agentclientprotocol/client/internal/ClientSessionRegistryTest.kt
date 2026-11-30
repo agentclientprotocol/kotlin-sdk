@@ -160,7 +160,7 @@ class ClientSessionRegistryTest {
             val late = SessionId("late")
             registry.deliverSessionUpdate(root, announce(late), null)
             assertEquals("cancelled", answerOf(assertNotNull(registry.childOrNull(rootHolder, late))), "the root is still closing")
-            assertTrue(registry.isOpen(rootHolder), "a closing root still owns its id")
+            assertEquals(ClientSessionRegistry.CloseTarget.OPEN, registry.closeTarget(rootHolder), "a closing root still owns its id")
         }
     }
 
@@ -775,7 +775,7 @@ class ClientSessionRegistryTest {
             operations = rootOperations,
             createdResponse = LoadSessionResponse(),
             protocol = protocol,
-            isOpen = { true },
+            closeTarget = { ClientSessionRegistry.CloseTarget.OPEN },
             markClosing = {},
             onClosed = {},
             holder = rootHolder,

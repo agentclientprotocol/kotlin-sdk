@@ -739,6 +739,52 @@ class ClientSubagentCloseTest {
     }
 
     @Test
+    fun `a close while the failed opening's queue drains throws and sends nothing`() {
+        val queued = text("queued")
+        val drainEntered = CompletableDeferred<Unit>()
+        val releaseDrain = CompletableDeferred<Unit>()
+        withConnection(onUnconnected = { _, update ->
+            if (update == queued) {
+                drainEntered.complete(Unit)
+                releaseDrain.await()
+            }
+        }) { c ->
+            val world = SubagentWorld()
+            val captured = CompletableDeferred<ClientSession>()
+            val queuedBehindMarker = CompletableDeferred<Unit>()
+            world.configure = { operations ->
+                operations.onNotify = { event, _ ->
+                    if (event is SessionEvent.Opened) {
+                        captured.complete(currentCoroutineContext().clientSession)
+                        queuedBehindMarker.await()
+                        error("the opening fails")
+                    }
+                }
+            }
+            val opening = async { runCatching { c.client.loadSession(root, parameters, world.root(root)) } }
+            loadResponse(c.agent, c.agent.receiveRequest(LOAD.methodName))
+            val session = withTimeout(5.seconds) { captured.await() }
+            c.agent.sendUpdate(root, queued)
+            c.agent.awaitHandled()
+            queuedBehindMarker.complete(Unit)
+
+            // The failed root's cascade holds the drain of its queue in the global handler.
+            try {
+                withTimeout(5.seconds) { drainEntered.await() }
+                val failure = assertFailsWith<IllegalStateException> { withTimeout(5.seconds) { session.close() } }
+                assertEquals("Session $root failed to open and can't be closed", failure.message)
+                c.agent.assertNoRequest()
+            } finally {
+                releaseDrain.complete(Unit)
+            }
+            assertTrue(opening.await().isFailure)
+            val afterCascade = assertFailsWith<IllegalStateException> { withTimeout(5.seconds) { session.close() } }
+            assertEquals("Session $root failed to open and can't be closed", afterCascade.message, "once its tree is gone")
+            c.agent.assertNoRequest()
+        }
+    }
+
+    @Test
     fun `close removes the elicitation entries of the subagents' ids`() = withConnection { c ->
         val world = SubagentWorld()
         world.configure = { operations -> operations.elicitationAction = ElicitationAction.Accept() }
@@ -820,7 +866,14 @@ class ClientSubagentCloseTest {
         val unconnected: MutableStateFlow<List<Pair<SessionId, SessionUpdate>>>,
     )
 
-    private fun withConnection(block: suspend CoroutineScope.(Connection) -> Unit) {
+    /**
+     * Runs [block] on a new connection. [onUnconnected] runs in the global handler after each unconnected update is
+     * recorded, so a test can hold a drain there.
+     */
+    private fun withConnection(
+        onUnconnected: suspend (SessionId, SessionUpdate) -> Unit = { _, _ -> },
+        block: suspend CoroutineScope.(Connection) -> Unit,
+    ) {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         try {
             val transport = ScriptedAgentTransport()
@@ -828,7 +881,10 @@ class ClientSubagentCloseTest {
             protocol.start()
             transport.start()
             val unconnected = MutableStateFlow<List<Pair<SessionId, SessionUpdate>>>(emptyList())
-            val client = Client(protocol, globalSessionUpdateHandler = { id, update, _ -> unconnected.update { it + (id to update) } })
+            val client = Client(protocol, globalSessionUpdateHandler = { id, update, _ ->
+                unconnected.update { it + (id to update) }
+                onUnconnected(id, update)
+            })
             runBlocking {
                 withContext(Dispatchers.Default) {
                     withTimeout(60.seconds) { block(Connection(client, transport, protocol, unconnected)) }

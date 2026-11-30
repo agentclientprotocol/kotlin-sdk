@@ -86,7 +86,7 @@ public class Client(
         sessionResponse: AcpCreatedSessionResponse,
     ): ClientSessionImpl = ClientSessionImpl(
         this, sessionId, sessionParameters, operations, sessionResponse, protocol,
-        isOpen = { sessions.isOpen(sessionHolder) },
+        closeTarget = { sessions.closeTarget(sessionHolder) },
         markClosing = { sessions.markClosing(sessionHolder) },
         onClosed = { removeClosedSession(sessionHolder) },
         holder = sessionHolder,

@@ -235,10 +235,35 @@ internal class ClientSessionRegistry(
     fun childOrNull(parent: ClientSessionHolder, id: SessionId): SubagentSessionHolder? = _sessions.value.childOrNull(parent, id)
 
     /**
-     * Whether [root] still owns its id, so a `session/close` for that id reaches the session that [root] serves. A
-     * failed root owns nothing, though it stays in the map until its cascade ends.
+     * What a `session/close` of [root] may do. The request carries only the id, so only a holder that owns it may
+     * send it.
      */
-    fun isOpen(root: RootSessionHolder): Boolean = _sessions.value.owns(root) && !root.isFailed
+    enum class CloseTarget {
+        /**
+         * The root owns its id and hasn't failed, so the close is sent.
+         */
+        OPEN,
+
+        /**
+         * The root's opening failed, so there is nothing to close.
+         */
+        FAILED,
+
+        /**
+         * The root's tree was removed by a successful close.
+         */
+        CLOSED,
+    }
+
+    /**
+     * Where [root] stands for a `session/close`. A failed root stays in the map until its cascade ends, and its holder
+     * is failed before it leaves, so a root that is gone and not failed was closed.
+     */
+    fun closeTarget(root: RootSessionHolder): CloseTarget = when (_sessions.value.stateOf(root)) {
+        null -> if (root.isFailed) CloseTarget.FAILED else CloseTarget.CLOSED
+        RootState.Failed -> CloseTarget.FAILED
+        else -> CloseTarget.OPEN
+    }
 
     /**
      * Marks [root] closing, then answers the current and later permission requests of the root and of every subagent
@@ -278,14 +303,18 @@ internal class ClientSessionRegistry(
         root.sealSubagents()
         for (holder in subagents) holder.sealSubagents()
         // Running openings are cancelled, not joined, so a subagent's `notify` may still run after this returns.
-        val settlesHolder = subagents.associateWith(::stopOpening)
+        val mustFail = subagents.associateWith(::stopOpening)
 
         // The agent has already dropped the sessions, so finish even if the caller is cancelled.
         return withContext(NonCancellable) {
-            val subagentsBottomUp = settlesHolder.entries.reversed()
-            for ((holder, settles) in subagentsBottomUp) {
+            val subagentsBottomUp = mustFail.entries.reversed()
+            for ((holder, mustFailHolder) in subagentsBottomUp) {
                 // Fail it only if this stop settled it; otherwise its opening or an earlier stop settles it.
-                if (settles) failHolder(holder, AcpExpectedError("Session ${holder.sessionId} closed")) else holder.markClosed()
+                if (mustFailHolder) {
+                    failHolder(holder, AcpExpectedError("Session ${holder.sessionId} closed"))
+                } else {
+                    holder.markClosed()
+                }
             }
             buildSet {
                 if (before.owns(root)) add(root.sessionId)

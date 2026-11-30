@@ -3,6 +3,7 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.internal.ClientSessionHolder
 import com.agentclientprotocol.client.internal.ClientSessionImpl
+import com.agentclientprotocol.client.internal.ClientSessionRegistry
 import com.agentclientprotocol.client.internal.RootSessionHolder
 import com.agentclientprotocol.client.internal.SubagentSessionHolder
 import com.agentclientprotocol.client.internal.deliverUpdate
@@ -723,7 +724,7 @@ class ClientSubagentSessionTest {
         operations = NoOperations,
         createdResponse = NewSessionResponse(SessionId("root")),
         protocol = protocol,
-        isOpen = { true },
+        closeTarget = { ClientSessionRegistry.CloseTarget.OPEN },
         markClosing = {},
         onClosed = {},
         holder = holder,
