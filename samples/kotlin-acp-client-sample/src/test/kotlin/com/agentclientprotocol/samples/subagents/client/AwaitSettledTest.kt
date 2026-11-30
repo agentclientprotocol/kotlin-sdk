@@ -9,7 +9,6 @@ import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.client.SubagentOperations
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
-import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.ClientCapabilities
 import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.Implementation
@@ -46,9 +45,12 @@ class AwaitSettledTest {
         assertWaitCovers(lagging = SessionId("tester"), nested = SessionId("tester-probe"))
 
     /**
-     * Runs both prompts of the script while the first update on the stream of [lagging] is held in its `notify`, so
-     * the announcement of [nested] waits behind it. Every listed subagent has then opened and gone idle, and the wait
-     * must still not return before [nested] is listed.
+     * Runs both prompts of the script while the stream of [lagging] is held in `createSubagentOperations` for
+     * [nested], so the announcement of [nested] and the updates behind it wait. Every listed subagent has then opened
+     * and gone idle, and the wait must still not return before [nested] is listed.
+     *
+     * The hold is on the announcement itself, not on an update before it: the agent sends a relayed worker's own
+     * updates from its events and the announcement of its child from the relay, so either may come first.
      */
     private fun assertWaitCovers(lagging: SessionId, nested: SessionId) = runBlocking {
         withTimeout(30.seconds) {
@@ -71,7 +73,8 @@ class AwaitSettledTest {
                     client.initialize(ClientInfo(capabilities = capabilities, implementation = Implementation("test", "1")))
                     val parameters = SessionCreationParameters("/work/project", emptyList())
                     val session = client.newSession(parameters) { id, _ ->
-                        HoldingOperations(RootClientSessionOperations(id, view, user), id, lagging, held, release)
+                        val root = RootClientSessionOperations(id, view, user)
+                        HoldingOperations(root, id, lagging, nested, held, release)
                     }
                     val requests = listOf("Review, clean up and test the change", "Ask the $NATIVE_AGENT_REQUEST to plan")
                     for (request in requests) session.prompt(listOf(ContentBlock.Text(request))).collect {}
@@ -104,23 +107,21 @@ class AwaitSettledTest {
     }
 
     /**
-     * Delegates to the sample's operations, and holds the first update on the stream of [lagging] until [release].
+     * Delegates to the sample's operations, and holds the setup of [nested] on the stream of [lagging] until
+     * [release]. The stream's later updates wait behind it, as `createSubagentOperations` documents.
      */
     private class HoldingOperations(
         private val inner: ClientSessionOperations,
         private val sessionId: SessionId,
         private val lagging: SessionId,
+        private val nested: SessionId,
         private val held: CompletableDeferred<Unit>,
         private val release: CompletableDeferred<Unit>,
     ) : ClientSessionOperations by inner, SubagentOperations {
-        override suspend fun notify(event: SessionEvent) {
-            if (sessionId == lagging && event is SessionEvent.Update && held.complete(Unit)) release.await()
-            inner.notify(event)
-        }
-
         override suspend fun createSubagentOperations(sessionId: SessionId): ClientSessionOperations {
+            if (this.sessionId == lagging && sessionId == nested && held.complete(Unit)) release.await()
             val operations = (inner as SubagentOperations).createSubagentOperations(sessionId)
-            return HoldingOperations(operations, sessionId, lagging, held, release)
+            return HoldingOperations(operations, sessionId, lagging, nested, held, release)
         }
     }
 }
