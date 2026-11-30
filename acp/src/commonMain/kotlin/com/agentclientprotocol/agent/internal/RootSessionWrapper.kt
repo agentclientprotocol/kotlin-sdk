@@ -11,7 +11,6 @@ import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.Protocol
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
-import kotlinx.atomicfu.updateAndGet
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CancellationException
@@ -24,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 
@@ -57,30 +57,87 @@ internal class RootSessionWrapper(
     val subtreeScope: CoroutineScope by lazy { protocol.newConnectionScope("Subagents of session $sessionId") }
 
     /**
-     * The collection starts waiting for the replay window to close, or `null` once it is closed.
+     * An open replay window of `session/load`.
+     *
+     * @property historyUpdates the subtree's `SubagentUpdate` sends that count as history and may not have reached the
+     * transport yet
+     * @property closing whether the load is about to be answered, so a new send can no longer count as history
+     * @property pendingCollections the starts of the replayed subagents' event collections, deferred by
+     * [startCollectionAfterReplay] until the window closes; [endReplay] runs each once, so the collections' live
+     * updates follow the load response
      */
-    private val startsAfterReplay = atomic<PersistentList<() -> Unit>?>(if (replaying) persistentListOf() else null)
+    private data class ReplayWindow(
+        val historyUpdates: Int = 0,
+        val closing: Boolean = false,
+        val pendingCollections: PersistentList<() -> Unit> = persistentListOf(),
+    )
 
     /**
-     * Whether the replay window of `session/load` is open: everything sent for this subtree meanwhile precedes the load
+     * The replay window, or `null` once it is closed.
+     */
+    private val replayWindow = MutableStateFlow(if (replaying) ReplayWindow() else null)
+
+    /**
+     * Whether the replay window of `session/load` is open, or closing: what the subtree sent in it precedes the load
      * response, so it is history. It closes once the transport has accepted the response.
      */
-    val isReplaying: Boolean get() = startsAfterReplay.value != null
+    val isReplaying: Boolean get() = replayWindow.value != null
 
     /**
-     * Runs [start] now, or when the replay window closes if it is still open.
+     * Runs [startCollection] now, or when the replay window closes if it is still open.
      */
-    fun startAfterReplay(start: () -> Unit) {
-        // A closed window stays null, so `start` runs now; an open one keeps it for endReplay.
-        val deferred = startsAfterReplay.updateAndGet { it?.add(start) } != null
-        if (!deferred) start()
+    fun startCollectionAfterReplay(startCollection: () -> Unit) {
+        // A closed window stays null, so `startCollection` runs now; an open one keeps it for endReplay.
+        val window = replayWindow.updateAndGet { open ->
+            open?.copy(pendingCollections = open.pendingCollections.add(startCollection))
+        }
+        if (window == null) startCollection()
     }
 
     /**
-     * Closes the replay window and starts the collections deferred until then.
+     * Starts a send of a subtree `SubagentUpdate`. A history send must call [endHistoryUpdate] once the transport has
+     * it.
+     *
+     * While the load is about to be answered, it waits for the window to close, since the send would otherwise reach
+     * the transport on either side of the response. A request batched with the load that sends such an update before
+     * it returns therefore hangs: the batch's one response frame waits for it.
+     *
+     * @return `true` if the send is history, because the window is open and the send is counted in it; `false` if
+     * the window is closed, so the send is live
+     */
+    suspend fun startSubtreeUpdate(): Boolean {
+        while (true) {
+            val window = replayWindow.value ?: return false
+            if (window.closing) {
+                replayWindow.first { it == null }
+            } else if (replayWindow.compareAndSet(window, window.copy(historyUpdates = window.historyUpdates + 1))) {
+                return true
+            }
+        }
+    }
+
+    /**
+     * Ends a history send that [startSubtreeUpdate] counted.
+     */
+    fun endHistoryUpdate() {
+        replayWindow.update { it?.copy(historyUpdates = it.historyUpdates - 1) }
+    }
+
+    /**
+     * Marks the load as about to be answered and waits until every history send has reached the transport, so all of
+     * them precede the response.
+     */
+    suspend fun awaitHistoryUpdates() {
+        replayWindow.update { it?.copy(closing = true) }
+        replayWindow.first { it == null || it.historyUpdates == 0 }
+    }
+
+    /**
+     * Closes the replay window and starts the collections deferred until then. A failed load closes it after removing
+     * this root, so the sends waiting for it fail.
      */
     fun endReplay() {
-        startsAfterReplay.getAndSet(null)?.forEach { it() }
+        replayWindow.getAndUpdate { null }?.pendingCollections?.forEach { it() }
     }
 
     /**

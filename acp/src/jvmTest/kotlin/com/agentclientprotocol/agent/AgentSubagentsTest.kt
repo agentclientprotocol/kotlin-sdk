@@ -2067,6 +2067,62 @@ class AgentSubagentsTest {
         }
 
     @Test
+    fun `a grant whose send starts in the replay window precedes the load response, however late the transport takes it`() =
+        withSubagents { f ->
+            val loaded = RootSession(loadedId)
+            val cancels = Channel<SessionId>(Channel.UNLIMITED)
+            val lateGrant = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant()))
+            val grantInTransport = CompletableDeferred<Unit>()
+            val handlerSuspended = CompletableDeferred<Unit>()
+            val grantReleased = CountDownLatch(1)
+            f.transport.onSend = { message ->
+                if (message.sessionNotificationOrNull()?.update == lateGrant) {
+                    grantInTransport.complete(Unit)
+                    // Hold the grant on its sender's thread, after the SDK decided how to count it.
+                    grantReleased.await(5, TimeUnit.SECONDS)
+                }
+            }
+            lateinit var sender: Job
+            loaded.replay = {
+                lateinit var child: AgentSubagentContext
+                currentSubagents().announce(childId, { context ->
+                    child = context
+                    context.client.notify(announcement(childId))
+                    TestSubagent(onCancel = { cancels.send(childId) })
+                })
+                sender = CoroutineScope(Dispatchers.IO).launch { child.client.notify(lateGrant) }
+                grantInTransport.await()
+                /*
+                 * Runs once the load handler suspends after this replay returns. A response it lets through is
+                 * dispatched to the test's event loop before the release below.
+                 */
+                val handlerDispatcher = checkNotNull(currentCoroutineContext()[ContinuationInterceptor])
+                CoroutineScope(handlerDispatcher).launch { handlerSuspended.complete(Unit) }
+            }
+            launch {
+                handlerSuspended.await()
+                grantReleased.countDown()
+            }
+
+            try {
+                val received = f.load(loaded)
+
+                assertEquals(
+                    listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(loadedId, lateGrant)),
+                    received.dropLast(1).map { it.sessionNotificationOrNull() },
+                    "a grant counted as history must precede the load response",
+                )
+                assertIs<JsonRpcSuccessResponse>(received.last())
+                withTimeout(5.seconds) { sender.join() }
+                assertFalse(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
+                announceProbe(f, cancels)
+                assertCancelIgnored(f, childId, cancels)
+            } finally {
+                grantReleased.countDown()
+            }
+        }
+
+    @Test
     fun `subagents announced from postInitialize are live, however the session was opened`() = withSubagents { f ->
         val openings: List<Pair<String, suspend (RootSession) -> Unit>> = listOf(
             "new" to { session -> f.newRoot(session) },

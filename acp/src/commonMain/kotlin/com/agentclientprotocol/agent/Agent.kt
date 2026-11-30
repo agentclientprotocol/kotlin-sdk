@@ -432,8 +432,11 @@ public class Agent(
         if (replayHistory != null) {
             try {
                 sessionWrapper.executeWithSession { replayHistory(session) }
+                // The response may be sent once this returns, so the history sends still in flight must precede it.
+                sessionWrapper.awaitHistoryUpdates()
             } catch (t: Throwable) {
                 removeRoot(sessionWrapper)
+                sessionWrapper.endReplay()
                 throw t
             }
         }
@@ -443,7 +446,10 @@ public class Agent(
             afterResponse = { sessionWrapper.executeWithSession { session.postInitialize() } },
             onCompletion = {
                 // Still replaying here means the load response never reached the transport: the load failed.
-                if (sessionWrapper.isReplaying) removeRoot(sessionWrapper)
+                if (sessionWrapper.isReplaying) {
+                    removeRoot(sessionWrapper)
+                    sessionWrapper.endReplay()
+                }
             },
             /*
              * The client treats what follows the load response as live, so the window closes once the transport has

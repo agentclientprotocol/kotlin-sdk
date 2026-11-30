@@ -11,10 +11,13 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.MaybeUndefined
+import com.agentclientprotocol.model.MaybeUndefined.Value
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionNotification
 import com.agentclientprotocol.model.SessionUpdate
+import com.agentclientprotocol.model.SessionUpdate.SubagentUpdate
 import com.agentclientprotocol.model.StateUpdate
+import com.agentclientprotocol.model.StateUpdate.Unknown
 import com.agentclientprotocol.model.update
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.invoke
@@ -157,7 +160,7 @@ internal class SubagentSessionWrapper(
             )
         }
 
-        root.startAfterReplay { startCollection(session) }
+        root.startCollectionAfterReplay { startCollection(session) }
         return session
     }
 
@@ -240,8 +243,11 @@ internal class SubagentSessionWrapper(
 
         // A collection that the SDK cancelled owes nothing.
         if (!currentCoroutineContext().isActive || !eventsState.isActiveState()) return
-        runCatching { sendUnknownState() }
-            .onFailure { logger.debug(it) { "Could not report subagent $sessionId unknown after its events ended" } }
+        runCatching {
+            val update = SubagentUpdate(sessionId, state = Value(Unknown()))
+            // A collection starts only once the replay window has closed.
+            synchronized(lock) { sendOnParentStreamLocked(update, null, isLive = true) }
+        }.onFailure { logger.debug(it) { "Could not report subagent $sessionId unknown after its events ended" } }
     }
 
     /**
@@ -293,8 +299,13 @@ internal class SubagentSessionWrapper(
     /**
      * Sends this child's own [SessionUpdate.SubagentUpdate] on the parent's stream.
      */
-    fun sendOnParentStream(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
-        synchronized(lock) { sendOnParentStreamLocked(update, _meta) }
+    suspend fun sendOnParentStream(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
+        val isHistory = root.startSubtreeUpdate()
+        try {
+            synchronized(lock) { sendOnParentStreamLocked(update, _meta, isLive = !isHistory) }
+        } finally {
+            if (isHistory) root.endHistoryUpdate()
+        }
     }
 
     private fun sendFactoryFailureCorrection() {
@@ -309,24 +320,19 @@ internal class SubagentSessionWrapper(
                 capabilities = if (revokeGrant) MaybeUndefined.Null else MaybeUndefined.Undefined,
                 state = if (reportUnknown) MaybeUndefined.Value(StateUpdate.Unknown()) else MaybeUndefined.Undefined,
             )
-            sendOnParentStreamLocked(correction, null)
+            // Only after the replay window closed, which reportFactoryFailure checked.
+            sendOnParentStreamLocked(correction, null, isLive = true)
         }
     }
 
-    private fun sendUnknownState() {
-        val update = SessionUpdate.SubagentUpdate(sessionId, state = MaybeUndefined.Value(StateUpdate.Unknown()))
-        synchronized(lock) { sendOnParentStreamLocked(update, null) }
-    }
-
     /**
-     * Sends a [SessionUpdate.SubagentUpdate] for this child on the parent's stream, with [lock] held. In the root's
-     * replay window it is history: it neither grants cancel nor counts as the factory's last state.
+     * Sends a [SessionUpdate.SubagentUpdate] for this child on the parent's stream, with [lock] held. Unless [isLive],
+     * it is history: it neither grants cancel nor counts as the factory's last state.
      */
-    private fun sendOnParentStreamLocked(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
+    private fun sendOnParentStreamLocked(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?, isLive: Boolean) {
         val current = state.value
         checkRegistered(current.phase)
 
-        val isLive = !root.isReplaying
         val capabilities = if (isLive) update.capabilities else MaybeUndefined.Undefined
         val granted = when (capabilities) {
             MaybeUndefined.Undefined -> current.cancelGranted
