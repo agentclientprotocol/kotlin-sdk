@@ -419,10 +419,10 @@ public class Agent(
             try {
                 sessionWrapper.executeWithSession { replayHistory(session) }
                 // The response may be sent once this returns, so the history sends still in flight must precede it.
-                sessionWrapper.awaitHistoryUpdates()
+                sessionWrapper.replayWindow.awaitHistorySends()
             } catch (t: Throwable) {
                 removeRoot(sessionWrapper)
-                sessionWrapper.endReplay()
+                sessionWrapper.replayWindow.close()
                 throw t
             }
         }
@@ -431,10 +431,10 @@ public class Agent(
             response = session,
             afterResponse = { sessionWrapper.executeWithSession { session.postInitialize() } },
             onCompletion = {
-                // Still replaying here means the load response never reached the transport: the load failed.
-                if (sessionWrapper.isReplaying) {
+                // A window still open here means the load response never reached the transport: the load failed.
+                if (sessionWrapper.replayWindow.isOpen) {
                     removeRoot(sessionWrapper)
-                    sessionWrapper.endReplay()
+                    sessionWrapper.replayWindow.close()
                 }
             },
             /*
@@ -443,7 +443,7 @@ public class Agent(
              * slow postInitialize() could hold them back.
              */
             onResponseQueued = if (replayHistory != null) {
-                { sessionWrapper.endReplay() }
+                { sessionWrapper.replayWindow.close() }
             } else {
                 null
             },

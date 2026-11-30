@@ -160,7 +160,7 @@ internal class SubagentSessionWrapper(
             )
         }
 
-        root.startCollectionAfterReplay { startCollection(session) }
+        root.replayWindow.runAfterClose { startCollection(session) }
         return session
     }
 
@@ -205,7 +205,7 @@ internal class SubagentSessionWrapper(
      */
     private fun reportFactoryFailure() {
         // Grants and states sent in the replay window are history, so there is nothing to correct.
-        if (root.isReplaying) return
+        if (root.replayWindow.isOpen) return
         runCatching { sendFactoryFailureCorrection() }
             .onFailure { logger.debug(it) { "Could not correct subagent $sessionId after its factory failed" } }
     }
@@ -291,7 +291,7 @@ internal class SubagentSessionWrapper(
      */
     suspend fun sendSessionUpdate(notification: SessionUpdate, _meta: JsonElement?) {
         // The SDK tracks nothing of it, but the client tells history from live by the side of the load response.
-        root.sendSubtreeUpdate {
+        root.replayWindow.send {
             // Under the lock, so nothing is sent once the child was removed.
             synchronized(lock) {
                 checkAnnounced()
@@ -305,7 +305,7 @@ internal class SubagentSessionWrapper(
      * its state and cancel grant.
      */
     suspend fun sendSubagentUpdate(update: SessionUpdate.SubagentUpdate, _meta: JsonElement?) {
-        root.sendSubtreeUpdate { isLive -> synchronized(lock) { sendSubagentUpdateLocked(update, _meta, isLive) } }
+        root.replayWindow.send { isLive -> synchronized(lock) { sendSubagentUpdateLocked(update, _meta, isLive) } }
     }
 
     private fun sendFactoryFailureCorrection() {
