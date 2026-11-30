@@ -565,7 +565,7 @@ internal class ClientSessionRegistry(
                 true
             }
             OpeningState.NotStarted -> true
-            OpeningState.Completing, OpeningState.Stopped -> false
+            is OpeningState.Completing, is OpeningState.Stopped -> false
         }
 
     /**

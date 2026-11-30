@@ -14,6 +14,8 @@ import com.agentclientprotocol.model.update
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.invoke
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.getAndUpdate
+import kotlinx.atomicfu.update
 
 /**
  * **UNSTABLE**
@@ -80,13 +82,35 @@ public class ClientSubagentSession internal constructor(
     override val operations: ClientSessionOperations,
     private val protocol: Protocol,
 ) : BaseClientSession {
-    private val _title = atomic<String?>(null)
-    private val _description = atomic<String?>(null)
-    private val ownCwd = atomic<String?>(null)
-    private val ownAdditionalDirectories = atomic<List<String>?>(null)
-    private val capabilities = atomic<SubagentSessionCapabilities?>(null)
-    private val _state = atomic<StateUpdate?>(null)
-    private val closed = atomic(false)
+    /*
+     * Everything the agent reported, and whether this session is closed, so a patch is applied in one write and each
+     * getter reads one snapshot.
+     */
+    private data class Values(
+        val title: String? = null,
+        val description: String? = null,
+        val cwd: String? = null,
+        val additionalDirectories: List<String>? = null,
+        val capabilities: SubagentSessionCapabilities? = null,
+        val state: StateUpdate? = null,
+        val closed: Boolean = false,
+    ) {
+        val allowsCancel: Boolean get() = !closed && capabilities?.cancel != null
+
+        fun withDescriptiveFields(update: SessionUpdate.SubagentUpdate): Values = copy(
+            title = update.title.update(title),
+            description = update.description.update(description),
+            cwd = update.cwd.update(cwd),
+            additionalDirectories = update.additionalDirectories.update(additionalDirectories),
+        )
+
+        fun withWorkFields(
+            capabilitiesPatch: MaybeUndefined<SubagentSessionCapabilities>,
+            statePatch: MaybeUndefined<StateUpdate>,
+        ): Values = copy(capabilities = capabilitiesPatch.update(capabilities), state = statePatch.update(state))
+    }
+
+    private val values = atomic(Values())
 
     /*
      * The latest `capabilities` and `state` patches held back until the parent's `Opened`, `Undefined` if none. Only
@@ -108,12 +132,12 @@ public class ClientSubagentSession internal constructor(
     /**
      * The title of the subagent, or `null` if the agent reported none or cleared it.
      */
-    public val title: String? get() = _title.value
+    public val title: String? get() = values.value.title
 
     /**
      * The description of the subagent, or `null` if the agent reported none or cleared it.
      */
-    public val description: String? get() = _description.value
+    public val description: String? get() = values.value.description
 
     /**
      * The work state the agent last confirmed.
@@ -126,7 +150,7 @@ public class ClientSubagentSession internal constructor(
      * [com.agentclientprotocol.common.SessionEvent.Opened] if the root's opening call replayed no history, and is
      * dropped after a load: a replayed state is never shown as current.
      */
-    public val state: StateUpdate? get() = _state.value
+    public val state: StateUpdate? get() = values.value.state
 
     /**
      * Whether [cancel] may be called: the agent granted the cancel control, and this session isn't closed.
@@ -138,13 +162,14 @@ public class ClientSubagentSession internal constructor(
      * before the root's answer takes effect at the parent's `Opened` if the root's opening replayed no history, and
      * never after a load.
      */
-    public val canCancel: Boolean get() = !closed.value && capabilities.value?.cancel != null
+    public val canCancel: Boolean get() = values.value.allowsCancel
 
     override val subagents: List<ClientSubagentSession> get() = holder.subagents
 
-    override val cwd: String get() = ownCwd.value ?: holder.parent.sessionCwd()
+    override val cwd: String get() = values.value.cwd ?: holder.parent.sessionCwd()
 
-    override val additionalDirectories: List<String> get() = ownAdditionalDirectories.value ?: holder.parent.sessionAdditionalDirectories()
+    override val additionalDirectories: List<String>
+        get() = values.value.additionalDirectories ?: holder.parent.sessionAdditionalDirectories()
 
     /**
      * Asks the agent to cancel the work of this subagent by sending `session/cancel` for its id.
@@ -159,8 +184,9 @@ public class ClientSubagentSession internal constructor(
      * control or this session is closed
      */
     public suspend fun cancel() {
-        check(!closed.value) { "Subagent session $sessionId is closed" }
-        check(capabilities.value?.cancel != null) { "Subagent session $sessionId doesn't allow cancel" }
+        val current = values.value
+        check(!current.closed) { "Subagent session $sessionId is closed" }
+        check(current.capabilities?.cancel != null) { "Subagent session $sessionId doesn't allow cancel" }
 
         try {
             AcpMethod.AgentMethods.V1.SessionCancel(protocol, CancelNotification(sessionId))
@@ -172,35 +198,23 @@ public class ClientSubagentSession internal constructor(
     /**
      * Applies a `subagent_update` of this subagent, unless it is closed.
      *
+     * The descriptive fields apply at once, so values replayed from history stay visible. `capabilities` and `state`
+     * apply if [streamOpened], or are held back until [onParentOpened].
+     *
      * @param streamOpened whether the parent's `Opened` was already delivered
      */
     internal fun applyPatch(update: SessionUpdate.SubagentUpdate, streamOpened: Boolean) {
-        if (closed.value) return
-        applyDescriptiveFields(update)
-        applyOrHoldWorkFields(update, streamOpened)
-    }
-
-    /**
-     * Applies the descriptive fields at once, so values replayed from history stay visible.
-     */
-    private fun applyDescriptiveFields(update: SessionUpdate.SubagentUpdate) {
-        _title.value = update.title.update(_title.value)
-        _description.value = update.description.update(_description.value)
-        ownCwd.value = update.cwd.update(ownCwd.value)
-        ownAdditionalDirectories.value = update.additionalDirectories.update(ownAdditionalDirectories.value)
-    }
-
-    /**
-     * Applies `capabilities` and `state` if [streamOpened], or holds them back until [onParentOpened].
-     */
-    private fun applyOrHoldWorkFields(update: SessionUpdate.SubagentUpdate, streamOpened: Boolean) {
-        if (streamOpened) {
-            applyCapabilities(update.capabilities)
-            applyState(update.state)
-        } else {
-            heldCapabilities = update.capabilities.orElse(heldCapabilities)
-            heldState = update.state.orElse(heldState)
+        val before = values.getAndUpdate {
+            when {
+                it.closed -> it
+                streamOpened -> it.withDescriptiveFields(update).withWorkFields(update.capabilities, update.state)
+                else -> it.withDescriptiveFields(update)
+            }
         }
+        if (before.closed || streamOpened) return
+
+        heldCapabilities = update.capabilities.orElse(heldCapabilities)
+        heldState = update.state.orElse(heldState)
     }
 
     /**
@@ -211,9 +225,10 @@ public class ClientSubagentSession internal constructor(
      * after a load, so they are history and dropped
      */
     internal fun onParentOpened(applyHeld: Boolean) {
-        if (applyHeld && !closed.value) {
-            applyCapabilities(heldCapabilities)
-            applyState(heldState)
+        if (applyHeld) {
+            val capabilitiesPatch = heldCapabilities
+            val statePatch = heldState
+            values.update { if (it.closed) it else it.withWorkFields(capabilitiesPatch, statePatch) }
         }
         heldCapabilities = MaybeUndefined.Undefined
         heldState = MaybeUndefined.Undefined
@@ -223,14 +238,6 @@ public class ClientSubagentSession internal constructor(
      * Marks this session closed, when its holder fails or its root is closed.
      */
     internal fun markClosed() {
-        closed.value = true
-    }
-
-    private fun applyCapabilities(patch: MaybeUndefined<SubagentSessionCapabilities>) {
-        capabilities.value = patch.update(capabilities.value)
-    }
-
-    private fun applyState(patch: MaybeUndefined<StateUpdate>) {
-        _state.value = patch.update(_state.value)
+        values.update { it.copy(closed = true) }
     }
 }

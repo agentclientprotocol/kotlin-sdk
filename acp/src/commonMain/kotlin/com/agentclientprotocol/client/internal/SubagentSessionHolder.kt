@@ -11,7 +11,7 @@ import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
-import kotlinx.atomicfu.update
+import kotlinx.atomicfu.getAndUpdate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -32,40 +32,44 @@ internal class SubagentSessionHolder(
     val parent: ClientSessionHolder,
 ) : ClientSessionHolder(sessionId, parent.protocol, parent.openingScope, parent.failSubagentTree) {
     /**
-     * The state of this subagent's opening, which consumes its queue. The state that the first stop replaces decides
-     * who settles the holder.
+     * The state of this subagent's opening, which consumes its queue, with the session that the setup built. The state
+     * that the first stop replaces decides who settles the holder.
      */
-    sealed class OpeningState {
+    sealed interface OpeningState {
         /**
-         * No opening was started. A stop that finds it leaves the holder for the stop's caller to fail.
+         * The set-up session, `null` before the setup. Patches, nested subagents' working directories and the close
+         * reach it here, before the holder completes.
          */
-        object NotStarted : OpeningState()
+        val subagent: ClientSubagentSession?
+
+        /**
+         * The setup hasn't finished, so no opening was started. A stop that finds it leaves the holder for the stop's
+         * caller to fail.
+         */
+        object NotStarted : OpeningState {
+            override val subagent: ClientSubagentSession? get() = null
+        }
 
         /**
          * The opening runs in [job]. A stop that finds it means the opening never completes the holder, so the stop's
          * caller cancels [job] and fails the holder.
          */
-        class Running(val job: Job) : OpeningState()
+        class Running(val job: Job, override val subagent: ClientSubagentSession) : OpeningState
 
         /**
          * The opening has delivered its queue and completes the holder next. A stop that finds it leaves the holder to
          * the opening.
          */
-        object Completing : OpeningState()
+        class Completing(override val subagent: ClientSubagentSession) : OpeningState
 
         /**
-         * A stop has run, so no opening starts any more. A later stop that finds it settles nothing.
+         * A stop has run, so no opening starts any more. A later stop that finds it settles nothing. A setup that
+         * finishes after the stop stores its session here, closed.
          */
-        object Stopped : OpeningState()
+        class Stopped(override val subagent: ClientSubagentSession?) : OpeningState
     }
 
     private val opening = atomic<OpeningState>(OpeningState.NotStarted)
-
-    /*
-     * The session that the setup built, stored by [startOpening]. Patches, nested subagents' working directories and
-     * the close reach it here, before the holder completes.
-     */
-    private val _subagent = atomic<ClientSubagentSession?>(null)
 
     override val permissions: SubagentPendingPermissions = SubagentPendingPermissions()
 
@@ -76,7 +80,7 @@ internal class SubagentSessionHolder(
     override fun sessionAdditionalDirectories(): List<String> = requireSubagent().additionalDirectories
 
     private fun requireSubagent(): ClientSubagentSession =
-        checkNotNull(_subagent.value) { "Subagent session $sessionId is not set up" }
+        checkNotNull(opening.value.subagent) { "Subagent session $sessionId is not set up" }
 
     /**
      * Puts the opened marker into the queue, and resolves the held-back permission state.
@@ -91,30 +95,44 @@ internal class SubagentSessionHolder(
      * Applies a later `subagent_update` to the subagent's session, if it is set up.
      */
     fun applyPatch(update: SessionUpdate.SubagentUpdate, streamOpened: Boolean) {
-        _subagent.value?.applyPatch(update, streamOpened)
+        opening.value.subagent?.applyPatch(update, streamOpened)
     }
 
     /**
      * Closes the subagent's session, if it is set up.
      */
     fun markClosed() {
-        _subagent.value?.markClosed()
+        opening.value.subagent?.markClosed()
     }
 
     /**
      * Stores the set-up [session] and starts the opening in [openingScope], unless the opening was stopped: then it
      * closes [session] instead.
+     *
+     * @throws IllegalStateException if a session was already set up
      */
     fun startOpening(session: ClientSubagentSession) {
-        // Stored first, so a stop after this point closes the session itself.
-        check(_subagent.compareAndSet(null, session)) { "Subagent session $sessionId is already set up" }
-
         val job = openingScope.launch(start = CoroutineStart.LAZY) { completeOpening() }
-        if (opening.compareAndSet(OpeningState.NotStarted, OpeningState.Running(job))) {
+        val before = try {
+            opening.getAndUpdate {
+                when (it) {
+                    OpeningState.NotStarted -> OpeningState.Running(job, session)
+                    // A stop raced the setup: keep the session, closed, for its subagents' directories.
+                    is OpeningState.Stopped if it.subagent == null -> OpeningState.Stopped(session)
+                    else -> error("Subagent session $sessionId is already set up")
+                }
+            }
+        } catch (t: Throwable) {
+            // An unstarted lazy job would keep the opening scope from completing.
+            job.cancel()
+            throw t
+        }
+
+        if (before == OpeningState.NotStarted) {
             job.start()
         } else {
             job.cancel()
-            // A stop before the store couldn't close the session. It stays in the parent's `subagents`, closed.
+            // The stop came before the session was stored, so it couldn't close it. It stays listed, closed.
             session.markClosed()
         }
     }
@@ -122,7 +140,8 @@ internal class SubagentSessionHolder(
     /**
      * Marks the opening stopped, without cancelling a running one, and returns the state it replaced.
      */
-    fun markOpeningStopped(): OpeningState = opening.getAndSet(OpeningState.Stopped)
+    fun markOpeningStopped(): OpeningState =
+        opening.getAndUpdate { it as? OpeningState.Stopped ?: OpeningState.Stopped(it.subagent) }
 
     /**
      * The subagent's opening: delivers the queue up to the opened marker and the marker, waits for the parent's holder,
@@ -194,8 +213,10 @@ internal class SubagentSessionHolder(
      * @return `false` if a stop came first, so the stopper settles the holder
      */
     private fun claimCompletion(): Boolean {
-        val running = opening.value as? OpeningState.Running ?: return false
-        return opening.compareAndSet(running, OpeningState.Completing)
+        val before = opening.getAndUpdate {
+            if (it is OpeningState.Running) OpeningState.Completing(it.subagent) else it
+        }
+        return before is OpeningState.Running
     }
 
     /**

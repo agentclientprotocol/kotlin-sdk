@@ -342,7 +342,8 @@ class ClientSessionRegistryTest {
         val running = assertIs<OpeningState.Running>(holder.markOpeningStopped()).job
         assertTrue(running.isActive, "the opening started and waits for the opened marker, and marking it stopped doesn't cancel it")
         running.cancel()
-        assertSame(OpeningState.Stopped, holder.markOpeningStopped(), "a stopped opening is returned once")
+        val stopped = assertIs<OpeningState.Stopped>(holder.markOpeningStopped(), "a stopped opening is returned once")
+        assertSame(session, stopped.subagent, "a stopped opening keeps its session")
     }
 
     @Test
@@ -508,7 +509,7 @@ class ClientSessionRegistryTest {
             assertEquals(setOf(root, child), registry.removeSessionTree(rootHolder))
             assertSame(session, childHolder.session.getCompleted(), "the removal doesn't fail an opened subagent")
             assertClosed(session)
-            assertSame(OpeningState.Stopped, childHolder.markOpeningStopped())
+            assertSame(session, assertIs<OpeningState.Stopped>(childHolder.markOpeningStopped()).subagent)
         }
     }
 
