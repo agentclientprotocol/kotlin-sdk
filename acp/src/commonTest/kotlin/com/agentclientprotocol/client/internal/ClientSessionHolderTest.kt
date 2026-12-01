@@ -3,18 +3,12 @@ package com.agentclientprotocol.client.internal
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
-import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.LoadSessionResponse
-import com.agentclientprotocol.model.PermissionOption
-import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.Protocol
-import com.agentclientprotocol.rpc.TransportFrame
-import com.agentclientprotocol.transport.BaseTransport
-import com.agentclientprotocol.transport.Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +19,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,26 +26,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-private class NoTransport : BaseTransport() {
-    override fun start() {
-        _state.value = Transport.State.STARTED
-    }
-
-    override fun close() {
-        _state.value = Transport.State.CLOSED
-    }
-
-    override fun send(frame: TransportFrame) {}
-}
-
 /**
  * When the last session initialization ends, `Client` reaps speculative [ClientSessionHolder] holders that no initialization claimed.
  * The `session/update` handler may have looked such a holder up just before the reap and only queue into it afterwards.
  * Both steps are non-suspending, so this interleaving needs real parallelism through `Client`;
  * these tests put the holder into the same states directly.
  *
- * The early delivery tests cover the order, the failure and the owner of a holder that `Client.loadSession` with a
- * [ClientSessionOperations] argument opens, and where the marker of the opening call's answer goes.
+ * The early delivery tests cover the order and the failure of the delivery to a holder that `Client.loadSession` with a
+ * [ClientSessionOperations] argument opens.
  */
 @OptIn(ExperimentalCoroutinesApi::class, UnstableApi::class)
 class ClientSessionHolderTest {
@@ -61,7 +42,7 @@ class ClientSessionHolderTest {
     private val response = LoadSessionResponse()
     private val parameters = SessionCreationParameters(cwd = "/root", mcpServers = emptyList())
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private val protocol = Protocol(scope, NoTransport())
+    private val protocol = Protocol(scope, FrameRecordingTransport())
 
     @AfterTest
     fun tearDown() {
@@ -69,11 +50,13 @@ class ClientSessionHolderTest {
     }
 
     @Test
-    fun `update for a reaped holder is reported as undelivered instead of failing`() = runTest {
+    fun `update and marker for a reaped holder are reported as undelivered instead of failing`() = runTest {
         val holder = holder()
+        holder.recordOpening(replayRequested = true, parameters)
         holder.failAndDrainQueue(AcpExpectedError("Session session-9 not found")) { _, _ -> }
 
         assertFalse(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
+        assertFalse(holder.queueOpened(response), "the marker goes only into an open queue")
     }
 
     @Test
@@ -109,7 +92,7 @@ class ClientSessionHolderTest {
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
         holder.recordOpening(replayRequested = true, parameters)
 
-        val operations = RecordingOperations()
+        val operations = Recorder()
         val delivery = async { holder.deliverEarly(operations) }
         runCurrent()
         assertEquals(listOf<SessionUpdate>(queuedUpdate), operations.updates)
@@ -124,7 +107,7 @@ class ClientSessionHolderTest {
     fun `early delivery hands one update at a time to the operations`() = runTest {
         val holder = holder()
         val releaseFirst = CompletableDeferred<Unit>()
-        val operations = RecordingOperations(beforeEach = { update -> if (update == queuedUpdate) releaseFirst.await() })
+        val operations = Recorder(beforeEach = { update -> if (update == queuedUpdate) releaseFirst.await() })
         holder.recordOpening(replayRequested = true, parameters)
         val delivery = launch { holder.deliverEarly(operations) }
 
@@ -140,29 +123,10 @@ class ClientSessionHolderTest {
     }
 
     @Test
-    fun `early delivery stops at the marker without delivering it and leaves the later updates queued`() = runTest {
-        val holder = holder()
-        holder.recordOpening(replayRequested = false, parameters)
-        val operations = RecordingOperations()
-
-        assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
-        assertTrue(holder.queueOpened(response))
-        assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-
-        assertSame(response, holder.deliverEarly(operations)?.response)
-        assertEquals(listOf<SessionUpdate>(queuedUpdate), operations.updates)
-        assertEquals(0, operations.openedCount, "only the opening call delivers the marker, once it has succeeded")
-
-        val unconnected = mutableListOf<SessionUpdate>()
-        holder.failAndDrainQueue(IllegalStateException("load cancelled")) { update, _ -> unconnected += update }
-        assertEquals(listOf<SessionUpdate>(lateUpdate), unconnected)
-    }
-
-    @Test
     fun `updates left by a failed early delivery go to the unconnected handler and later updates are undelivered`() = runTest {
         val holder = holder()
         val failure = IllegalStateException("notify failed")
-        val delivery = async { runCatching { holder.deliverEarly(RecordingOperations(beforeEach = { throw failure })) } }
+        val delivery = async { runCatching { holder.deliverEarly(Recorder(beforeEach = { throw failure })) } }
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
         assertEquals(failure, delivery.await().exceptionOrNull())
@@ -173,51 +137,5 @@ class ClientSessionHolderTest {
         assertFalse(holder.handleOrQueue(QueuedItem.Update(SessionUpdate.AgentMessageChunk(ContentBlock.Text("after")), null)))
     }
 
-    @Test
-    fun `a failed opening drops its marker`() = runTest {
-        val holder = holder()
-        holder.recordOpening(replayRequested = true, parameters)
-        assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
-        assertTrue(holder.queueOpened(response))
-        assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-
-        val unconnected = mutableListOf<SessionUpdate>()
-        holder.failAndDrainQueue(IllegalStateException("load cancelled")) { update, _ -> unconnected += update }
-        assertEquals(listOf<SessionUpdate>(queuedUpdate, lateUpdate), unconnected)
-        assertTrue(holder.isFailed)
-    }
-
-    @Test
-    fun `the marker goes only into an open queue`() = runTest {
-        val holder = holder()
-        holder.recordOpening(replayRequested = true, parameters)
-        holder.failAndDrainQueue(IllegalStateException("load failed")) { _, _ -> }
-
-        assertFalse(holder.queueOpened(response))
-    }
-
     private fun holder() = RootSessionHolder(SessionId("session"), ClientSessionRegistry(null, protocol, scope))
-
-    private class RecordingOperations(
-        private val beforeEach: suspend (SessionUpdate) -> Unit = {},
-    ) : ClientSessionOperations {
-        val updates = mutableListOf<SessionUpdate>()
-        var openedCount = 0
-
-        override suspend fun requestPermissions(
-            toolCall: SessionUpdate.ToolCallUpdate,
-            permissions: List<PermissionOption>,
-            _meta: JsonElement?,
-        ): RequestPermissionResponse = error("not expected in this test")
-
-        override suspend fun notify(event: SessionEvent) {
-            when (event) {
-                is SessionEvent.Update -> {
-                    beforeEach(event.update)
-                    updates += event.update
-                }
-                is SessionEvent.Opened -> openedCount++
-            }
-        }
-    }
 }

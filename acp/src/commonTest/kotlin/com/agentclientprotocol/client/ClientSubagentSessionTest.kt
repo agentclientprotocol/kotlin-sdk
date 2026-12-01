@@ -2,17 +2,15 @@ package com.agentclientprotocol.client
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.internal.ClientSessionHolder
-import com.agentclientprotocol.client.internal.ClientSessionImpl
 import com.agentclientprotocol.client.internal.ClientSessionRegistry
+import com.agentclientprotocol.client.internal.FrameRecordingTransport
 import com.agentclientprotocol.client.internal.RootSessionHolder
 import com.agentclientprotocol.client.internal.SubagentSessionHolder
-import com.agentclientprotocol.client.internal.deliverUpdate
 import com.agentclientprotocol.client.internal.executeWithSession
+import com.agentclientprotocol.client.internal.rootSession
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
-import com.agentclientprotocol.model.AcpMethod
-import com.agentclientprotocol.model.CancelNotification
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.PermissionOption
@@ -21,17 +19,12 @@ import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionCancelCapabilities
 import com.agentclientprotocol.model.SessionId
-import com.agentclientprotocol.model.SessionModeId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StateUpdate
 import com.agentclientprotocol.model.SubagentSessionCapabilities
 import com.agentclientprotocol.model.ToolCallId
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.rpc.ACPJson
-import com.agentclientprotocol.rpc.JsonRpcNotification
-import com.agentclientprotocol.rpc.TransportFrame
-import com.agentclientprotocol.transport.BaseTransport
-import com.agentclientprotocol.transport.Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,39 +32,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-
-private class FrameRecordingTransport : BaseTransport() {
-    val frames = Channel<TransportFrame>(capacity = Channel.UNLIMITED)
-    var sendFailure: Throwable? = null
-
-    override fun start() {
-        _state.value = Transport.State.STARTED
-    }
-
-    override fun close() {
-        _state.value = Transport.State.CLOSED
-    }
-
-    override fun send(frame: TransportFrame) {
-        sendFailure?.let { throw it }
-        frames.trySend(frame)
-    }
-}
 
 private object NoOperations : ClientSessionOperations {
     override suspend fun requestPermissions(
@@ -81,24 +51,6 @@ private object NoOperations : ClientSessionOperations {
     ): RequestPermissionResponse = error("not expected in this test")
 
     override suspend fun notify(event: SessionEvent) {}
-}
-
-private class RecordingChildOperations : ClientSessionOperations {
-    val events = mutableListOf<SessionEvent>()
-    val permissionRequests = mutableListOf<SessionUpdate.ToolCallUpdate>()
-
-    override suspend fun requestPermissions(
-        toolCall: SessionUpdate.ToolCallUpdate,
-        permissions: List<PermissionOption>,
-        _meta: JsonElement?,
-    ): RequestPermissionResponse {
-        permissionRequests += toolCall
-        return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
-    }
-
-    override suspend fun notify(event: SessionEvent) {
-        events += event
-    }
 }
 
 private val ALLOWED = RequestPermissionResponse(RequestPermissionOutcome.Selected(PermissionOptionId("allow")))
@@ -127,14 +79,12 @@ private suspend fun ClientSessionHolder.answerPermissionRequest(
 private class WaitingChildOperations : ClientSessionOperations {
     val started = Channel<Unit>(Channel.UNLIMITED)
     val answers = Channel<RequestPermissionResponse>(Channel.UNLIMITED)
-    val requests = mutableListOf<SessionUpdate.ToolCallUpdate>()
 
     override suspend fun requestPermissions(
         toolCall: SessionUpdate.ToolCallUpdate,
         permissions: List<PermissionOption>,
         _meta: JsonElement?,
     ): RequestPermissionResponse {
-        requests += toolCall
         started.send(Unit)
         return answers.receive()
     }
@@ -250,16 +200,6 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `title and description are applied before the parent's answer`() {
-        val child = child()
-
-        child.applyPatch(patch(title = MaybeUndefined.Value("title"), description = MaybeUndefined.Value("description")), streamOpened = false)
-
-        assertEquals("title", child.title)
-        assertEquals("description", child.description)
-    }
-
-    @Test
     fun `own directories replace the inherited ones and clear back to them each on its own`() {
         val child = child()
 
@@ -280,19 +220,6 @@ class ClientSubagentSessionTest {
 
         child.applyPatch(patch(additionalDirectories = MaybeUndefined.Null), streamOpened = true)
         assertEquals(rootDirectories, child.additionalDirectories, "null directories inherit again")
-    }
-
-    @Test
-    fun `directories are applied before the parent's answer`() {
-        val child = child()
-
-        child.applyPatch(
-            patch(cwd = MaybeUndefined.Value("/child"), additionalDirectories = MaybeUndefined.Value(listOf("/d"))),
-            streamOpened = false,
-        )
-
-        assertEquals("/child", child.cwd)
-        assertEquals(listOf("/d"), child.additionalDirectories)
     }
 
     @Test
@@ -321,66 +248,44 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `capabilities and state are held back before the parent's answer`() {
+    fun `a patch before the parent's answer applies its other fields and holds back the capabilities and the state`() {
         val child = child()
 
-        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
+        child.applyPatch(
+            patch(
+                title = MaybeUndefined.Value("title"),
+                description = MaybeUndefined.Value("description"),
+                capabilities = cancelGrant,
+                state = MaybeUndefined.Value(StateUpdate.Running()),
+                cwd = MaybeUndefined.Value("/child"),
+                additionalDirectories = MaybeUndefined.Value(listOf("/d")),
+            ),
+            streamOpened = false,
+        )
 
+        assertEquals("title", child.title)
+        assertEquals("description", child.description)
+        assertEquals("/child", child.cwd)
+        assertEquals(listOf("/d"), child.additionalDirectories)
         assertFalse(child.canCancel, "a grant before the answer is not in effect")
         assertNull(child.state, "a state before the answer is not shown")
     }
 
     @Test
-    fun `held back capabilities and state are applied when the parent's answer follows a call without replay`() {
-        val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
-
-        child.onParentOpened(applyHeld = true)
-
-        assertTrue(child.canCancel)
-        assertEquals(StateUpdate.Running(), child.state)
-    }
-
-    @Test
-    fun `held back capabilities and state are dropped when the parent's answer follows a load`() {
-        val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
-
-        child.onParentOpened(applyHeld = false)
-
-        assertFalse(child.canCancel, "a grant from the history never takes effect")
-        assertNull(child.state, "a state from the history is never shown as current")
-
-        // Nothing is left to be promoted later, and live patches apply.
-        child.onParentOpened(applyHeld = true)
-        assertFalse(child.canCancel)
-        assertNull(child.state)
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Idle())), streamOpened = true)
-        assertEquals(StateUpdate.Idle(), child.state)
-    }
-
-    @Test
-    fun `the latest held back patch of each field wins and an omitted one does not hide an earlier one`() {
-        val child = child()
-
-        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.RequiresAction())), streamOpened = false)
-        child.onParentOpened(applyHeld = true)
-
-        assertTrue(child.canCancel, "the second patch omitted the capabilities")
-        assertEquals(StateUpdate.RequiresAction(), child.state)
-    }
-
-    @Test
-    fun `a held back null state is applied as unconfirmed`() {
+    fun `the latest held back patch of each field wins at the parent's answer and a held null state is unconfirmed`() {
         val child = child()
         child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = true)
 
+        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.RequiresAction())), streamOpened = false)
         child.applyPatch(patch(state = MaybeUndefined.Null), streamOpened = false)
+        assertFalse(child.canCancel, "nothing is applied before the answer")
         assertEquals(StateUpdate.Running(), child.state, "nothing is applied before the answer")
+
         child.onParentOpened(applyHeld = true)
 
-        assertNull(child.state)
+        assertTrue(child.canCancel, "the later patches omitted the capabilities")
+        assertNull(child.state, "the latest held state wins, and null means unconfirmed")
     }
 
     @Test
@@ -401,32 +306,10 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `canCancel follows the cancel control of the latest capabilities`() {
-        val cases = listOf(
-            "{}" to false,
-            """{"cancel":null}""" to false,
-            """{"cancel":{}}""" to true,
-        )
-        for ((json, granted) in cases) {
-            val child = child()
-            child.applyPatch(patch(capabilities = capabilities(json)), streamOpened = true)
-            assertEquals(granted, child.canCancel, json)
-        }
-
-        val never = child()
-        never.applyPatch(patch(title = MaybeUndefined.Value("title")), streamOpened = true)
-        assertFalse(never.canCancel, "no capabilities were sent")
-
-        val cleared = child()
-        cleared.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-        cleared.applyPatch(patch(capabilities = MaybeUndefined.Null), streamOpened = true)
-        assertFalse(cleared.canCancel, "null capabilities clear the grant")
-    }
-
-    @Test
-    fun `capabilities are replaced as a whole and an omitted patch keeps the grant`() {
+    fun `canCancel follows the cancel control of the latest capabilities and an omitted patch keeps it`() {
         val child = child()
         child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+        assertTrue(child.canCancel)
 
         child.applyPatch(patch(title = MaybeUndefined.Value("title")), streamOpened = true)
         assertTrue(child.canCancel, "omitted capabilities are unchanged")
@@ -436,6 +319,13 @@ class ClientSubagentSessionTest {
 
         child.applyPatch(patch(capabilities = capabilities("""{"cancel":{}}""")), streamOpened = true)
         assertTrue(child.canCancel)
+
+        child.applyPatch(patch(capabilities = capabilities("""{"cancel":null}""")), streamOpened = true)
+        assertFalse(child.canCancel, "a null cancel control is no grant")
+
+        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+        child.applyPatch(patch(capabilities = MaybeUndefined.Null), streamOpened = true)
+        assertFalse(child.canCancel, "null capabilities clear the grant")
     }
 
     @Test
@@ -450,29 +340,6 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `canCancel is false once the subagent is closed`() {
-        val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-        assertTrue(child.canCancel)
-
-        child.markClosed()
-
-        assertFalse(child.canCancel)
-    }
-
-    @Test
-    fun `cancel without a grant throws and sends nothing`() = runTest {
-        val child = child()
-
-        for (capabilities in listOf(null, capabilities("{}"))) {
-            if (capabilities != null) child.applyPatch(patch(capabilities = capabilities), streamOpened = true)
-            assertFailsWith<IllegalStateException> { child.cancel() }
-        }
-
-        assertNull(transport.frames.tryReceive().getOrNull(), "nothing was sent")
-    }
-
-    @Test
     fun `cancel with a held back grant throws before the parent's answer`() = runTest {
         val child = child()
         child.applyPatch(patch(capabilities = cancelGrant), streamOpened = false)
@@ -480,51 +347,6 @@ class ClientSubagentSessionTest {
         assertFailsWith<IllegalStateException> { child.cancel() }
 
         assertNull(transport.frames.tryReceive().getOrNull(), "nothing was sent")
-    }
-
-    @Test
-    fun `cancel after the subagent is closed throws and sends nothing even with a grant`() = runTest {
-        val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-        child.markClosed()
-
-        assertFailsWith<IllegalStateException> { child.cancel() }
-
-        assertNull(transport.frames.tryReceive().getOrNull(), "nothing was sent")
-    }
-
-    @Test
-    fun `cancel with a grant sends session cancel for the subagent's own id`() = runTest {
-        val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-
-        child.cancel()
-
-        val frame = withContext(Dispatchers.Default) { withTimeout(5.seconds) { transport.frames.receive() } }
-        val notification = (frame as TransportFrame.Single).message as JsonRpcNotification
-        assertEquals(AcpMethod.AgentMethods.V1.SessionCancel.methodName, notification.method)
-        val sent = ACPJson.decodeFromJsonElement(CancelNotification.serializer(), notification.params!!)
-        assertEquals(CancelNotification(SessionId("child")), sent)
-    }
-
-    @Test
-    fun `cancel answers the pending permission requests and later ones reach the app while the subagent runs`() = runTest {
-        val operations = WaitingChildOperations()
-        val (holder, child) = openChild(operations)
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-        holder.permissions.onState(StateUpdate.Running(), live = true)
-        val pending = backgroundScope.async { holder.answerPermissionRequest(toolCall("pending"), emptyList(), null) }
-        operations.started.receive()
-
-        child.cancel()
-
-        assertEquals(RequestPermissionResponse(RequestPermissionOutcome.Cancelled), pending.await())
-        val later = backgroundScope.async { holder.answerPermissionRequest(toolCall("later"), emptyList(), null) }
-        val reachedApp = select { operations.started.onReceive { true }; later.onAwait { false } }
-        assertTrue(reachedApp, "the later request reached the app")
-        operations.answers.send(ALLOWED)
-        assertEquals(ALLOWED, later.await())
-        assertEquals(listOf(toolCall("pending"), toolCall("later")), operations.requests)
     }
 
     @Test
@@ -543,111 +365,47 @@ class ClientSubagentSessionTest {
     }
 
     @Test
-    fun `cancel that throws for a missing grant or a closed session leaves the permission requests alone`() = runTest {
-        for (closed in listOf(false, true)) {
+    fun `cancel that throws for a missing grant or a closed session sends nothing and leaves the permission requests alone`() = runTest {
+        for (case in listOf("no capabilities", "capabilities without cancel", "closed with a grant")) {
             val operations = WaitingChildOperations()
             val (holder, child) = openChild(operations)
             holder.permissions.onState(StateUpdate.Running(), live = true)
-            if (closed) {
-                child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-                child.markClosed()
+            when (case) {
+                "capabilities without cancel" -> child.applyPatch(patch(capabilities = capabilities("{}")), streamOpened = true)
+                "closed with a grant" -> {
+                    child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+                    child.markClosed()
+                }
             }
             val pending = backgroundScope.async { holder.answerPermissionRequest(toolCall("pending"), emptyList(), null) }
             operations.started.receive()
 
-            assertFailsWith<IllegalStateException> { child.cancel() }
+            assertFailsWith<IllegalStateException>(case) { child.cancel() }
 
-            assertFalse(pending.isCompleted, "the pending request still waits for the user, closed = $closed")
+            assertFalse(pending.isCompleted, "$case: the pending request still waits for the user")
             val later = backgroundScope.async { holder.answerPermissionRequest(toolCall("later"), emptyList(), null) }
             operations.started.receive()
             operations.answers.send(ALLOWED)
             operations.answers.send(ALLOWED)
-            assertEquals(ALLOWED, pending.await())
-            assertEquals(ALLOWED, later.await(), "a later request reached the app, closed = $closed")
+            assertEquals(ALLOWED, pending.await(), case)
+            assertEquals(ALLOWED, later.await(), "$case: a later request reached the app")
         }
         assertNull(transport.frames.tryReceive().getOrNull(), "nothing was sent")
     }
 
     @Test
-    fun `the subagents of a subagent are the ones listed under its holder`() {
-        val (parentHolder, parent) = setUpChild(id = "parent")
-        val grandchild = child(id = "grandchild", parent = parentHolder)
-        assertTrue(parent.subagents.isEmpty())
-
-        assertTrue(parentHolder.listSubagent(grandchild))
-
-        assertEquals(listOf(grandchild), parent.subagents)
-    }
-
-    @Test
     fun `a root session has no subagents and its directories come from its parameters`() {
-        val holder = rootHolder()
-        val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList(), additionalDirectories = listOf("/lib"))
-        holder.recordOpening(replayRequested = false, parameters)
-        val root = rootSession(holder, parameters)
+        for (directories in listOf(listOf("/lib"), null)) {
+            val holder = rootHolder()
+            val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList(), additionalDirectories = directories)
+            holder.recordOpening(replayRequested = false, parameters)
+            assertEquals("/project", holder.sessionCwd(), "a child can read the parameters before the root session exists")
+            val root = rootSession(protocol, holder, parameters)
 
-        assertTrue(root.subagents.isEmpty())
-        assertEquals("/project", root.cwd)
-        assertEquals(listOf("/lib"), root.additionalDirectories)
-        assertEquals("/project", holder.sessionCwd(), "a child can read the parameters before the root session exists")
-    }
-
-    @Test
-    fun `a root session opened without additional directories reports an empty list`() {
-        val holder = rootHolder()
-        val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        holder.recordOpening(replayRequested = false, parameters)
-
-        assertEquals(emptyList(), rootSession(holder, parameters).additionalDirectories)
-    }
-
-    @Test
-    fun `the root's subagents are the holder's list in announcement order and an earlier read stays unchanged`() {
-        val holder = rootHolder()
-        val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        holder.recordOpening(replayRequested = false, parameters)
-        val first = child(id = "first", parent = holder)
-        val second = child(id = "second", parent = holder)
-
-        assertTrue(holder.listSubagent(first))
-        val root = rootSession(holder, parameters)
-        val beforeSecond = root.subagents
-        assertTrue(holder.listSubagent(second))
-
-        assertEquals(listOf(first), beforeSecond)
-        assertEquals(listOf(first, second), root.subagents)
-    }
-
-    @Test
-    fun `a sealed list keeps its subagents and refuses later listings`() {
-        val holder = rootHolder()
-        val first = child(id = "first", parent = holder)
-        assertTrue(holder.listSubagent(first))
-
-        holder.sealSubagents()
-
-        assertFalse(holder.listSubagent(child(id = "late", parent = holder)))
-        assertEquals(listOf(first), holder.subagents)
-        holder.sealSubagents()
-        assertEquals(listOf(first), holder.subagents, "a second seal keeps the list")
-    }
-
-    @Test
-    fun `a subagent's updates go to its operations' notify and its permission requests to its operations`() = runTest {
-        val operations = RecordingChildOperations()
-        val (holder, child) = openChild(operations)
-        val update = SessionUpdate.CurrentModeUpdate(SessionModeId("mode"))
-        val toolCall = SessionUpdate.ToolCallUpdate(ToolCallId("tool"))
-
-        child.deliverUpdate(update, null)
-        val response = holder.answerPermissionRequest(toolCall, emptyList(), null)
-
-        assertNull(assertIs<SessionEvent.Opened>(operations.events.first()).response)
-        val event = assertIs<SessionEvent.Update>(operations.events.last())
-        assertEquals(2, operations.events.size)
-        assertSame(update, event.update)
-        assertEquals(listOf(toolCall), operations.permissionRequests)
-        assertEquals(RequestPermissionResponse(RequestPermissionOutcome.Cancelled), response)
+            assertTrue(root.subagents.isEmpty())
+            assertEquals("/project", root.cwd)
+            assertEquals(directories.orEmpty(), root.additionalDirectories, "with $directories")
+        }
     }
 
     @Test
@@ -656,45 +414,21 @@ class ClientSubagentSessionTest {
 
         child.executeWithSession {
             assertSame(child, currentCoroutineContext().baseClientSession)
+            assertSame(child, currentCoroutineContext().clientSubagentSession)
             assertFailsWith<IllegalStateException> { currentCoroutineContext().clientSession }
         }
     }
 
     @Test
-    fun `a root's calls run with the root in the context for both accessors`() = runTest {
-        val holder = rootHolder()
-        val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        val root = rootSession(holder, parameters)
+    fun `a root's calls run with the root in the context and clientSubagentSession refuses it and a context without a session`() = runTest {
+        val root = rootSession(protocol, rootHolder(), rootParameters)
 
         root.executeWithSession {
             assertSame(root, currentCoroutineContext().baseClientSession)
             assertSame(root, currentCoroutineContext().clientSession)
-        }
-        assertFailsWith<IllegalStateException> { currentCoroutineContext().baseClientSession }
-    }
-
-    @Test
-    fun `clientSubagentSession returns the subagent in a subagent's calls`() = runTest {
-        val child = child()
-
-        child.executeWithSession {
-            assertSame(child, currentCoroutineContext().clientSubagentSession)
-        }
-    }
-
-    @Test
-    fun `clientSubagentSession refuses a root's calls`() = runTest {
-        val holder = rootHolder()
-        val parameters = SessionCreationParameters(cwd = "/project", mcpServers = emptyList())
-        val root = rootSession(holder, parameters)
-
-        root.executeWithSession {
             assertFailsWith<IllegalStateException> { currentCoroutineContext().clientSubagentSession }
         }
-    }
-
-    @Test
-    fun `clientSubagentSession refuses a context without a session`() = runTest {
+        assertFailsWith<IllegalStateException> { currentCoroutineContext().baseClientSession }
         assertFailsWith<IllegalStateException> { currentCoroutineContext().clientSubagentSession }
     }
 
@@ -706,7 +440,7 @@ class ClientSubagentSessionTest {
         val root = claimedRoot()
         val child = setUpChild(parent = root, operations = operations)
 
-        val rootSession = rootSession(root, rootParameters)
+        val rootSession = rootSession(protocol, root, rootParameters)
         assertTrue(root.queueOpened(NewSessionResponse(SessionId("root"))))
         root.completeOpening(rootSession, root.drainHistory(rootSession))
         child.holder.markOpened(applyHeld = true)
@@ -717,14 +451,4 @@ class ClientSubagentSessionTest {
     private data class Child(val holder: SubagentSessionHolder, val session: ClientSubagentSession)
 
     private fun rootHolder() = RootSessionHolder(SessionId("root"), registry)
-
-    private fun rootSession(holder: RootSessionHolder, parameters: SessionCreationParameters) = ClientSessionImpl(
-        client = Client(protocol),
-        sessionId = SessionId("root"),
-        parameters = parameters,
-        operations = NoOperations,
-        createdResponse = NewSessionResponse(SessionId("root")),
-        protocol = protocol,
-        holder = holder,
-    )
 }

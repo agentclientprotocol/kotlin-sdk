@@ -33,30 +33,19 @@ class SubagentPendingPermissionsTest {
 
     @Test
     fun `a live idle with cancelled answers the pending requests and later requests reach the app`() = runTest {
-        val permissions = SubagentPendingPermissions()
-        permissions.onState(StateUpdate.Running(), live = true)
-        val first = request(permissions)
-        val second = request(permissions)
-
-        permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = true)
-
-        first.assertCancelledInApp()
-        second.assertCancelledInApp()
-        val later = request(permissions)
-        later.assertWaitingInApp()
-        later.assertAnsweredByUser()
-    }
-
-    @Test
-    fun `a live idle with cancelled answers the pending requests without any cancel by the client`() = runTest {
         for (previous in listOf(null, StateUpdate.Running(), StateUpdate.RequiresAction(), StateUpdate.Unknown())) {
             val permissions = SubagentPendingPermissions()
             if (previous != null) permissions.onState(previous, live = true)
-            val request = request(permissions)
+            val first = request(permissions)
+            val second = request(permissions)
 
             permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = true)
 
-            request.assertCancelledInApp("after $previous")
+            first.assertCancelledInApp("after $previous")
+            second.assertCancelledInApp("after $previous")
+            val later = request(permissions)
+            later.assertWaitingInApp("after $previous")
+            later.assertAnsweredByUser("after $previous")
         }
     }
 
@@ -79,37 +68,15 @@ class SubagentPendingPermissionsTest {
             val request = request(permissions)
 
             permissions.onState(state, live = true)
-
             request.assertWaitingInApp("$state")
-            request.assertAnsweredByUser("$state")
-        }
-    }
-
-    @Test
-    fun `cancel by the client answers the pending requests whatever the state`() = runTest {
-        val states = listOf(
-            "never reported" to emptyList(),
-            "running" to listOf(StateUpdate.Running()),
-            "requires_action" to listOf(StateUpdate.RequiresAction()),
-            "idle" to listOf(StateUpdate.Idle(stopReason = IdleStopReason.EndTurn)),
-            "unknown" to listOf(StateUpdate.Unknown()),
-            "unconfirmed" to listOf(null),
-        )
-        for ((name, reported) in states) {
-            val permissions = SubagentPendingPermissions()
-            reported.forEach { permissions.onState(it, live = true) }
-            val first = request(permissions)
-            val second = request(permissions)
 
             permissions.onClientCancel()
-
-            first.assertCancelledInApp(name)
-            second.assertCancelledInApp(name)
+            request.assertCancelledInApp("$state")
         }
     }
 
     @Test
-    fun `after cancel by the client later requests reach the app whatever the state`() = runTest {
+    fun `cancel by the client answers the requests pending then and later ones wait for the next cancel whatever the state`() = runTest {
         val states = listOf(
             "never reported" to emptyList(),
             "running" to listOf(StateUpdate.Running()),
@@ -123,54 +90,18 @@ class SubagentPendingPermissionsTest {
         for ((name, reported) in states) {
             val permissions = SubagentPendingPermissions()
             reported.forEach { permissions.onState(it, live = true) }
-            val pending = request(permissions)
+            val first = request(permissions)
+            val second = request(permissions)
 
             permissions.onClientCancel()
 
-            pending.assertCancelledInApp(name)
+            first.assertCancelledInApp(name)
+            second.assertCancelledInApp(name)
             val later = request(permissions)
-            later.assertWaitingInApp(name)
-            later.assertAnsweredByUser(name)
+            later.assertWaitingInApp("$name: a later request reaches the app")
+            permissions.onClientCancel()
+            later.assertCancelledInApp("$name: the next cancel answers it")
         }
-    }
-
-    @Test
-    fun `a request pending when requires_action arrives is answered by a later cancel by the client`() = runTest {
-        val permissions = SubagentPendingPermissions()
-        permissions.onState(StateUpdate.Running(), live = true)
-        val request = request(permissions)
-
-        permissions.onState(StateUpdate.RequiresAction(), live = true)
-        request.assertWaitingInApp()
-        permissions.onClientCancel()
-
-        request.assertCancelledInApp()
-    }
-
-    @Test
-    fun `a request that arrives after a cancel by the client is answered by the next one`() = runTest {
-        val permissions = SubagentPendingPermissions()
-        permissions.onState(StateUpdate.Running(), live = true)
-        permissions.onClientCancel()
-        val request = request(permissions)
-        request.assertWaitingInApp()
-
-        permissions.onClientCancel()
-
-        request.assertCancelledInApp()
-    }
-
-    @Test
-    fun `a state that is not live does not answer the pending requests`() = runTest {
-        val permissions = SubagentPendingPermissions()
-        permissions.onState(StateUpdate.Running(), live = true)
-        val pending = request(permissions)
-
-        permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = false)
-        pending.assertWaitingInApp("a held back idle with cancelled is not applied")
-
-        permissions.onClientCancel()
-        pending.assertCancelledInApp()
     }
 
     @Test
@@ -182,6 +113,7 @@ class SubagentPendingPermissionsTest {
             permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = false)
             val second = request(permissions)
             permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = false)
+            permissions.onState(StateUpdate.Running(), live = false)
             val later = request(permissions)
             first.assertWaitingInApp("before the answer")
             second.assertWaitingInApp("before the answer")
@@ -189,25 +121,10 @@ class SubagentPendingPermissionsTest {
             permissions.onOpened(applyHeld = true)
 
             first.assertCancelledInApp("set aside by the first idle")
-            second.assertCancelledInApp("set aside by the second idle")
-            later.assertWaitingInApp("arrived after the last idle")
+            second.assertCancelledInApp("set aside by the second idle, before a later held back state")
+            later.assertWaitingInApp("arrived after the last idle, for the work that runs again")
             later.assertAnsweredByUser()
         }
-
-    @Test
-    fun `a held back idle with cancelled still answers its requests after a later held back state`() = runTest {
-        val permissions = SubagentPendingPermissions()
-        val pending = request(permissions)
-        permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = false)
-        permissions.onState(StateUpdate.Running(), live = false)
-        val later = request(permissions)
-
-        permissions.onOpened(applyHeld = true)
-
-        pending.assertCancelledInApp()
-        later.assertWaitingInApp("the work that runs again")
-        later.assertAnsweredByUser()
-    }
 
     @Test
     fun `a held back idle with cancelled is dropped after a load and its requests stay answerable`() = runTest {
