@@ -49,11 +49,21 @@ programmers on `opus`
   (`SubagentSessionWrapper` ~343-352); drop the `markClosing`-unanswered and `markOpened`-unclaimed guard assertions;
   don't remove master's tests (`ClientEarlySessionUpdatesTest` optional removals stay out).
 
+- Stack shape (user, 2026-12-01): layering per `.agents/research/stack-layering.md`, with Option H — the v1
+  runtime splits into an agent PR then a client PR. Allowed non-final content: one
+  `import com.agentclientprotocol.common.notify` line in each of master's `client/ClientSessionHolder.kt` and
+  `client/ClientSessionImpl.kt` in the agent PR. Branch prep for it: remove the 3 unused imports in
+  `common/ClientSessionOperations.kt` (incl. `client.clientSubagentSession`) and move the 2 changed tests into
+  client-layer files (report names them). No separate "client foundations" layer.
+
+## Done (test cleanup)
+- S1 model+protocol tests — `b5d7e82` — −166 net, `check` green.
+
 ## Next
-- Cleanup slices, in order: S1 model+protocol tests · S2 integration+samples tests · S3 agent tests (+ grant test) ·
+- Cleanup slices, in order: S2 integration+samples tests · S3 agent tests (+ grant test) ·
   S4 client commonTest · S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
-  change in S4, or keep CSRT 146 until S5). S5's split-only moves wait for `.agents/research/stack-layering.md`
-  (researcher running).
+  change in S4, or keep CSRT 146 until S5). S5's split-only moves from the audit are dropped (not needed); S5 does the
+  Option H branch prep instead.
 - Then the re-sized PR plan for sign-off.
 
 ## Open questions (waiting on the user)
