@@ -320,8 +320,8 @@ public fun V1AuthCapabilities.toV2(): AuthCapabilities = AuthCapabilities(
  * Converts these v2 client capabilities to their v1 equivalent.
  *
  * The v1-only fields are filled with their "unsupported" values: `fs` is left unset,
- * `terminal` is `false` and `plan` is left unset. v2 makes `plan_update` baseline, so a v1
- * agent reading this will fall back to the older `plan` session update type.
+ * `terminal` is `false`, and `plan` and `subagents` are left unset. v2 makes `plan_update`
+ * baseline, so a v1 agent reading this will fall back to the older `plan` session update type.
  *
  * @throws ProtocolConversionException if a nested capability has no v1 representation
  */
@@ -340,15 +340,16 @@ public fun ClientCapabilities.toV1(): V1ClientCapabilities = V1ClientCapabilitie
 /**
  * Converts these v1 client capabilities to their v2 equivalent.
  *
- * @throws ProtocolConversionException if `fs`, `terminal` or `plan` advertise support —
- * the `fs` and `terminal` method families were removed in v2, and `plan_update` became
- * baseline, so none of the three has anywhere to go
+ * @throws ProtocolConversionException if `fs`, `terminal`, `plan` or `subagents` advertise
+ * support — the `fs` and `terminal` method families were removed in v2, `plan_update` became
+ * baseline, and v2 does not model subagents yet, so none of the four has anywhere to go
  */
 @UnstableApi
 public fun V1ClientCapabilities.toV2(): ClientCapabilities {
     if (fs != null && fs != FileSystemCapability()) throw unrepresentableV1Field("ClientCapabilities", "fs")
     if (terminal) throw unrepresentableV1Field("ClientCapabilities", "terminal")
     if (planCapabilities != null) throw unrepresentableV1Field("ClientCapabilities", "plan")
+    if (subagents != null) throw unrepresentableV1Field("ClientCapabilities", "subagents")
     return ClientCapabilities(
         auth = auth?.toV2(),
         elicitation = elicitation,
