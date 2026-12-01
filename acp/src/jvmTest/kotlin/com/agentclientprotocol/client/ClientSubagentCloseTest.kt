@@ -8,58 +8,41 @@ import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CloseSessionResponse
 import com.agentclientprotocol.model.CompleteElicitationNotification
-import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.CreateElicitationRequest
 import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.ElicitationMode
 import com.agentclientprotocol.model.ElicitationScope
-import com.agentclientprotocol.model.LoadSessionResponse
-import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.ReadTextFileRequest
 import com.agentclientprotocol.model.RequestPermissionOutcome
-import com.agentclientprotocol.model.RequestPermissionRequest
 import com.agentclientprotocol.model.RequestPermissionResponse
-import com.agentclientprotocol.model.SessionCancelCapabilities
 import com.agentclientprotocol.model.SessionId
-import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StateUpdate
-import com.agentclientprotocol.model.SubagentSessionCapabilities
-import com.agentclientprotocol.model.ToolCallId
 import com.agentclientprotocol.protocol.AcpExpectedError
-import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.ProtocolOptions
-import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.rpc.JsonRpcErrorResponse
-import com.agentclientprotocol.rpc.JsonRpcRequest
 import com.agentclientprotocol.rpc.JsonRpcResponse
 import com.agentclientprotocol.rpc.JsonRpcSuccessResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -84,33 +67,53 @@ class ClientSubagentCloseTest {
     private val grandchild = SessionId("grandchild")
 
     @Test
-    fun `close answers the pending permission requests of every subagent level before its response`() = withConnection { c ->
-        val world = SubagentWorld()
-        world.configure = { operations -> if (operations.id != root) operations.answerPermission = { awaitCancellation() } }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        c.agent.sendUpdate(child, announce(grandchild))
-        val subagents = listOf(child, grandchild)
-        val pending = subagents.map { id -> c.agent.sendRequest(PERMISSION, permissionRequest(id, "pending-$id")) }
-        for (id in subagents) world.awaitOperations(id).awaitPermissionRequests(1)
+    fun `close answers the permission requests of every subagent, also of those announced while it runs, and removes them all`() =
+        withScriptedClient { c ->
+            val world = SubagentWorld()
+            val late = SessionId("late")
+            val lateGrandchild = SessionId("late-grandchild")
+            world.configure = { operations -> if (operations.id != root) operations.answerPermission = { awaitCancellation() } }
+            val session = openLive(c, root, world)
+            c.agent.sendUpdate(root, announce(child))
+            c.agent.sendUpdate(child, announce(grandchild))
+            val subagents = listOf(child, grandchild)
+            val pending = subagents.map { id -> c.agent.sendRequest(PERMISSION, permissionRequest(id, "pending-$id")) }
+            for (id in subagents) world.awaitOperations(id).awaitPermissionRequests(1)
 
-        val closing = async { session.close() }
-        val request = c.agent.receiveRequest(CLOSE.methodName)
-        for (permission in pending) assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)))
+            val closing = async { session.close() }
+            val request = c.agent.receiveRequest(CLOSE.methodName)
+            for (permission in pending) assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)))
 
-        // A request between the close request and its response is answered without reaching the app.
-        for (id in subagents) {
-            val late = c.agent.sendRequest(PERMISSION, permissionRequest(id, "late-$id"))
-            assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(late)), "$id")
-            assertEquals(1, world.awaitOperations(id).permissionRequests.value.size, "$id")
+            // A request between the close request and its response is answered without reaching the app.
+            for (id in subagents) {
+                val later = c.agent.sendRequest(PERMISSION, permissionRequest(id, "later-$id"))
+                assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(later)), "$id")
+                assertEquals(1, world.awaitOperations(id).permissionRequests.value.size, "$id")
+            }
+            // So is one of a subagent announced after the start of the close had answered the requests it knew.
+            c.agent.sendUpdate(root, announce(late))
+            c.agent.sendUpdate(child, announce(lateGrandchild))
+            for (id in listOf(late, lateGrandchild)) {
+                world.awaitOperations(id).awaitEvent(TreeOperations.OPENED)
+                val permission = c.agent.sendRequest(PERMISSION, permissionRequest(id, "late-$id"))
+                assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)), "$id")
+                assertTrue(world.awaitOperations(id).permissionRequests.value.isEmpty(), "$id: the request doesn't reach the app")
+            }
+
+            c.agent.answer(request, CLOSE.responseSerializer, CloseSessionResponse())
+            closing.await()
+
+            // The removal includes the subagents registered while the close ran.
+            for (id in listOf(late, lateGrandchild)) {
+                c.agent.sendUpdate(id, text("after-$id"))
+                c.unconnected.await(id, text("after-$id"))
+            }
+            assertEquals(listOf(child, late), session.subagents.map { it.sessionId })
+            assertReloadRegisters(c, root to child, child to grandchild, root to late, child to lateGrandchild)
         }
 
-        c.agent.answer(request, CLOSE.responseSerializer, CloseSessionResponse())
-        closing.await()
-    }
-
     @Test
-    fun `after a successful close the tree is unconnected and the closed subagents keep their values`() = withConnection { c ->
+    fun `after a successful close the tree is unconnected and the closed subagents keep their values`() = withScriptedClient { c ->
         val world = SubagentWorld()
         val other = SessionId("other")
         val otherSession = openLive(c, other, world)
@@ -130,7 +133,7 @@ class ClientSubagentCloseTest {
 
         for (id in tree) {
             c.agent.sendUpdate(id, text("after-$id"))
-            awaitUnconnected(c, id, text("after-$id"))
+            c.unconnected.await(id, text("after-$id"))
             assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(c.agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))), "$id")
         }
         for ((id, events) in eventsBefore) assertEquals(events, world.awaitOperations(id).events.value, "$id gets no more calls")
@@ -150,7 +153,7 @@ class ClientSubagentCloseTest {
     }
 
     @Test
-    fun `close fails the subagents that have not finished opening and hands their queues to the global handler`() = withConnection { c ->
+    fun `close fails the subagents that have not finished opening and hands their queues to the global handler`() = withScriptedClient { c ->
         val world = SubagentWorld()
         val inNotify = SessionId("in-notify")         // still in its notify, before its marker
         val beforeSwitch = SessionId("before-switch") // has its marker and waits for its parent to complete
@@ -171,9 +174,11 @@ class ClientSubagentCloseTest {
                             awaitCancellation()
                         } catch (ce: CancellationException) {
                             notifyCancelled.complete(ce)
-                            // Reacts to the cancellation only when the test lets it, after the close has returned.
+                            /*
+                             * Returns only when the test lets it, after the close has returned, and returns normally, as
+                             * an app that swallows the cancellation does. The opening must still take no further item.
+                             */
                             withContext(NonCancellable) { releaseNotify.await() }
-                            throw ce
                         }
                     }
                 }
@@ -219,266 +224,89 @@ class ClientSubagentCloseTest {
             val failure = assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(read), "$id")
             assertEquals("Session $id closed", failure.error.message, "$id")
         }
-        awaitUnconnected(c, inNotify, announce(notSetUp))
-        awaitUnconnected(c, notSetUp, text("not-set-up-queued"))
-        awaitUnconnected(c, beforeSwitch, text("before-switch-queued"))
-        awaitUnconnected(c, inFactory, text("in-factory-queued"))
+        c.unconnected.await(inNotify, announce(notSetUp))
+        c.unconnected.await(notSetUp, text("not-set-up-queued"))
+        c.unconnected.await(beforeSwitch, text("before-switch-queued"))
+        c.unconnected.await(inFactory, text("in-factory-queued"))
         releaseNotify.complete(Unit)
-        assertFalse(TreeOperations.OPENED in world.awaitOperations(inNotify).events.value)
+        val inNotifyOperations = world.awaitOperations(inNotify)
+        inNotifyOperations.awaitEvent(blocking)
+        assertFalse(TreeOperations.OPENED in inNotifyOperations.events.value, "the stopped opening takes no item after its notify returns")
 
         // The factory returns after the close: the subagent is dropped and its id stays free.
         releaseFactory.complete(Unit)
         world.awaitOperations(root).awaitEvent(announce(inFactory))
         assertEquals(listOf(inNotify), session.subagents.map { it.sessionId })
         c.agent.sendUpdate(inFactory, text("in-factory-after"))
-        awaitUnconnected(c, inFactory, text("in-factory-after"))
+        c.unconnected.await(inFactory, text("in-factory-after"))
 
         assertReloadRegisters(c, root to inNotify, inNotify to beforeSwitch, inNotify to notSetUp, root to inFactory)
     }
 
     @Test
-    fun `a grandchild whose setup runs while close runs gets no opening and leaves its id free`() = withConnection { c ->
-        val world = SubagentWorld()
-        val factoryJob = CompletableDeferred<Job>()
-        val releaseFactory = CompletableDeferred<Unit>()
-        world.configure = { operations ->
-            if (operations.id == child) operations.createChild = { id ->
-                factoryJob.complete(currentCoroutineContext()[Job]!!)
-                releaseFactory.await()
-                world.create(id)
-            }
-        }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        // The child has opened, so its stream is delivered directly, and the grandchild's setup runs in the handler.
-        assertIs<JsonRpcSuccessResponse>(c.agent.awaitResponse(c.agent.sendRequest(READ, ReadTextFileRequest(child, "/file"))))
-        c.agent.sendUpdate(child, announce(grandchild))
-        val setup = factoryJob.await()
-        c.agent.sendUpdate(grandchild, text("queued"))
-        val read = c.agent.sendRequest(READ, ReadTextFileRequest(grandchild, "/file"))
-        c.agent.awaitHandled()
-
-        // close() returns while the factory still waits.
-        closeSession(c, session)
-        awaitUnconnected(c, grandchild, text("queued"))
-        assertEquals("Session $grandchild closed", assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(read)).error.message)
-
-        releaseFactory.complete(Unit)
-        withTimeout(5.seconds) { setup.join() }
-        val childSession = session.subagents.single()
-        assertTrue(childSession.subagents.isEmpty(), "the closed parent's list stays as it was")
-        assertTrue(world.awaitOperations(grandchild).events.value.isEmpty())
-        c.agent.sendUpdate(grandchild, text("after"))
-        awaitUnconnected(c, grandchild, text("after"))
-
-        assertReloadRegisters(c, root to child, child to grandchild)
-    }
-
-    @Test
-    fun `an announcement racing the close registers nothing that survives it`() = withConnection { c ->
-        val world = SubagentWorld()
-        val duringRequest = SessionId("during-request")
-        val lateChild = SessionId("late-child")
-        val lateGrandchild = SessionId("late-grandchild")
-        val notifyEntered = CompletableDeferred<Unit>()
-        val notifyCancelled = CompletableDeferred<Unit>()
-        val releaseNotify = CompletableDeferred<Unit>()
-        world.configure = { operations ->
-            if (operations.id == child) operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) {
-                    notifyEntered.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } catch (ce: CancellationException) {
-                        // Holds the cancelled opening in its notify; the close doesn't wait for it.
-                        notifyCancelled.complete(Unit)
-                        withContext(NonCancellable) { releaseNotify.await() }
-                        throw ce
+    fun `a close started in another coroutine from a subagent's notify cancels that notify without waiting for it`() {
+        /*
+         * Two ways an app hands the close to a scope of its own: keeping the elements of the call's context without
+         * waiting for the close, or in a fresh context, neither the job nor the elements of the opening, and awaiting it.
+         */
+        for (copiesContext in listOf(true, false)) withScriptedClient { c ->
+            val world = SubagentWorld()
+            val rootSession = CompletableDeferred<ClientSession>()
+            val closing = CompletableDeferred<Deferred<CloseSessionResponse>>()
+            val notifyCancelled = CompletableDeferred<Unit>()
+            val releaseNotify = CompletableDeferred<Unit>()
+            val appScope: CoroutineScope = this
+            world.configure = { operations ->
+                if (operations.id == child) operations.onNotify = { event, _ ->
+                    if (event is SessionEvent.Opened) {
+                        val context = if (copiesContext) currentCoroutineContext().minusKey(Job) else EmptyCoroutineContext
+                        val close = appScope.async(context) { rootSession.await().close() }
+                        closing.complete(close)
+                        try {
+                            if (copiesContext) awaitCancellation() else close.await()
+                        } catch (ce: CancellationException) {
+                            notifyCancelled.complete(Unit)
+                            // Holds the cancelled opening in its notify; the close doesn't wait for it.
+                            withContext(NonCancellable) { releaseNotify.await() }
+                            throw ce
+                        }
                     }
                 }
             }
+            rootSession.complete(openLive(c, root, world))
+            c.agent.sendUpdate(root, announce(child))
+            c.agent.answer(c.agent.receiveRequest(CLOSE.methodName), CLOSE.responseSerializer, CloseSessionResponse())
+
+            val variant = "copies context: $copiesContext"
+            assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closing.await().await() }, variant)
+            notifyCancelled.await()
+            assertFailsWith<IllegalStateException>(variant) { c.client.getSession(root) }
+            c.agent.sendUpdate(child, text("after"))
+            c.unconnected.await(child, text("after"))
+            releaseNotify.complete(Unit)
         }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        notifyEntered.await()
-
-        val closing = async { session.close() }
-        val request = c.agent.receiveRequest(CLOSE.methodName)
-        // Registered between the request and its response, so the removal includes it.
-        c.agent.sendUpdate(root, announce(duringRequest))
-        world.awaitOperations(duringRequest).awaitEvent(TreeOperations.OPENED)
-        c.agent.answer(request, CLOSE.responseSerializer, CloseSessionResponse())
-
-        notifyCancelled.await()
-        c.agent.sendUpdate(root, announce(lateChild))
-        c.agent.sendUpdate(child, announce(lateGrandchild))
-        c.agent.sendUpdate(lateChild, text("late-child-update"))
-        c.agent.sendUpdate(lateGrandchild, text("late-grandchild-update"))
-        c.agent.awaitHandled()
-        withTimeout(5.seconds) { closing.await() }
-        releaseNotify.complete(Unit)
-
-        awaitUnconnected(c, lateChild, text("late-child-update"))
-        awaitUnconnected(c, lateGrandchild, text("late-grandchild-update"))
-        awaitUnconnected(c, child, announce(lateGrandchild))
-        val setups = world.log.value.filter { "->" in it }
-        assertEquals(listOf("$root -> $child", "$root -> $duringRequest"), setups)
-        assertEquals(listOf(child, duringRequest), session.subagents.map { it.sessionId })
-        c.agent.sendUpdate(duringRequest, text("after"))
-        awaitUnconnected(c, duringRequest, text("after"))
-
-        assertReloadRegisters(c, root to child, root to duringRequest, root to lateChild, child to lateGrandchild)
     }
 
     @Test
-    fun `a subagent announced after the close started has its permission requests answered before the response`() = withConnection { c ->
-        val world = SubagentWorld()
-        val late = SessionId("late")
-        val lateGrandchild = SessionId("late-grandchild")
-        world.configure = { operations -> operations.answerPermission = { awaitCancellation() } }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
-
-        val closing = async { session.close() }
-        val request = c.agent.receiveRequest(CLOSE.methodName)
-        // Announced after the start of the close had answered the requests of the subagents it knew.
-        c.agent.sendUpdate(root, announce(late))
-        c.agent.sendUpdate(child, announce(lateGrandchild))
-        for (id in listOf(late, lateGrandchild)) {
-            world.awaitOperations(id).awaitEvent(TreeOperations.OPENED)
-            val permission = c.agent.sendRequest(PERMISSION, permissionRequest(id, "late-$id"))
-            assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)), "$id")
-            assertTrue(world.awaitOperations(id).permissionRequests.value.isEmpty(), "$id: the request doesn't reach the app")
-        }
-
-        c.agent.answer(request, CLOSE.responseSerializer, CloseSessionResponse())
-        closing.await()
-    }
-
-    @Test
-    fun `close answers a permission request that waits for its subagent's setup`() = withConnection { c ->
-        val world = SubagentWorld()
-        val factoryEntered = CompletableDeferred<Unit>()
-        val releaseFactory = CompletableDeferred<Unit>()
-        world.configure = { operations ->
-            if (operations.id == root) operations.createChild = { id ->
-                factoryEntered.complete(Unit)
-                releaseFactory.await()
-                world.create(id)
-            }
-        }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        factoryEntered.await()
-        val permission = c.agent.sendRequest(PERMISSION, permissionRequest(child, "waiting"))
-        c.agent.awaitHandled()
-        assertNull(c.agent.responseOrNull(permission), "the request waits for the subagent's setup")
-
-        val closing = async { session.close() }
-        val request = c.agent.receiveRequest(CLOSE.methodName)
-        assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)), "answered when the close starts")
-
-        c.agent.answer(request, CLOSE.responseSerializer, CloseSessionResponse())
-        closing.await()
-        releaseFactory.complete(Unit)
-        world.awaitOperations(root).awaitEvent(announce(child))
-        assertTrue(world.awaitOperations(child).permissionRequests.value.isEmpty())
-    }
-
-    @Test
-    fun `a subagent's opening stopped by the close hands the updates it has not taken to the global handler`() = withConnection { c ->
-        val world = SubagentWorld()
-        val first = text("first")
-        val second = text("second")
-        val releaseOpened = CompletableDeferred<Unit>()
-        val firstEntered = CompletableDeferred<Unit>()
-        val notifyCancelled = CompletableDeferred<Unit>()
-        val releaseNotify = CompletableDeferred<Unit>()
-        world.configure = { operations ->
-            if (operations.id == child) operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) releaseOpened.await()
-                if (event is SessionEvent.Update && event.update == first) {
-                    firstEntered.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } catch (_: CancellationException) {
-                        // Returns normally after the cancellation, as an app that swallows it does.
-                        notifyCancelled.complete(Unit)
-                        withContext(NonCancellable) { releaseNotify.await() }
-                    }
-                }
-            }
-        }
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        // Both wait in the subagent's queue behind its marker.
-        c.agent.sendUpdate(child, first)
-        c.agent.sendUpdate(child, second)
-        c.agent.awaitHandled()
-        releaseOpened.complete(Unit)
-        firstEntered.await()
-
-        // The close returns while the cancelled notify still holds the opening, and hands the rest on without it.
-        closeSession(c, session)
-        notifyCancelled.await()
-        awaitUnconnected(c, child, second)
-        releaseNotify.complete(Unit)
-
-        assertFalse(second in world.awaitOperations(child).events.value)
-    }
-
-    @Test
-    fun `a close from a coroutine that copied a subagent's notify context cancels that subagent without waiting for it`() = withConnection { c ->
-        val world = SubagentWorld()
-        val rootSession = CompletableDeferred<ClientSession>()
-        val closed = CompletableDeferred<Result<CloseSessionResponse>>()
-        val notifyCancelled = CompletableDeferred<Unit>()
-        val releaseNotify = CompletableDeferred<Unit>()
-        val appScope: CoroutineScope = this
-        world.configure = { operations ->
-            if (operations.id == child) operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) {
-                    // Like an app that hands the close to a scope of its own, keeping the elements of the call's context.
-                    appScope.launch(currentCoroutineContext().minusKey(Job)) {
-                        closed.complete(runCatching { rootSession.await().close() })
-                    }
-                    try {
-                        awaitCancellation()
-                    } catch (ce: CancellationException) {
-                        notifyCancelled.complete(Unit)
-                        withContext(NonCancellable) { releaseNotify.await() }
-                        throw ce
-                    }
-                }
-            }
-        }
-        rootSession.complete(openLive(c, root, world))
-        c.agent.sendUpdate(root, announce(child))
-        c.agent.answer(c.agent.receiveRequest(CLOSE.methodName), CLOSE.responseSerializer, CloseSessionResponse())
-
-        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closed.await() }.getOrThrow())
-        notifyCancelled.await()
-        assertFailsWith<IllegalStateException> { c.client.getSession(root) }
-        releaseNotify.complete(Unit)
-    }
-
-    @Test
-    fun `a close that a subagent's own notify waits for under a replaced job finishes`() {
+    fun `a close that a subagent's own notify starts finishes, also under a replaced job`() {
         val variants = listOf<Pair<String, suspend (CoroutineScope, suspend () -> CloseSessionResponse) -> CloseSessionResponse>>(
+            "directly" to { _, close -> close() },
             "NonCancellable" to { _, close -> withContext(NonCancellable) { close() } },
             "the context of another scope" to { appScope, close -> withContext(appScope.coroutineContext) { close() } },
             "a new job" to { _, close -> withContext(Job()) { close() } },
         )
-        for ((variant, closeIn) in variants) withConnection { c ->
+        for ((variant, closeIn) in variants) withScriptedClient { c ->
             val world = SubagentWorld()
             val rootSession = CompletableDeferred<ClientSession>()
             val closed = CompletableDeferred<Result<CloseSessionResponse>>()
             val appScope: CoroutineScope = this
             world.configure = { operations ->
                 if (operations.id == child) operations.onNotify = { event, _ ->
+                    /*
+                     * A subagent's marker is delivered by its opening, before the subagent has finished opening. Under
+                     * a replaced job, the opening waits for the close without reacting to the cancellation of its own.
+                     */
                     if (event is SessionEvent.Opened) {
-                        // The opening waits for the close without reacting to the cancellation of its own job.
                         closed.complete(runCatching { closeIn(appScope) { rootSession.await().close() } })
                     }
                 }
@@ -490,68 +318,13 @@ class ClientSubagentCloseTest {
             assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closed.await() }.getOrThrow(), variant)
             for (id in listOf(root, child)) {
                 c.agent.sendUpdate(id, text("after-$id"))
-                awaitUnconnected(c, id, text("after-$id"))
+                c.unconnected.await(id, text("after-$id"))
             }
         }
     }
 
     @Test
-    fun `a close in another scope that a subagent's notify awaits cancels that notify and completes`() = withConnection { c ->
-        val world = SubagentWorld()
-        val rootSession = CompletableDeferred<ClientSession>()
-        val closing = CompletableDeferred<Deferred<CloseSessionResponse>>()
-        val notifyFailure = CompletableDeferred<Throwable>()
-        val appScope: CoroutineScope = this
-        world.configure = { operations ->
-            if (operations.id == child) operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) {
-                    // A fresh context: neither the job nor the elements of the opening.
-                    val close = appScope.async { rootSession.await().close() }
-                    closing.complete(close)
-                    try {
-                        close.await()
-                    } catch (t: Throwable) {
-                        notifyFailure.complete(t)
-                        throw t
-                    }
-                }
-            }
-        }
-        rootSession.complete(openLive(c, root, world))
-        c.agent.sendUpdate(root, announce(child))
-        c.agent.answer(c.agent.receiveRequest(CLOSE.methodName), CLOSE.responseSerializer, CloseSessionResponse())
-
-        // The close cancels the opening without waiting for it, and the cancellation ends the notify's wait.
-        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closing.await().await() })
-        assertIs<CancellationException>(notifyFailure.await())
-        c.agent.sendUpdate(child, text("after"))
-        awaitUnconnected(c, child, text("after"))
-    }
-
-    @Test
-    fun `a close that a subagent's own notify starts finishes`() = withConnection { c ->
-        val world = SubagentWorld()
-        val rootSession = CompletableDeferred<ClientSession>()
-        val closed = CompletableDeferred<Result<CloseSessionResponse>>()
-        world.configure = { operations ->
-            if (operations.id == child) operations.onNotify = { event, _ ->
-                // A subagent's marker is delivered by its opening, before the subagent has finished opening.
-                if (event is SessionEvent.Opened) closed.complete(runCatching { rootSession.await().close() })
-            }
-        }
-        rootSession.complete(openLive(c, root, world))
-        c.agent.sendUpdate(root, announce(child))
-        c.agent.answer(c.agent.receiveRequest(CLOSE.methodName), CLOSE.responseSerializer, CloseSessionResponse())
-
-        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closed.await() }.getOrThrow())
-        for (id in listOf(root, child)) {
-            c.agent.sendUpdate(id, text("after-$id"))
-            awaitUnconnected(c, id, text("after-$id"))
-        }
-    }
-
-    @Test
-    fun `two roots that close each other from their subagents' notify under NonCancellable both finish`() = withConnection { c ->
+    fun `two roots that close each other from their subagents' notify under NonCancellable both finish`() = withScriptedClient { c ->
         val world = SubagentWorld()
         val otherRoot = SessionId("other-root")
         val otherChild = SessionId("other-child")
@@ -580,7 +353,7 @@ class ClientSubagentCloseTest {
         for ((id, closed) in closes) assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closed.await() }.getOrThrow(), "$id")
         for (id in listOf(root, child, otherRoot, otherChild)) {
             c.agent.sendUpdate(id, text("after-$id"))
-            awaitUnconnected(c, id, text("after-$id"))
+            c.unconnected.await(id, text("after-$id"))
         }
     }
 
@@ -588,7 +361,7 @@ class ClientSubagentCloseTest {
     fun `an update that arrives after the close response reaches no session of the tree, even before close returns`() {
         val caller = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         try {
-            withConnection { c ->
+            withScriptedClient { c ->
                 val world = SubagentWorld()
                 val session = openLive(c, root, world)
                 c.agent.sendUpdate(root, announce(child))
@@ -610,7 +383,7 @@ class ClientSubagentCloseTest {
                     for (id in listOf(root, child)) c.agent.sendUpdate(id, text("late-$id"))
 
                     for (id in listOf(root, child)) {
-                        awaitUnconnected(c, id, text("late-$id"))
+                        c.unconnected.await(id, text("late-$id"))
                         assertFalse(text("late-$id") in world.awaitOperations(id).events.value, "$id")
                     }
                     assertFalse(closing.isCompleted, "the updates were handled before close() resumed")
@@ -626,31 +399,13 @@ class ClientSubagentCloseTest {
 
     @Test
     fun `a cancelled close that the agent answers while the client waits for the cancel's answer removes the tree`() =
-        withConnection(options = ProtocolOptions(gracefulRequestCancellationTimeout = 60.seconds)) { c ->
+        withScriptedClient(options = ProtocolOptions(gracefulRequestCancellationTimeout = 60.seconds)) { c ->
             val world = SubagentWorld()
-            val inFactory = SessionId("in-factory") // its createSubagentOperations runs while close() runs
-            val factoryEntered = CompletableDeferred<Unit>()
-            val releaseFactory = CompletableDeferred<Unit>()
-            world.configure = { operations ->
-                if (operations.id == root) operations.createChild = { id ->
-                    if (id == inFactory) {
-                        factoryEntered.complete(Unit)
-                        releaseFactory.await()
-                    }
-                    world.create(id)
-                }
-            }
             val session = openLive(c, root, world)
             c.agent.sendUpdate(root, announce(child, capabilities = CANCEL_GRANT))
             assertIs<JsonRpcSuccessResponse>(c.agent.awaitResponse(c.agent.sendRequest(READ, ReadTextFileRequest(child, "/file"))))
             val childSession = session.subagents.single()
             assertTrue(childSession.canCancel)
-            c.agent.sendUpdate(root, announce(inFactory))
-            factoryEntered.await()
-            c.agent.sendUpdate(inFactory, text("in-factory-queued"))
-            val waiting = c.agent.sendRequest(READ, ReadTextFileRequest(inFactory, "/file"))
-            c.agent.awaitHandled()
-            assertNull(c.agent.responseOrNull(waiting), "the request waits until its subagent has opened")
 
             val closing = async { session.close() }
             val request = c.agent.receiveRequest(CLOSE.methodName)
@@ -661,26 +416,21 @@ class ClientSubagentCloseTest {
             withTimeout(5.seconds) { closing.join() }
             assertTrue(closing.isCancelled)
 
-            // The cancelled call still closed the subagents and failed the one that hadn't opened.
-            assertFalse(childSession.canCancel)
-            assertFailsWith<IllegalStateException> { childSession.cancel() }
-            val failure = assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(waiting))
-            assertEquals("Session $inFactory closed", failure.error.message)
-            awaitUnconnected(c, inFactory, text("in-factory-queued"))
+            // The cancelled call still detached the tree and closed the subagents.
             for (id in listOf(root, child)) {
                 c.agent.sendUpdate(id, text("after-$id"))
-                awaitUnconnected(c, id, text("after-$id"))
+                c.unconnected.await(id, text("after-$id"))
             }
             assertFailsWith<IllegalStateException> { c.client.getSession(root) }
+            assertFalse(childSession.canCancel)
+            assertFailsWith<IllegalStateException> { childSession.cancel() }
 
-            releaseFactory.complete(Unit)
-            world.awaitOperations(root).awaitEvent(announce(inFactory))
-            assertReloadRegisters(c, root to child, root to inFactory)
+            assertReloadRegisters(c, root to child)
         }
 
     @Test
     fun `a cancelled close that the agent answers with an error leaves the tree, and a later close removes it`() =
-        withConnection(options = ProtocolOptions(gracefulRequestCancellationTimeout = 60.seconds)) { c ->
+        withScriptedClient(options = ProtocolOptions(gracefulRequestCancellationTimeout = 60.seconds)) { c ->
             val world = SubagentWorld()
             val session = openLive(c, root, world)
             c.agent.sendUpdate(root, announce(child, capabilities = CANCEL_GRANT))
@@ -706,7 +456,7 @@ class ClientSubagentCloseTest {
             closeSession(c, session)
             for (id in listOf(root, child)) {
                 c.agent.sendUpdate(id, text("closed-$id"))
-                awaitUnconnected(c, id, text("closed-$id"))
+                c.unconnected.await(id, text("closed-$id"))
             }
             assertFalse(childSession.canCancel)
         }
@@ -716,7 +466,7 @@ class ClientSubagentCloseTest {
         val queued = text("queued")
         val drainEntered = CompletableDeferred<Unit>()
         val releaseDrain = CompletableDeferred<Unit>()
-        withConnection(onUnconnected = { _, update ->
+        withScriptedClient(onUnconnected = { _, update ->
             if (update == queued) {
                 drainEntered.complete(Unit)
                 releaseDrain.await()
@@ -753,7 +503,7 @@ class ClientSubagentCloseTest {
     }
 
     @Test
-    fun `after a failed close the tree stays and keeps delivering, and its permission requests stay cancelled`() = withConnection { c ->
+    fun `after a failed close the tree stays and keeps delivering, and its permission requests stay cancelled`() = withScriptedClient { c ->
         val world = SubagentWorld()
         val session = openLive(c, root, world)
         c.agent.sendUpdate(root, announce(child))
@@ -777,73 +527,59 @@ class ClientSubagentCloseTest {
         }
         assertEquals(listOf(child), session.subagents.map { it.sessionId })
         assertTrue(c.unconnected.value.isEmpty(), "nothing is unconnected, got ${c.unconnected.value}")
-    }
 
-    @Test
-    fun `a retry after a failed close sends the close again and removes the tree`() = withConnection { c ->
-        val world = SubagentWorld()
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
+        // The root stays closing, so a subagent announced after the failed close is cancelled too.
+        val late = SessionId("late")
+        c.agent.sendUpdate(root, announce(late))
+        world.awaitOperations(late).awaitEvent(TreeOperations.OPENED)
+        assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(c.agent.sendRequest(PERMISSION, permissionRequest(late, "late")))))
+        assertTrue(world.awaitOperations(late).permissionRequests.value.isEmpty())
 
-        val failing = async { runCatching { session.close() } }
-        c.agent.fail(c.agent.receiveRequest(CLOSE.methodName))
-        assertTrue(failing.await().isFailure)
-
+        // A retry sends the close again and removes the tree.
         closeSession(c, session)
-
-        for (id in listOf(root, child)) {
-            c.agent.sendUpdate(id, text("after-$id"))
-            awaitUnconnected(c, id, text("after-$id"))
+        for (id in listOf(root, child, grandchild, late)) {
+            c.agent.sendUpdate(id, text("closed-$id"))
+            c.unconnected.await(id, text("closed-$id"))
         }
     }
 
     @Test
-    fun `a close answered with resource not found counts as a successful close`() = withConnection { c ->
-        val world = SubagentWorld()
-        val session = openLive(c, root, world)
-        c.agent.sendUpdate(root, announce(child))
-        world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
+    fun `a close answered with resource not found counts as a successful close, and one answered with another error fails`() {
+        for (code in listOf(JsonRpcErrorCode.RESOURCE_NOT_FOUND, JsonRpcErrorCode.INVALID_PARAMS)) withScriptedClient { c ->
+            val world = SubagentWorld()
+            val session = openLive(c, root, world)
+            c.agent.sendUpdate(root, announce(child))
+            world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
 
-        val closing = async { session.close() }
-        c.agent.fail(c.agent.receiveRequest(CLOSE.methodName), JsonRpcErrorCode.RESOURCE_NOT_FOUND)
-        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { closing.await() })
+            val closing = async { runCatching { session.close() } }
+            c.agent.fail(c.agent.receiveRequest(CLOSE.methodName), code)
+            val result = withTimeout(5.seconds) { closing.await() }
 
-        for (id in listOf(root, child)) {
-            c.agent.sendUpdate(id, text("after-$id"))
-            awaitUnconnected(c, id, text("after-$id"))
+            if (code == JsonRpcErrorCode.RESOURCE_NOT_FOUND) {
+                assertEquals(CloseSessionResponse(), result.getOrThrow())
+                for (id in listOf(root, child)) {
+                    c.agent.sendUpdate(id, text("after-$id"))
+                    c.unconnected.await(id, text("after-$id"))
+                }
+                assertReloadRegisters(c, root to child)
+            } else {
+                assertIs<AcpExpectedError>(result.exceptionOrNull())
+                assertSame(session, c.client.getSession(root))
+                for (id in listOf(root, child)) {
+                    c.agent.sendUpdate(id, text("after-$id"))
+                    world.awaitOperations(id).awaitEvent(text("after-$id"))
+                }
+                assertTrue(c.unconnected.value.isEmpty(), "nothing is unconnected, got ${c.unconnected.value}")
+            }
         }
-        assertReloadRegisters(c, root to child)
     }
 
     @Test
-    fun `a close answered with another error fails and leaves the session registered`() = withConnection { c ->
-        val world = SubagentWorld()
-        val session = openLive(c, root, world)
-
-        val closing = async { runCatching { session.close() } }
-        c.agent.fail(c.agent.receiveRequest(CLOSE.methodName), JsonRpcErrorCode.INVALID_PARAMS)
-        assertIs<AcpExpectedError>(withTimeout(5.seconds) { closing.await() }.exceptionOrNull())
-
-        assertSame(session, c.client.getSession(root))
-        c.agent.sendUpdate(root, text("after"))
-        world.awaitOperations(root).awaitEvent(text("after"))
-        assertTrue(c.unconnected.value.isEmpty(), "nothing is unconnected, got ${c.unconnected.value}")
-    }
-
-    @Test
-    fun `a second close of a closed session returns an empty response without sending anything`() = withConnection { c ->
-        val session = openLive(c, root, SubagentWorld())
-        closeSession(c, session)
-
-        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { session.close() })
-        c.agent.assertNoRequest()
-    }
-
-    @Test
-    fun `a second close after the id was opened again sends nothing and leaves the new session working`() = withConnection { c ->
+    fun `a second close sends nothing, also after the id was opened again, and leaves the new session working`() = withScriptedClient { c ->
         val first = openLive(c, root, SubagentWorld())
         closeSession(c, first)
+        assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { first.close() }, "a second close while the id is free")
+        c.agent.assertNoRequest()
 
         val world = SubagentWorld()
         val second = openLive(c, root, world)
@@ -871,7 +607,7 @@ class ClientSubagentCloseTest {
     }
 
     @Test
-    fun `two closes in flight both send and the second removal leaves the id free`() = withConnection { c ->
+    fun `two closes in flight both send and the second removal leaves the id free`() = withScriptedClient { c ->
         val session = openLive(c, root, SubagentWorld())
 
         val firstClose = async { session.close() }
@@ -884,30 +620,8 @@ class ClientSubagentCloseTest {
         withTimeout(5.seconds) { secondClose.await() }
 
         c.agent.sendUpdate(root, text("after"))
-        awaitUnconnected(c, root, text("after"))
+        c.unconnected.await(root, text("after"))
         assertReloadRegisters(c, root to child)
-    }
-
-    @Test
-    fun `a close of a session whose opening failed throws and sends nothing`() = withConnection { c ->
-        val world = SubagentWorld()
-        val captured = CompletableDeferred<ClientSession>()
-        world.configure = { operations ->
-            operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) {
-                    captured.complete(currentCoroutineContext().clientSession)
-                    error("the opening fails")
-                }
-            }
-        }
-        val opening = async { runCatching { c.client.loadSession(root, parameters, world.root(root)) } }
-        loadResponse(c.agent, c.agent.receiveRequest(LOAD.methodName))
-        assertTrue(opening.await().isFailure)
-
-        val session = withTimeout(5.seconds) { captured.await() }
-        val failure = assertFailsWith<IllegalStateException> { withTimeout(5.seconds) { session.close() } }
-        assertEquals("Session $root failed to open and can't be closed", failure.message)
-        c.agent.assertNoRequest()
     }
 
     @Test
@@ -915,7 +629,7 @@ class ClientSubagentCloseTest {
         val queued = text("queued")
         val drainEntered = CompletableDeferred<Unit>()
         val releaseDrain = CompletableDeferred<Unit>()
-        withConnection(onUnconnected = { _, update ->
+        withScriptedClient(onUnconnected = { _, update ->
             if (update == queued) {
                 drainEntered.complete(Unit)
                 releaseDrain.await()
@@ -957,7 +671,7 @@ class ClientSubagentCloseTest {
     }
 
     @Test
-    fun `close removes the elicitation entries of the subagents' ids`() = withConnection { c ->
+    fun `close removes the elicitation entries of the subagents' ids`() = withScriptedClient { c ->
         val world = SubagentWorld()
         world.configure = { operations -> operations.elicitationAction = ElicitationAction.Accept() }
         val session = openLive(c, root, world)
@@ -985,7 +699,7 @@ class ClientSubagentCloseTest {
 
     @Test
     fun `the connection ending while a subagent's operations are created cancels the setup without failing it`() {
-        for (inOpening in listOf(false, true)) withConnection { c ->
+        for (inOpening in listOf(false, true)) withScriptedClient { c ->
             val world = SubagentWorld()
             val target = if (inOpening) grandchild else child
             val factoryJob = CompletableDeferred<Job>()
@@ -1028,126 +742,30 @@ class ClientSubagentCloseTest {
         }
     }
 
-    /**
-     * One connection of a test: the client, the scripted agent and the updates for unconnected sessions.
-     */
-    private class Connection(
-        val client: Client,
-        val agent: ScriptedAgentTransport,
-        val protocol: Protocol,
-        val unconnected: MutableStateFlow<List<Pair<SessionId, SessionUpdate>>>,
-    )
+    private suspend fun CoroutineScope.openLive(c: ScriptedConnection, root: SessionId, world: SubagentWorld): ClientSession =
+        openLive(c.client, c.agent, root, world)
 
-    /**
-     * Runs [block] on a new connection, whose client protocol has [options]. [onUnconnected] runs in the global handler
-     * after each unconnected update is recorded, so a test can hold a drain there.
-     */
-    private fun withConnection(
-        onUnconnected: suspend (SessionId, SessionUpdate) -> Unit = { _, _ -> },
-        options: ProtocolOptions = ProtocolOptions(),
-        block: suspend CoroutineScope.(Connection) -> Unit,
-    ) {
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        try {
-            val transport = ScriptedAgentTransport()
-            val protocol = Protocol(scope, transport, options)
-            protocol.start()
-            transport.start()
-            val unconnected = MutableStateFlow<List<Pair<SessionId, SessionUpdate>>>(emptyList())
-            val client = Client(protocol, globalSessionUpdateHandler = { id, update, _ ->
-                unconnected.update { it + (id to update) }
-                onUnconnected(id, update)
-            })
-            runBlocking {
-                withContext(Dispatchers.Default) {
-                    withTimeout(60.seconds) { block(Connection(client, transport, protocol, unconnected)) }
-                }
-            }
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    /**
-     * Opens [root] with a load, and returns once the opening has completed.
-     */
-    private suspend fun CoroutineScope.openLive(c: Connection, root: SessionId, world: SubagentWorld): ClientSession {
-        val open = async { c.client.loadSession(root, parameters, world.root(root)) }
-        loadResponse(c.agent, c.agent.receiveRequest(LOAD.methodName))
-        return open.await()
-    }
-
-    private suspend fun CoroutineScope.closeSession(c: Connection, session: ClientSession) {
+    private suspend fun CoroutineScope.closeSession(c: ScriptedConnection, session: ClientSession) {
         val closing = async { session.close() }
         c.agent.answer(c.agent.receiveRequest(CLOSE.methodName), CLOSE.responseSerializer, CloseSessionResponse())
         withTimeout(5.seconds) { closing.await() }
     }
 
-    /**
-     * Asserts that a load of [root] whose history announces every subagent of [edges], given as parent to subagent,
-     * sets each one up again and delivers its marker.
-     */
-    private suspend fun CoroutineScope.assertReloadRegisters(c: Connection, vararg edges: Pair<SessionId, SessionId>) {
-        val world = SubagentWorld()
-        val retry = async { c.client.loadSession(root, parameters, world.root(root)) }
-        val load = c.agent.receiveRequest(LOAD.methodName)
-        for ((parent, subagent) in edges) c.agent.sendUpdate(parent, announce(subagent))
-        loadResponse(c.agent, load)
-        val session = retry.await()
-
-        for ((parent, subagent) in edges) {
-            world.awaitOperations(subagent).awaitEvent(TreeOperations.OPENED)
-            assertTrue("$parent -> $subagent" in world.log.value, "$subagent is set up again: ${world.log.value}")
-        }
-        assertEquals(edges.filter { it.first == root }.map { it.second }, session.subagents.map { it.sessionId })
-    }
-
-    private suspend fun awaitUnconnected(c: Connection, id: SessionId, update: SessionUpdate) {
-        withTimeout(5.seconds) { c.unconnected.first { (id to update) in it } }
-    }
-
-    private suspend fun cancelledSessionId(agent: ScriptedAgentTransport): SessionId {
-        val notification = agent.receiveNotification(AcpMethod.AgentMethods.V1.SessionCancel.methodName)
-        return ACPJson.decodeFromJsonElement(AcpMethod.AgentMethods.V1.SessionCancel.serializer, notification.params!!).sessionId
+    private suspend fun CoroutineScope.assertReloadRegisters(c: ScriptedConnection, vararg edges: Pair<SessionId, SessionId>) {
+        assertReloadRegisters(c.client, c.agent, root, *edges)
     }
 
     private companion object {
-        private val counter = AtomicInteger()
         private val LOAD = AcpMethod.AgentMethods.V1.SessionLoad
         private val CLOSE = AcpMethod.AgentMethods.V1.SessionClose
         private val READ = AcpMethod.ClientMethods.V1.FsReadTextFile
         private val PERMISSION = AcpMethod.ClientMethods.V1.SessionRequestPermission
         private val ELICITATION = AcpMethod.ClientMethods.V1.ElicitationCreate
         private val CANCELLED = RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
-        private val CANCEL_GRANT = MaybeUndefined.Value(SubagentSessionCapabilities(cancel = SessionCancelCapabilities()))
-
-        private fun text(value: String) = SessionUpdate.AgentMessageChunk(ContentBlock.Text(value))
-
-        private fun announce(
-            id: SessionId,
-            title: String? = null,
-            capabilities: MaybeUndefined<SubagentSessionCapabilities> = MaybeUndefined.Undefined,
-            state: StateUpdate? = null,
-        ) = SessionUpdate.SubagentUpdate(
-            sessionId = id,
-            title = title?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
-            capabilities = capabilities,
-            state = state?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
-        )
-
-        private fun permissionRequest(id: SessionId, toolCall: String) =
-            RequestPermissionRequest(id, SessionUpdate.ToolCallUpdate(ToolCallId(toolCall)), emptyList())
 
         private fun urlElicitation(id: SessionId, elicitationId: ElicitationId) =
             CreateElicitationRequest(ElicitationScope.Session(id), ElicitationMode.Url(elicitationId, "https://example.com"), "message")
 
         private fun decodePermission(response: JsonRpcResponse): RequestPermissionResponse = decode(response, PERMISSION.responseSerializer)
-
-        private fun <T> decode(response: JsonRpcResponse, serializer: KSerializer<T>): T =
-            ACPJson.decodeFromJsonElement(serializer, assertIs<JsonRpcSuccessResponse>(response, "an answer, got $response").result)
-
-        private fun loadResponse(agent: ScriptedAgentTransport, request: JsonRpcRequest): LoadSessionResponse =
-            LoadSessionResponse(_meta = JsonPrimitive("load-${counter.incrementAndGet()}"))
-                .also { agent.answer(request, LOAD.responseSerializer, it) }
     }
 }

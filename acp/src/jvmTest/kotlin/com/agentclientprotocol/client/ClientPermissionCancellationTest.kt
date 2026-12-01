@@ -157,8 +157,8 @@ class ClientPermissionCancellationTest {
             val session = client.newSession(agent, operations)
             val firstTurn = scope.async { session.prompt(listOf(ContentBlock.Text("first"))).toList() }
             val firstPrompt = agent.prompts.receive()
-            val request = agent.requestPermission(session.sessionId, "tool")
-            val user = operations.user("tool")
+            val request = agent.requestPermission(session.sessionId, "kept")
+            val user = operations.user("kept")
             user.started.await()
 
             // The agent ends the turn while the request is still waiting for the user.
@@ -172,29 +172,10 @@ class ClientPermissionCancellationTest {
             assertEquals(RequestPermissionOutcome.Cancelled, agent.permissionOutcome(request))
             assertTrue(user.cleanedUp.isCompleted, "the handler stopped without the user answering")
             assertEquals(emptyList(), agent.responsesTo(request).toListNow(), "the request got exactly one response")
-
-            agent.answerPrompt(secondPrompt)
-            secondTurn.await()
-        }
-
-    @Test
-    fun `a turn started after a cancel lets new requests reach the app even if an earlier turn kept a request`() =
-        withV1Client { client, agent, scope ->
-            val operations = UserOperations()
-            val session = client.newSession(agent, operations)
-            val firstTurn = scope.async { session.prompt(listOf(ContentBlock.Text("first"))).toList() }
-            val firstPrompt = agent.prompts.receive()
-            val kept = agent.requestPermission(session.sessionId, "kept")
-            operations.user("kept").started.await()
-            agent.answerPrompt(firstPrompt)
-            firstTurn.await()
-            val secondTurn = scope.async { session.prompt(listOf(ContentBlock.Text("second"))).toList() }
-            val secondPrompt = agent.prompts.receive()
-            session.cancel()
-            assertEquals(RequestPermissionOutcome.Cancelled, agent.permissionOutcome(kept))
             agent.answerPrompt(secondPrompt)
             secondTurn.await()
 
+            // Control: a turn started after the cancel lets new requests reach the app.
             val thirdTurn = scope.async { session.prompt(listOf(ContentBlock.Text("third"))).toList() }
             val thirdPrompt = agent.prompts.receive()
             val next = agent.requestPermission(session.sessionId, "next")

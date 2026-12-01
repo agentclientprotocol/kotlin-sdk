@@ -3,14 +3,19 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.AcpCreatedSessionResponse
+import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AcpNotification
 import com.agentclientprotocol.model.AcpRequest
-import com.agentclientprotocol.model.AcpMethod
+import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.PermissionOption
+import com.agentclientprotocol.model.RequestPermissionRequest
 import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionNotification
 import com.agentclientprotocol.model.SessionUpdate
+import com.agentclientprotocol.model.ToolCallId
+import com.agentclientprotocol.protocol.Protocol
+import com.agentclientprotocol.protocol.ProtocolOptions
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
@@ -25,14 +30,21 @@ import com.agentclientprotocol.rpc.TransportFrame
 import com.agentclientprotocol.transport.BaseTransport
 import com.agentclientprotocol.transport.Transport
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 
@@ -204,3 +216,88 @@ internal class ScriptedAgentTransport : BaseTransport() {
         awaitResponse(id)
     }
 }
+
+/**
+ * The updates that reached the client's global handler because no session took them, in arrival order.
+ */
+internal class UnconnectedUpdates {
+    private val received = MutableStateFlow<List<Pair<SessionId, SessionUpdate>>>(emptyList())
+
+    /**
+     * Every update with its session id.
+     */
+    val value: List<Pair<SessionId, SessionUpdate>> get() = received.value
+
+    /**
+     * The updates without their session ids.
+     */
+    val updates: List<SessionUpdate> get() = received.value.map { it.second }
+
+    fun record(id: SessionId, update: SessionUpdate) {
+        received.update { it + (id to update) }
+    }
+
+    suspend fun await(id: SessionId, update: SessionUpdate) {
+        withTimeout(5.seconds) { received.first { (id to update) in it } }
+    }
+
+    suspend fun awaitCount(count: Int) {
+        withTimeout(5.seconds) { received.first { it.size >= count } }
+    }
+}
+
+/**
+ * One connection of a test: the client, the scripted agent, the updates for unconnected sessions and the client's
+ * protocol.
+ */
+internal data class ScriptedConnection(
+    val client: Client,
+    val agent: ScriptedAgentTransport,
+    val unconnected: UnconnectedUpdates,
+    val protocol: Protocol,
+)
+
+/**
+ * Runs [block] on a new connection, whose client protocol has [options], with a 60-second bound.
+ *
+ * [onUnconnected] runs in the global handler after each unconnected update is recorded, so a test can hold a drain
+ * there or make the handler throw. With [onDefault], [block] runs on [Dispatchers.Default], in parallel with the read
+ * loop; otherwise it runs on the single thread of `runBlocking`.
+ */
+internal fun withScriptedClient(
+    onUnconnected: suspend (SessionId, SessionUpdate) -> Unit = { _, _ -> },
+    options: ProtocolOptions = ProtocolOptions(),
+    onDefault: Boolean = true,
+    block: suspend CoroutineScope.(ScriptedConnection) -> Unit,
+) {
+    val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    try {
+        val transport = ScriptedAgentTransport()
+        val protocol = Protocol(scope, transport, options)
+        protocol.start()
+        transport.start()
+        val unconnected = UnconnectedUpdates()
+        val client = Client(protocol, globalSessionUpdateHandler = { id, update, _ ->
+            unconnected.record(id, update)
+            onUnconnected(id, update)
+        })
+        val connection = ScriptedConnection(client, transport, unconnected, protocol)
+        runBlocking {
+            if (onDefault) {
+                withContext(Dispatchers.Default) { withTimeout(60.seconds) { block(connection) } }
+            } else {
+                withTimeout(60.seconds) { block(connection) }
+            }
+        }
+    } finally {
+        scope.cancel()
+    }
+}
+
+internal fun text(value: String) = SessionUpdate.AgentMessageChunk(ContentBlock.Text(value))
+
+internal fun permissionRequest(id: SessionId, toolCall: String) =
+    RequestPermissionRequest(id, SessionUpdate.ToolCallUpdate(ToolCallId(toolCall)), emptyList())
+
+internal fun <T> decode(response: JsonRpcResponse, serializer: KSerializer<T>): T =
+    ACPJson.decodeFromJsonElement(serializer, assertIs<JsonRpcSuccessResponse>(response, "an answer, got $response").result)

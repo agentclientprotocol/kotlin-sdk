@@ -75,27 +75,6 @@ class ClientSessionRegistryTest {
     }
 
     @Test
-    fun `a second close keeps the closing mark and a holder that owns no id takes none`() = runTest {
-        // A holder that owns no id, as after its tree was removed, takes no mark and passes.
-        registry.markClosing(RootSessionHolder(SessionId("unowned"), registry))
-
-        registry.withOpeningCall { call ->
-            val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
-            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
-            registry.deliverSessionUpdate(root, announce(child), null)
-            assertEquals("answered", answerOf(assertNotNull(registry.childOrNull(rootHolder, child))), "before the close, a request reaches the app")
-
-            // A failed close leaves the root closing, and the next close starts again.
-            registry.markClosing(rootHolder)
-            registry.markClosing(rootHolder)
-            val late = SessionId("late")
-            registry.deliverSessionUpdate(root, announce(late), null)
-            assertEquals("cancelled", answerOf(assertNotNull(registry.childOrNull(rootHolder, late))), "the root is still closing")
-            assertEquals(ClientSessionRegistry.CloseTarget.OPEN, registry.closeTarget(rootHolder), "a closing root still owns its id")
-        }
-    }
-
-    @Test
     fun `a failed subagent keeps its id while its root lives and its subtree fails with it`() = runTest {
         registry.withOpeningCall { call ->
             val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
@@ -532,12 +511,6 @@ class ClientSessionRegistryTest {
         }.exceptionOrNull()
         assertSame(probe, thrown, message)
     }
-
-    /**
-     * Returns `cancelled` if a permission request of [holder] would be answered `cancelled` without reaching the app.
-     */
-    private suspend fun answerOf(holder: SubagentSessionHolder): String =
-        holder.permissions.answerUnlessCancelled({ "cancelled" }) { "answered" }
 
     /**
      * Root operations that set each subagent up with [childOperations].

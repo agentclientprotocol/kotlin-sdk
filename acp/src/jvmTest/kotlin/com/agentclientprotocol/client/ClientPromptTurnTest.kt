@@ -12,24 +12,19 @@ import com.agentclientprotocol.model.PromptResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StopReason
-import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.rpc.JsonRpcRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * A v1 client routes a root session's updates to the running turn's flow, and to the session's operations otherwise.
@@ -40,7 +35,7 @@ class ClientPromptTurnTest {
     private val parameters = SessionCreationParameters(cwd = ".", mcpServers = emptyList())
 
     @Test
-    fun `an update sent right behind the prompt response reaches the turn or the operations`() = withClient { client, agent ->
+    fun `an update sent right behind the prompt response reaches the turn or the operations`() = withClient { (client, agent) ->
         /*
          * The turn ends on another thread while the read loop routes the update, so each round can take either side.
          * This is a stress test: correct code never fails it.
@@ -67,7 +62,7 @@ class ClientPromptTurnTest {
     }
 
     @Test
-    fun `a finished turn's cleanup leaves the next turn registered`() = withClient { client, agent ->
+    fun `a finished turn's cleanup leaves the next turn registered`() = withClient { (client, agent) ->
         val operations = RecordingOperations()
         val session = openSession(client, agent, operations)
 
@@ -108,7 +103,7 @@ class ClientPromptTurnTest {
 
     @OptIn(UnstableApi::class)
     @Test
-    fun `the turn's updates that wait behind a slow subagent setup precede its response event`() = withClient { client, agent ->
+    fun `the turn's updates that wait behind a slow subagent setup precede its response event`() = withClient { (client, agent) ->
         val world = SubagentWorld()
         val root = SessionId("session")
         val child = SessionId("child")
@@ -169,25 +164,9 @@ class ClientPromptTurnTest {
     /*
      * The test body runs on the single thread of runBlocking, and the read loop on Dispatchers.Default.
      */
-    private fun withClient(block: suspend CoroutineScope.(Client, ScriptedAgentTransport) -> Unit) {
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        try {
-            val transport = ScriptedAgentTransport()
-            val protocol = Protocol(scope, transport)
-            protocol.start()
-            transport.start()
-            val client = Client(protocol)
-            runBlocking {
-                withTimeout(60.seconds) { block(client, transport) }
-            }
-        } finally {
-            scope.cancel()
-        }
-    }
+    private fun withClient(block: suspend CoroutineScope.(ScriptedConnection) -> Unit) = withScriptedClient(onDefault = false, block = block)
 
     private companion object {
         private const val ROUNDS = 20_000
-
-        private fun text(value: String) = SessionUpdate.AgentMessageChunk(ContentBlock.Text(value))
     }
 }

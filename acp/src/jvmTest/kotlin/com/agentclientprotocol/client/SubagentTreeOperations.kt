@@ -5,10 +5,12 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.internal.ClientSessionContextElement
 import com.agentclientprotocol.common.ClientSessionOperations
+import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.ElicitationOperations
 import com.agentclientprotocol.common.FileSystemOperations
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.common.TerminalOperations
+import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CompleteElicitationNotification
 import com.agentclientprotocol.model.CreateElicitationRequest
 import com.agentclientprotocol.model.CreateElicitationResponse
@@ -16,13 +18,20 @@ import com.agentclientprotocol.model.CreateTerminalResponse
 import com.agentclientprotocol.model.ElicitationAction
 import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.EnvVariable
+import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.PermissionOption
 import com.agentclientprotocol.model.PermissionOptionId
 import com.agentclientprotocol.model.ReadTextFileResponse
 import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionResponse
+import com.agentclientprotocol.model.SessionCancelCapabilities
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
+import com.agentclientprotocol.model.StateUpdate
+import com.agentclientprotocol.model.SubagentSessionCapabilities
+import com.agentclientprotocol.rpc.ACPJson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -30,6 +39,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -171,26 +182,70 @@ internal class TreeOperations(
     }
 }
 
+internal val CANCEL_GRANT = MaybeUndefined.Value(SubagentSessionCapabilities(cancel = SessionCancelCapabilities()))
+
+private val SUBAGENT_ROOT_PARAMETERS = SessionCreationParameters(cwd = "/root", mcpServers = emptyList())
+
 /**
- * Operations that implement no mixin, not even [SubagentOperations].
+ * A `subagent_update` for [id] that sets only the given fields.
  */
-internal class PlainOperations : ClientSessionOperations {
-    val events = MutableStateFlow<List<Any>>(emptyList())
+internal fun announce(
+    id: SessionId,
+    title: String? = null,
+    cwd: String? = null,
+    capabilities: MaybeUndefined<SubagentSessionCapabilities> = MaybeUndefined.Undefined,
+    state: StateUpdate? = null,
+) = SessionUpdate.SubagentUpdate(
+    sessionId = id,
+    title = title?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
+    cwd = cwd?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
+    capabilities = capabilities,
+    state = state?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
+)
 
-    override suspend fun requestPermissions(
-        toolCall: SessionUpdate.ToolCallUpdate,
-        permissions: List<PermissionOption>,
-        _meta: JsonElement?,
-    ): RequestPermissionResponse = TreeOperations.ALLOWED
+/**
+ * Opens a root with the operations that [world] creates for it.
+ */
+internal suspend fun RootOpening.open(client: Client, id: SessionId, parameters: SessionCreationParameters, world: SubagentWorld): ClientSession =
+    open(client, id, parameters, world::root)
 
-    override suspend fun notify(event: SessionEvent) {
-        events.update {
-            it + when (event) {
-                is SessionEvent.Update -> event.update
-                is SessionEvent.Opened -> TreeOperations.OPENED
-            }
-        }
+/**
+ * Opens [root] with a load, and returns once the opening has completed.
+ */
+internal suspend fun CoroutineScope.openLive(client: Client, agent: ScriptedAgentTransport, root: SessionId, world: SubagentWorld): ClientSession {
+    val open = async { loadWithOperations.open(client, root, SUBAGENT_ROOT_PARAMETERS, world) }
+    loadWithOperations.answer(agent, agent.receiveRequest(loadWithOperations.method), root)
+    return open.await()
+}
+
+/**
+ * Asserts that a load of [root] whose history announces every subagent of [edges], given as parent to subagent,
+ * sets each one up again and delivers its marker.
+ */
+internal suspend fun CoroutineScope.assertReloadRegisters(
+    client: Client,
+    agent: ScriptedAgentTransport,
+    root: SessionId,
+    vararg edges: Pair<SessionId, SessionId>,
+) {
+    val world = SubagentWorld()
+    val retry = async { loadWithOperations.open(client, root, SUBAGENT_ROOT_PARAMETERS, world) }
+    val load = agent.receiveRequest(loadWithOperations.method)
+    for ((parent, subagent) in edges) agent.sendUpdate(parent, announce(subagent))
+    loadWithOperations.answer(agent, load, root)
+    val session = retry.await()
+
+    for ((parent, subagent) in edges) {
+        world.awaitOperations(subagent).awaitEvent(TreeOperations.OPENED)
+        assertTrue("$parent -> $subagent" in world.log.value, "$subagent is set up again: ${world.log.value}")
     }
+    assertEquals(edges.filter { it.first == root }.map { it.second }, session.subagents.map { it.sessionId })
+}
 
-    suspend fun awaitEvents(count: Int): List<Any> = withTimeout(SubagentWorld.TIMEOUT) { events.first { it.size >= count } }
+/**
+ * Waits for the next `session/cancel` and returns its session id.
+ */
+internal suspend fun cancelledSessionId(agent: ScriptedAgentTransport): SessionId {
+    val notification = agent.receiveNotification(AcpMethod.AgentMethods.V1.SessionCancel.methodName)
+    return ACPJson.decodeFromJsonElement(AcpMethod.AgentMethods.V1.SessionCancel.serializer, notification.params!!).sessionId
 }

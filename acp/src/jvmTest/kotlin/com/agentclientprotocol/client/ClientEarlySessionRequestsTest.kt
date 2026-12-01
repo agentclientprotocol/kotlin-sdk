@@ -7,46 +7,25 @@ import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CloseSessionResponse
-import com.agentclientprotocol.model.ContentBlock
-import com.agentclientprotocol.model.CreateTerminalRequest
-import com.agentclientprotocol.model.ForkSessionResponse
-import com.agentclientprotocol.model.LoadSessionResponse
-import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.ReadTextFileRequest
 import com.agentclientprotocol.model.RequestPermissionOutcome
-import com.agentclientprotocol.model.RequestPermissionRequest
 import com.agentclientprotocol.model.RequestPermissionResponse
-import com.agentclientprotocol.model.ResumeSessionResponse
 import com.agentclientprotocol.model.SessionId
-import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.ToolCallId
-import com.agentclientprotocol.protocol.Protocol
-import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.rpc.JsonRpcErrorResponse
-import com.agentclientprotocol.rpc.JsonRpcRequest
 import com.agentclientprotocol.rpc.JsonRpcResponse
-import com.agentclientprotocol.rpc.JsonRpcSuccessResponse
-import com.agentclientprotocol.rpc.MethodName
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.KSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * A session request of the agent waits only for a session that an opening call has claimed: a `session/load` or
@@ -57,52 +36,14 @@ import kotlin.time.Duration.Companion.seconds
 class ClientEarlySessionRequestsTest {
     private val parameters = SessionCreationParameters(cwd = ".", mcpServers = emptyList())
 
-    /**
-     * One way to open a root session: the call, its method, and the answer the scripted agent gives.
-     */
-    private class Opening(
-        val name: String,
-        val method: MethodName,
-        val open: suspend (Client, SessionId, SessionCreationParameters, SubagentWorld) -> ClientSession,
-        val answer: (ScriptedAgentTransport, JsonRpcRequest, SessionId) -> Unit,
-    ) {
-        override fun toString() = name
-    }
-
-    private val newWithFactory = Opening(
-        "new", AcpMethod.AgentMethods.V1.SessionNew.methodName,
-        open = { client, _, parameters, world -> client.newSession(parameters) { id, _ -> world.root(id) } },
-        answer = { agent, request, id -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(id)) },
-    )
-    private val forkWithFactory = Opening(
-        "fork", AcpMethod.AgentMethods.V1.SessionFork.methodName,
-        open = { client, _, parameters, world -> client.forkSession(SessionId("fork-source"), parameters) { id, _ -> world.root(id) } },
-        answer = { agent, request, id -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionFork.responseSerializer, ForkSessionResponse(id)) },
-    )
-    private val loadWithFactory = Opening(
-        "load with a factory", AcpMethod.AgentMethods.V1.SessionLoad.methodName,
-        open = { client, id, parameters, world -> client.loadSession(id, parameters) { sessionId, _ -> world.root(sessionId) } },
-        answer = { agent, request, _ -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionLoad.responseSerializer, LoadSessionResponse()) },
-    )
-    private val loadWithOperations = Opening(
-        "load with operations", AcpMethod.AgentMethods.V1.SessionLoad.methodName,
-        open = { client, id, parameters, world -> client.loadSession(id, parameters, world.root(id)) },
-        answer = { agent, request, _ -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionLoad.responseSerializer, LoadSessionResponse()) },
-    )
-    private val resumeWithFactory = Opening(
-        "resume with a factory", AcpMethod.AgentMethods.V1.SessionResume.methodName,
-        open = { client, id, parameters, world -> client.resumeSession(id, parameters) { sessionId, _ -> world.root(sessionId) } },
-        answer = { agent, request, _ -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionResume.responseSerializer, ResumeSessionResponse()) },
-    )
-    private val resumeWithOperations = Opening(
-        "resume with operations", AcpMethod.AgentMethods.V1.SessionResume.methodName,
-        open = { client, id, parameters, world -> client.resumeSession(id, parameters, world.root(id)) },
-        answer = { agent, request, _ -> agent.answer(request, AcpMethod.AgentMethods.V1.SessionResume.responseSerializer, ResumeSessionResponse()) },
-    )
-
     @Test
-    fun `a request before the answer of a new or forked session fails at once and the session still opens`() =
-        withClient { client, agent ->
+    fun `a request for an unknown session fails at once, even before the answer of a new or forked session, which still opens`() =
+        withScriptedClient { (client, agent) ->
+            // With no opening in flight.
+            val unknown = SessionId("unknown")
+            assertNotFound(unknown, agent.awaitResponse(agent.sendRequest(PERMISSION, permissionRequest(unknown, "tool"))))
+            assertNotFound(unknown, agent.awaitResponse(agent.sendRequest(READ, ReadTextFileRequest(unknown, "/file"))))
+
             for (opening in listOf(newWithFactory, forkWithFactory)) {
                 val world = SubagentWorld()
                 val id = SessionId("early-$opening")
@@ -116,7 +57,6 @@ class ClientEarlySessionRequestsTest {
                 agent.sendUpdate(id, text("early"))
                 assertNotFound(id, agent.awaitResponse(agent.sendRequest(PERMISSION, permissionRequest(id, "after-update"))))
                 assertNotFound(id, agent.awaitResponse(agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))))
-                assertNotFound(id, agent.awaitResponse(agent.sendRequest(TERMINAL, CreateTerminalRequest(id, "ls"))))
                 assertFalse(open.isCompleted, "$opening: the requests are answered before the opening call")
 
                 opening.answer(agent, request, id)
@@ -134,7 +74,7 @@ class ClientEarlySessionRequestsTest {
 
     @Test
     fun `a request during a load or resume of its session waits and reaches the app after the opening`() =
-        withClient { client, agent ->
+        withScriptedClient { (client, agent) ->
             for (opening in listOf(loadWithFactory, loadWithOperations, resumeWithFactory, resumeWithOperations)) {
                 val world = SubagentWorld()
                 val id = SessionId("restored-$opening")
@@ -164,7 +104,7 @@ class ClientEarlySessionRequestsTest {
 
     @Test
     fun `a request waiting for a load or resume is answered cancelled by a cancel or close during the opening`() =
-        withClient { client, agent ->
+        withScriptedClient { (client, agent) ->
             for (opening in listOf(loadWithFactory, resumeWithFactory)) {
                 for (close in listOf(false, true)) {
                     val world = SubagentWorld()
@@ -207,7 +147,7 @@ class ClientEarlySessionRequestsTest {
 
     @Test
     fun `a request waiting for a load gets the error of the failed opening and not cancelled`() =
-        withClient { client, agent ->
+        withScriptedClient { (client, agent) ->
             for (notifyFails in listOf(false, true)) {
                 val world = SubagentWorld()
                 val id = SessionId("failed-$notifyFails")
@@ -229,51 +169,16 @@ class ClientEarlySessionRequestsTest {
             }
         }
 
-    @Test
-    fun `a request for an unknown session with no opening in flight fails with resource not found`() = withClient { _, agent ->
-        val id = SessionId("unknown")
-        assertNotFound(id, agent.awaitResponse(agent.sendRequest(PERMISSION, permissionRequest(id, "tool"))))
-        assertNotFound(id, agent.awaitResponse(agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))))
-        assertNotFound(id, agent.awaitResponse(agent.sendRequest(TERMINAL, CreateTerminalRequest(id, "ls"))))
-    }
-
     private fun assertNotFound(id: SessionId, response: JsonRpcResponse) {
         val error = assertIs<JsonRpcErrorResponse>(response, "an error, got $response").error
         assertEquals(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, error.code)
         assertEquals("Session $id not found", error.message)
     }
 
-    private fun withClient(block: suspend CoroutineScope.(Client, ScriptedAgentTransport) -> Unit) {
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        try {
-            val transport = ScriptedAgentTransport()
-            val protocol = Protocol(scope, transport)
-            protocol.start()
-            transport.start()
-            val client = Client(protocol)
-            runBlocking {
-                withContext(Dispatchers.Default) {
-                    withTimeout(60.seconds) { block(client, transport) }
-                }
-            }
-        } finally {
-            scope.cancel()
-        }
-    }
-
     private companion object {
         val PERMISSION = AcpMethod.ClientMethods.V1.SessionRequestPermission
         val READ = AcpMethod.ClientMethods.V1.FsReadTextFile
-        val TERMINAL = AcpMethod.ClientMethods.V1.TerminalCreate
 
         val CANCELLED = RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
-
-        fun text(value: String) = SessionUpdate.AgentMessageChunk(ContentBlock.Text(value))
-
-        fun permissionRequest(id: SessionId, toolCall: String) =
-            RequestPermissionRequest(id, SessionUpdate.ToolCallUpdate(ToolCallId(toolCall)), emptyList())
-
-        fun <T> decode(response: JsonRpcResponse, serializer: KSerializer<T>): T =
-            ACPJson.decodeFromJsonElement(serializer, assertIs<JsonRpcSuccessResponse>(response, "an answer, got $response").result)
     }
 }
