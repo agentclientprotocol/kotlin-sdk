@@ -56,6 +56,12 @@ programmers on `opus`
   `common/ClientSessionOperations.kt` (incl. `client.clientSubagentSession`) and move the 2 changed tests into
   client-layer files (report names them). No separate "client foundations" layer.
 
+- Signed off (user, 2026-12-01): plan of `.agents/research/stack-layering.md` "Final plan at 8dc52e6", with
+  `AgentSubagentsTest` in the agent PR and L9+L10 as one test-only PR: 11 PRs. Branches
+  `eugenethedev/subagents-stack/NN-name`: 01-tooling, 02-build, 03-samples, 04-moves, 05-protocol, 06-models,
+  07-v2-close, 08-agent, 09-client, 10-client-tests, 11-sample. Built in the worktree `../acp-kotlin-sdk-stack`, each
+  layer `check`ed; ask the user before pushing or opening PRs.
+
 ## Done (test cleanup)
 - S1 model+protocol tests — `b5d7e82` — −166 net, `check` green.
 - S2 integration+samples tests — `2ee3083` — −496 net, `check` green. Sample runs computed once (X-S1; one broken run
@@ -72,8 +78,8 @@ programmers on `opus`
 - Cleanup total `31de2ec..8dc52e6`: +2282 −4691 (−2.4k net), all pushed.
 
 ## Next
-- Final layer plan at `8dc52e6`: `.agents/research/stack-layering.md` top section (L0–L11). Waiting for the
-  user's sign-off; then build the layer branches bottom-up, `check` each, verify the top is identical.
+- Build the stack from source `3999a51` (product tree = `8dc52e6`): batch A 01–05, batch B 06–08, batch C 09–11 +
+  top-identity check. Then ask the user to push and open the PRs.
 
 ## Open questions (waiting on the user)
-- Sign-off on the L0–L11 plan; `AgentSubagentsTest` in L7 or its own PR; L9+L10 merged; branch names.
+- None.
