@@ -81,6 +81,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -111,7 +112,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -239,15 +239,16 @@ class AgentSubagentsTest {
         /**
          * Serves `session/load` for [session] and returns everything sent up to and including the response.
          */
-        suspend fun load(session: RootSession): List<JsonRpcMessage> {
+        suspend fun load(session: RootSession, id: RequestId? = null): List<JsonRpcMessage> {
             openable.byId[session.sessionId] = session
-            return transport.fireTestRequest(
-                AcpMethod.AgentMethods.V1.SessionLoad.methodName,
-                ACPJson.encodeToJsonElement(
-                    AcpMethod.AgentMethods.V1.SessionLoad.requestSerializer,
-                    LoadSessionRequest(session.sessionId, ".", emptyList()),
-                ),
-            )
+            val method = AcpMethod.AgentMethods.V1.SessionLoad
+            val params =
+                ACPJson.encodeToJsonElement(method.requestSerializer, LoadSessionRequest(session.sessionId, ".", emptyList()))
+            return if (id == null) {
+                transport.fireTestRequest(method.methodName, params)
+            } else {
+                transport.fireTestRequest(method.methodName, params, id)
+            }
         }
 
         suspend fun resume(session: RootSession): JsonRpcMessage? {
@@ -273,6 +274,11 @@ class AgentSubagentsTest {
         suspend fun <T : AcpRequest> request(method: AcpMethod.AcpRequestResponseMethod<T, *>, params: T): JsonRpcMessage? =
             transport.fireTestRequest(method.methodName, ACPJson.encodeToJsonElement(method.requestSerializer, params))
                 .lastOrNull()
+
+        fun <T : AcpRequest> fireWithoutReply(method: AcpMethod.AcpRequestResponseMethod<T, *>, params: T, id: RequestId) {
+            val encoded = ACPJson.encodeToJsonElement(method.requestSerializer, params)
+            transport.fireTestRequestWithoutReply(method.methodName, encoded, id)
+        }
 
         suspend fun <T> inRoot(block: suspend () -> T): T = withContext(rootContext) { block() }
 
@@ -341,12 +347,7 @@ class AgentSubagentsTest {
         }
     }
 
-    // Capability gate and context accessors
-
-    @Test
-    fun `subagents accessor is null without the capability`() = withSubagents(subagentsCapability = false) { f ->
-        assertNull(f.rootContext.subagents)
-    }
+    // Context accessors
 
     @Test
     fun `subagents accessor fails outside a session context`() = runBlocking {
@@ -386,20 +387,6 @@ class AgentSubagentsTest {
     // Announcement
 
     @Test
-    fun `announce through the factory`() = withSubagents { f ->
-        val session = TestSubagent()
-        val announced = f.rootSubagents.announce(childId, { context ->
-            context.client.notify(announcement(childId))
-            context.client.notify(text("from factory"))
-            session
-        })
-
-        assertSame(session, announced)
-        assertEquals(SessionNotification(rootId, announcement(childId)), f.nextNotification())
-        assertEquals(SessionNotification(childId, text("from factory")), f.nextNotification())
-    }
-
-    @Test
     fun `events follow the factory's announcement, and their first item is not special`() = withSubagents { f ->
         val patch = SessionUpdate.SubagentUpdate(childId, state = MaybeUndefined.Value(StateUpdate.Running()))
         f.rootSubagents.announce(childId, announcing(flowOf(patch, text("from events"))))
@@ -436,7 +423,8 @@ class AgentSubagentsTest {
     @Test
     fun `operations fail before the announcement`() = withSubagents { f ->
         val failures = mutableListOf<Throwable>()
-        f.rootSubagents.announce(childId, { context ->
+        val session = TestSubagent()
+        val announced = f.rootSubagents.announce(childId, { context ->
             val client = context.client
             failures += assertFailsWith<IllegalStateException> { client.notify(text("early")) }
             failures += assertFailsWith<IllegalStateException> {
@@ -447,9 +435,10 @@ class AgentSubagentsTest {
 
             client.notify(announcement(childId))
             client.notify(text("after"))
-            TestSubagent()
+            session
         })
 
+        assertSame(session, announced)
         assertEquals(4, failures.size)
         failures.forEach { assertTrue(it.message!!.contains("not announced"), it.message) }
         assertEquals(SessionNotification(rootId, announcement(childId)), f.nextNotification())
@@ -515,12 +504,7 @@ class AgentSubagentsTest {
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
         events.send(revoke)
 
-        lateinit var context: AgentSubagentContext
-        f.rootSubagents.announce(childId, {
-            context = it
-            it.client.notify(announcement(childId, granted = true))
-            TestSubagent(events.consumeAsFlow())
-        })
+        val context = announce(f.rootSubagents, childId, granted = true, events = events.consumeAsFlow())
         repeat(2) { f.nextNotification() }
         context.client.notify(regrant)
         f.nextNotification()
@@ -534,26 +518,18 @@ class AgentSubagentsTest {
     // announce errors
 
     @Test
-    fun `an unknown parent is rejected`() = withSubagents { f ->
-        var factoryCalled = false
-        assertFailsWith<IllegalArgumentException> {
-            f.rootSubagents.announce(childId, { factoryCalled = true; TestSubagent() }, parent = SessionId("unknown"))
-        }
-        assertFalse(factoryCalled)
-        assertNull(f.agent.subagentOrNull(childId))
-    }
-
-    @Test
-    fun `a parent outside the bound session's subtree is rejected`() = withSubagents { f ->
+    fun `a parent outside the bound session's subtree or unknown is rejected`() = withSubagents { f ->
         val child = announceChild(f, childId)
         announceChild(f, siblingId)
+        var factoryCalled = false
 
-        assertFailsWith<IllegalArgumentException> {
-            child.subagents.announce(grandchildId, { TestSubagent() }, parent = siblingId)
+        for (parent in listOf(siblingId, rootId, SessionId("unknown"))) {
+            assertFailsWith<IllegalArgumentException>("parent $parent") {
+                child.subagents.announce(grandchildId, { factoryCalled = true; TestSubagent() }, parent = parent)
+            }
         }
-        assertFailsWith<IllegalArgumentException> {
-            child.subagents.announce(grandchildId, { TestSubagent() }, parent = rootId)
-        }
+        assertFalse(factoryCalled)
+        assertNull(f.agent.subagentOrNull(grandchildId))
         f.assertNothingMoreSent()
     }
 
@@ -608,6 +584,7 @@ class AgentSubagentsTest {
             val failure = assertFailsWith<IllegalStateException> {
                 f.rootSubagents.announce(childId, {
                     context = it
+                    assertFailsWith<IllegalArgumentException> { it.client.notify(announcement(siblingId)) }
                     // An announcement in the events doesn't count: they are collected only after an announcement.
                     TestSubagent(flow {
                         collected.complete(Unit)
@@ -626,75 +603,73 @@ class AgentSubagentsTest {
             announceChild(f, childId)
         }
 
+    /*
+     * A cancellation that the factory throws while the caller is active is the factory's failure, and announce wraps
+     * it. A caller that is cancelled itself gets its cancellation as is.
+     */
     @Test
-    fun `a factory that sends nothing but another session's update first fails announce`() = withSubagents { f ->
-        assertFailsWith<IllegalStateException> {
-            f.rootSubagents.announce(childId, { context ->
-                assertFailsWith<IllegalStateException> { context.client.notify(text("too early")) }
-                assertFailsWith<IllegalArgumentException> { context.client.notify(announcement(siblingId)) }
-                TestSubagent()
-            })
-        }
+    fun `a factory that throws before announcing fails announce and frees the id`() {
+        val failures: List<Pair<Throwable, (IllegalStateException) -> Unit>> = listOf(
+            IllegalArgumentException("bad config") to { failure ->
+                assertTrue(failure.causes().any { it is IllegalArgumentException }, failure.stackTraceToString())
+            },
+            CancellationException("app timeout") to { failure -> assertWrapsCancellation(failure) },
+        )
+        for ((thrown, assertFailure) in failures) {
+            withSubagents { f ->
+                val failure = assertFailsWith<IllegalStateException> { f.rootSubagents.announce(childId, { throw thrown }) }
 
-        assertNull(f.agent.subagentOrNull(childId))
-        f.assertNothingMoreSent()
-        announceChild(f, childId)
+                assertFailure(failure)
+                assertTrue(currentCoroutineContext().isActive)
+                assertNull(f.agent.subagentOrNull(childId))
+                f.assertNothingMoreSent()
+                announceChild(f, childId)
+            }
+        }
     }
 
     @Test
-    fun `a cancellation thrown by the factory while the caller is active surfaces as IllegalStateException`() =
-        withSubagents { f ->
-            val failure = assertFailsWith<IllegalStateException> {
-                f.rootSubagents.announce(childId, { throw CancellationException("app timeout") })
+    fun `a factory that throws after announcing an active child revokes the grant and reports unknown`() {
+        val uncopied = UncopiedException("factory failed late")
+        val failures: List<Pair<Throwable, (Throwable) -> Unit>> = listOf(
+            uncopied to { failure -> assertSame(uncopied, failure) },
+            CancellationException("app timeout") to { failure ->
+                assertIs<IllegalStateException>(failure)
+                assertWrapsCancellation(failure)
+            },
+        )
+        for ((thrown, assertFailure) in failures) {
+            withSubagents { f ->
+                lateinit var context: AgentSubagentContext
+                val failure = runCatching {
+                    f.rootSubagents.announce(childId, {
+                        context = it
+                        it.client.notify(announcement(childId, granted = true, state = StateUpdate.Running()))
+                        throw thrown
+                    })
+                }.exceptionOrNull()
+
+                assertFailure(assertNotNull(failure))
+                assertTrue(currentCoroutineContext().isActive)
+                assertEquals(SessionNotification(rootId, announcement(childId, granted = true, state = StateUpdate.Running())), f.nextNotification())
+                val correction = SessionUpdate.SubagentUpdate(
+                    childId,
+                    capabilities = MaybeUndefined.Null,
+                    state = MaybeUndefined.Value(StateUpdate.Unknown()),
+                )
+                assertEquals(SessionNotification(rootId, correction), f.nextNotification())
+                f.assertNothingMoreSent()
+
+                val child = assertNotNull(f.agent.subagentOrNull(childId))
+                assertFalse(child.isCancelGranted)
+                assertNull(child.session)
+                assertFailsWith<IllegalArgumentException> { f.rootSubagents.announce(childId, { TestSubagent() }) }
+
+                context.client.notify(text("still valid"))
+                assertEquals(SessionNotification(childId, text("still valid")), f.nextNotification())
             }
-            assertWrapsCancellation(failure)
-            assertTrue(currentCoroutineContext().isActive)
-            assertNull(f.agent.subagentOrNull(childId))
         }
-
-    @Test
-    fun `a factory that throws before announcing fails announce and frees the id`() = withSubagents { f ->
-        val failure = assertFailsWith<IllegalStateException> {
-            f.rootSubagents.announce(childId, { throw IllegalArgumentException("bad config") })
-        }
-        assertTrue(failure.causes().any { it is IllegalArgumentException }, failure.stackTraceToString())
-        assertNull(f.agent.subagentOrNull(childId))
-        f.assertNothingMoreSent()
-
-        announceChild(f, childId)
     }
-
-    @Test
-    fun `a factory that throws after announcing an active child revokes the grant and reports unknown`() =
-        withSubagents { f ->
-            val thrown = UncopiedException("factory failed late")
-            lateinit var context: AgentSubagentContext
-            val failure = assertFailsWith<UncopiedException> {
-                f.rootSubagents.announce(childId, {
-                    context = it
-                    it.client.notify(announcement(childId, granted = true, state = StateUpdate.Running()))
-                    throw thrown
-                })
-            }
-
-            assertSame(thrown, failure)
-            assertEquals(SessionNotification(rootId, announcement(childId, granted = true, state = StateUpdate.Running())), f.nextNotification())
-            val correction = SessionUpdate.SubagentUpdate(
-                childId,
-                capabilities = MaybeUndefined.Null,
-                state = MaybeUndefined.Value(StateUpdate.Unknown()),
-            )
-            assertEquals(SessionNotification(rootId, correction), f.nextNotification())
-            f.assertNothingMoreSent()
-
-            val child = assertNotNull(f.agent.subagentOrNull(childId))
-            assertFalse(child.isCancelGranted)
-            assertNull(child.session)
-            assertFailsWith<IllegalArgumentException> { f.rootSubagents.announce(childId, { TestSubagent() }) }
-
-            context.client.notify(text("still valid"))
-            assertEquals(SessionNotification(childId, text("still valid")), f.nextNotification())
-        }
 
     @Test
     fun `a factory that throws after announcing an idle child without grant sends nothing more`() =
@@ -734,32 +709,6 @@ class AgentSubagentsTest {
             assertEquals(SessionNotification(rootId, announcement(childId, granted = true)), f.nextNotification())
             val correction = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null)
             assertEquals(SessionNotification(rootId, correction), f.nextNotification())
-            assertNotNull(f.agent.subagentOrNull(childId))
-        }
-
-    /*
-     * The counterpart of the test above: there the caller itself is cancelled, and gets its cancellation as is.
-     */
-    @Test
-    fun `a cancellation thrown by the factory after announcing, while the caller is active, surfaces as IllegalStateException`() =
-        withSubagents { f ->
-            val failure = assertFailsWith<IllegalStateException> {
-                f.rootSubagents.announce(childId, {
-                    it.client.notify(announcement(childId, granted = true, state = StateUpdate.Running()))
-                    throw CancellationException("app timeout")
-                })
-            }
-
-            assertWrapsCancellation(failure)
-            assertTrue(currentCoroutineContext().isActive)
-            assertEquals(SessionNotification(rootId, announcement(childId, granted = true, state = StateUpdate.Running())), f.nextNotification())
-            val correction = SessionUpdate.SubagentUpdate(
-                childId,
-                capabilities = MaybeUndefined.Null,
-                state = MaybeUndefined.Value(StateUpdate.Unknown()),
-            )
-            assertEquals(SessionNotification(rootId, correction), f.nextNotification())
-            f.assertNothingMoreSent()
             assertNotNull(f.agent.subagentOrNull(childId))
         }
 
@@ -860,20 +809,11 @@ class AgentSubagentsTest {
     }
 
     @Test
-    fun `a grandchild announced from the child's context goes on the child's stream`() = withSubagents { f ->
+    fun `an announcement goes on its parent's stream, including an explicit descendant parent`() = withSubagents { f ->
         val child = announceChild(f, childId)
-
         child.subagents.announce(grandchildId, announcing(flowOf(text("grand"))))
-
         assertEquals(SessionNotification(childId, announcement(grandchildId)), f.nextNotification())
         assertEquals(SessionNotification(grandchildId, text("grand")), f.nextNotification())
-    }
-
-    @Test
-    fun `an explicit parent naming a descendant puts the announcement on that parent's stream`() = withSubagents { f ->
-        val child = announceChild(f, childId)
-        child.subagents.announce(grandchildId, announcing())
-        f.nextNotification()
 
         val greatGrandchildId = SessionId("great-grandchild")
         f.rootSubagents.announce(greatGrandchildId, announcing(), parent = grandchildId)
@@ -886,108 +826,56 @@ class AgentSubagentsTest {
     // Root session checks
 
     @Test
-    fun `a root rejects any SubagentUpdate, with and without the capability`() {
+    fun `a root rejects any SubagentUpdate, with and without the capability, also from a prompt flow`() {
         for (capability in listOf(true, false)) {
             withSubagents(subagentsCapability = capability) { f ->
                 val failure = assertFailsWith<IllegalArgumentException> { f.rootClient.notify(announcement(childId)) }
                 assertTrue(failure.message!!.contains("subagents.announce"), failure.message)
                 f.assertNothingMoreSent()
+
+                f.root.promptHandler = { emit(Event.SessionUpdateEvent(announcement(childId))) }
+                assertPromptFails(f)
             }
         }
     }
 
     @Test
-    fun `a root prompt flow fails on a SubagentUpdate`() = withSubagents { f ->
-        f.root.promptHandler = { emit(Event.SessionUpdateEvent(announcement(childId))) }
+    fun `a root without the capability has no subagents and rejects subagents updates`() =
+        withSubagents(subagentsCapability = false) { f ->
+            assertNull(f.rootContext.subagents)
+            for (update in subagentsDefinedUpdates()) {
+                val failure = assertFailsWith<IllegalStateException> { f.rootClient.notify(update) }
+                assertEquals("Client does not support subagents capability", failure.message)
 
-        assertPromptFails(f)
-    }
+                f.root.promptHandler = { emit(Event.SessionUpdateEvent(update)) }
+                assertPromptFails(f)
+            }
+            f.assertNothingMoreSent()
 
-    @Test
-    fun `a root without the capability rejects subagents updates`() = withSubagents(subagentsCapability = false) { f ->
-        for (update in subagentsDefinedUpdates()) {
-            val failure = assertFailsWith<IllegalStateException> { f.rootClient.notify(update) }
-            assertEquals("Client does not support subagents capability", failure.message)
+            val plainToolCall = SessionUpdate.ToolCall(
+                ToolCallId("plain"),
+                "Plain",
+                content = listOf(ToolCallContent.Content(ContentBlock.Text("output"))),
+            )
+            f.rootClient.notify(plainToolCall)
+            assertEquals(SessionNotification(rootId, plainToolCall), f.nextNotification())
         }
-        f.assertNothingMoreSent()
-
-        val plainToolCall = SessionUpdate.ToolCall(
-            ToolCallId("plain"),
-            "Plain",
-            content = listOf(ToolCallContent.Content(ContentBlock.Text("output"))),
-        )
-        f.rootClient.notify(plainToolCall)
-        assertEquals(SessionNotification(rootId, plainToolCall), f.nextNotification())
-    }
 
     @Test
-    fun `a root with the capability sends subagents updates`() = withSubagents { f ->
-        for (update in subagentsDefinedUpdates()) {
+    fun `a root with the capability sends subagents updates, also from a prompt flow`() = withSubagents { f ->
+        val updates = subagentsDefinedUpdates()
+        for (update in updates) {
             f.rootClient.notify(update)
             assertEquals(SessionNotification(rootId, update), f.nextNotification())
         }
-    }
 
-    @Test
-    fun `a root prompt flow without the capability fails on a session message`() =
-        withSubagents(subagentsCapability = false) { f ->
-            f.root.promptHandler = { emit(Event.SessionUpdateEvent(subagentsDefinedUpdates().first())) }
-
-            assertPromptFails(f)
-        }
-
-    @Test
-    fun `a root prompt flow with the capability sends a session message`() = withSubagents { f ->
-        val message = subagentsDefinedUpdates().first()
-        f.root.promptHandler = { emit(Event.SessionUpdateEvent(message)) }
-
+        f.root.promptHandler = { updates.forEach { emit(Event.SessionUpdateEvent(it)) } }
         val (response, notifications) = f.transport.testRequest(
             AcpMethod.AgentMethods.V1.SessionPrompt,
             PromptRequest(rootId, listOf(ContentBlock.Text("go"))),
         )
         assertEquals(StopReason.END_TURN, response?.stopReason)
-        assertEquals(listOf(SessionNotification(rootId, message)), notifications.map { it.sessionNotificationOrNull() })
-    }
-
-    // Collection lifetime
-
-    @Test
-    fun `a failing collection does not affect a sibling`() = withSubagents { f ->
-        val failed = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        f.rootSubagents.announce(childId, announcing(flow<SessionUpdate> {
-            release.await()
-            throw RuntimeException("child feed down")
-        }.onCompletion { failed.complete(Unit) }))
-        val siblingEvents = Channel<SessionUpdate>(Channel.UNLIMITED)
-        f.rootSubagents.announce(siblingId, announcing(siblingEvents.consumeAsFlow()))
-        repeat(2) { f.nextNotification() }
-
-        release.complete(Unit)
-        withTimeout(5.seconds) { failed.await() }
-        siblingEvents.send(text("sibling alive"))
-
-        assertEquals(SessionNotification(siblingId, text("sibling alive")), f.nextNotification())
-        assertNotNull(f.agent.subagentOrNull(childId))
-        siblingEvents.close()
-    }
-
-    @Test
-    fun `collections are cancelled when the protocol closes`() = withSubagents { f ->
-        val stopped = announceEndlessChild(f)
-
-        f.protocol.close()
-
-        withTimeout(5.seconds) { stopped.await() }
-    }
-
-    @Test
-    fun `collections are cancelled when the transport ends`() = withSubagents { f ->
-        val stopped = announceEndlessChild(f)
-
-        f.transport.close()
-
-        withTimeout(5.seconds) { stopped.await() }
+        assertEquals(updates.map { SessionNotification(rootId, it) }, notifications.map { it.sessionNotificationOrNull() })
     }
 
     // session/cancel on a child id
@@ -1014,38 +902,43 @@ class AgentSubagentsTest {
     }
 
     @Test
-    fun `session cancel on a child without a grant is ignored`() = withSubagents { f ->
-        val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        f.rootSubagents.announce(childId, {
-            it.client.notify(announcement(childId))
-            TestSubagent(onCancel = { cancels.send(childId) })
-        })
-        f.nextNotification()
-        announceProbe(f, cancels)
-
-        assertCancelIgnored(f, childId, cancels)
-    }
-
-    @Test
-    fun `session cancel after the grant is revoked is ignored`() {
-        val revocations = listOf(
-            SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null),
-            SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(SubagentSessionCapabilities())),
+    fun `session cancel on a child without a grant in effect is ignored`() {
+        val revokeWithNull = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null)
+        val revokeWithoutCancel =
+            SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(SubagentSessionCapabilities()))
+        val setups: List<Pair<String, suspend (Fixture, Channel<SessionId>) -> Unit>> = listOf(
+            "never granted" to { f, cancels ->
+                announce(f.rootSubagents, childId, cancels = cancels)
+                f.nextNotification()
+            },
+            "revoked with null capabilities" to { f, cancels ->
+                val events = flow { emit(revokeWithNull); awaitCancellation() }
+                announce(f.rootSubagents, childId, granted = true, events = events, cancels = cancels)
+                repeat(2) { f.nextNotification() }
+            },
+            "revoked with capabilities without cancel" to { f, cancels ->
+                val events = flow { emit(revokeWithoutCancel); awaitCancellation() }
+                announce(f.rootSubagents, childId, granted = true, events = events, cancels = cancels)
+                repeat(2) { f.nextNotification() }
+            },
+            "granted by a factory that then threw" to { f, _ ->
+                assertFailsWith<RuntimeException> {
+                    f.rootSubagents.announce(childId, {
+                        it.client.notify(announcement(childId, granted = true))
+                        throw RuntimeException("factory failed late")
+                    })
+                }
+                repeat(2) { f.nextNotification() }
+            },
         )
-        for (revocation in revocations) {
+        for ((name, setup) in setups) {
             withSubagents { f ->
                 val cancels = Channel<SessionId>(Channel.UNLIMITED)
-                val events = Channel<SessionUpdate>(Channel.UNLIMITED)
-                events.send(revocation)
-                f.rootSubagents.announce(childId, {
-                    it.client.notify(announcement(childId, granted = true))
-                    TestSubagent(events.consumeAsFlow(), onCancel = { cancels.send(childId) })
-                })
-                repeat(2) { f.nextNotification() }
+                setup(f, cancels)
                 announceProbe(f, cancels)
 
                 assertCancelIgnored(f, childId, cancels)
-                events.close()
+                assertNotNull(f.agent.subagentOrNull(childId), name)
             }
         }
     }
@@ -1054,7 +947,7 @@ class AgentSubagentsTest {
     fun `session cancel handled while the grant is still being sent is routed`() = withSubagents { f ->
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         announceProbe(f, cancels)
-        val child = announceGranted(f.rootSubagents, childId, cancels, granted = false)
+        val child = announce(f.rootSubagents, childId, cancels = cancels)
         f.nextNotification()
         // The blocked send below holds the child's lock, which the end of its feed would wait for.
         f.awaitCollectionsEnded()
@@ -1077,6 +970,37 @@ class AgentSubagentsTest {
 
         assertEquals(childId, firstCancelled)
         assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+    }
+
+    @Test
+    fun `a grant change whose send fails is undone, so session cancel is routed as before it`() {
+        val changes = listOf(
+            false to SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant())),
+            true to SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null),
+        )
+        for ((granted, change) in changes) {
+            withSubagents { f ->
+                val cancels = Channel<SessionId>(Channel.UNLIMITED)
+                announceProbe(f, cancels)
+                val child = announce(f.rootSubagents, childId, granted = granted, cancels = cancels)
+                f.nextNotification()
+                f.transport.onSend = { message ->
+                    if (message.sessionNotificationOrNull()?.update == change) throw UncopiedException("send failed")
+                }
+
+                assertFailsWith<UncopiedException> { child.client.notify(change) }
+                f.transport.onSend = {}
+
+                assertEquals(granted, assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted, "granted $granted")
+                if (granted) {
+                    f.fireCancel(childId)
+                    assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
+                } else {
+                    assertCancelIgnored(f, childId, cancels)
+                }
+                f.assertNothingMoreSent()
+            }
+        }
     }
 
     @Test
@@ -1106,236 +1030,135 @@ class AgentSubagentsTest {
     }
 
     @Test
-    fun `session cancel for a child whose factory threw after announcing is ignored`() = withSubagents { f ->
-        val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        assertFailsWith<RuntimeException> {
-            f.rootSubagents.announce(childId, {
-                it.client.notify(announcement(childId, granted = true))
-                throw RuntimeException("factory failed late")
-            })
-        }
-        repeat(2) { f.nextNotification() }
-        announceProbe(f, cancels)
-
-        assertCancelIgnored(f, childId, cancels)
-        assertNotNull(f.agent.subagentOrNull(childId))
-    }
-
-    @Test
     fun `each session cancel held while a granted factory runs is delivered after it returns`() = withSubagents { f ->
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         val cancelClients = Channel<ClientSessionOperations>(Channel.UNLIMITED)
         announceProbe(f, cancels)
-        lateinit var context: AgentSubagentContext
-        val announced = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val announcing = async {
-            f.rootSubagents.announce(childId, {
-                context = it
-                it.client.notify(announcement(childId, granted = true))
-                announced.complete(Unit)
-                release.await()
-                TestSubagent(onCancel = {
-                    cancelClients.send(currentCoroutineContext().client)
-                    cancels.send(childId)
-                })
-            })
-        }
-        try {
-            withTimeout(5.seconds) { announced.await() }
-            f.nextNotification()
+        val session = TestSubagent(onCancel = {
+            cancelClients.send(currentCoroutineContext().client)
+            cancels.send(childId)
+        })
 
+        withHeldFactory(f, f.rootSubagents, announcement(childId, granted = true), { session }) { held ->
             // Two cancels while the factory runs: the probe's cancel proves both were handled, and held.
             repeat(2) { f.fireCancel(childId) }
             f.fireCancel(probeId)
             assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
             assertTrue(cancels.isEmpty)
-            release.complete(Unit)
-            withTimeout(5.seconds) { announcing.await() }
+            held.release.complete(Unit)
+            withTimeout(5.seconds) { held.announcing.await() }.getOrThrow()
 
             repeat(2) {
                 assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
-                assertSame(context.client, cancelClients.receive())
+                assertSame(held.context.client, cancelClients.receive())
             }
             f.fireCancel(probeId)
             assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
             assertTrue(cancels.isEmpty)
-        } finally {
-            release.complete(Unit)
         }
     }
 
     @Test
-    fun `a held session cancel ends without a call when the factory throws`() = withSubagents { f ->
-        val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        announceProbe(f, cancels)
-        val announced = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val announcing = async {
-            runCatching {
-                f.rootSubagents.announce(childId, {
-                    it.client.notify(announcement(childId, granted = true))
-                    announced.complete(Unit)
-                    release.await()
-                    throw RuntimeException("factory failed late")
-                })
-            }
-        }
-        try {
-            withTimeout(5.seconds) { announced.await() }
-            f.nextNotification()
-            val child = assertNotNull(f.agent.subagentOrNull(childId))
-            val held = async(start = CoroutineStart.UNDISPATCHED) { child.cancel() }
-            f.fireCancel(childId)
-            f.fireCancel(probeId)
-            assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
-            assertFalse(held.isCompleted, "the cancel waits for the factory")
-
-            release.complete(Unit)
-            assertIs<RuntimeException>(withTimeout(5.seconds) { announcing.await() }.exceptionOrNull())
-
-            withTimeout(5.seconds) { held.await() }
-            f.nextNotification()
-            assertCancelIgnored(f, childId, cancels)
-        } finally {
-            release.complete(Unit)
-        }
-    }
-
-    @Test
-    fun `closing the root while a granted factory runs ends its held cancels before the factory returns`() =
-        withSubagents { f ->
-            val cancels = Channel<SessionId>(Channel.UNLIMITED)
-            announceProbe(f, cancels)
-            val closingContext = f.newRoot(RootSession(closingId))
-            val announced = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            val announcing = async {
-                assertNotNull(closingContext.subagents).announce(childId, {
-                    it.client.notify(announcement(childId, granted = true))
-                    announced.complete(Unit)
-                    release.await()
+    fun `a held session cancel ends without a call when the factory throws or the root is closed`() {
+        for (factoryThrows in listOf(true, false)) {
+            withSubagents { f ->
+                val cancels = Channel<SessionId>(Channel.UNLIMITED)
+                announceProbe(f, cancels)
+                val closingSubagents = assertNotNull(f.newRoot(RootSession(closingId)).subagents)
+                val afterRelease: suspend (AgentSubagentContext) -> AgentSubagentSession = {
+                    if (factoryThrows) throw RuntimeException("factory failed late")
                     TestSubagent(onCancel = { cancels.send(childId) })
-                })
-            }
-            try {
-                withTimeout(5.seconds) { announced.await() }
-                f.nextNotification()
-                val child = assertNotNull(f.agent.subagentOrNull(childId))
-                val held = async(start = CoroutineStart.UNDISPATCHED) { child.cancel() }
-                f.fireCancel(childId)
-                f.fireCancel(probeId)
-                assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
-                assertFalse(held.isCompleted, "the cancel waits for the factory")
+                }
 
-                assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
+                withHeldFactory(f, closingSubagents, announcement(childId, granted = true), afterRelease) { held ->
+                    val child = assertNotNull(f.agent.subagentOrNull(childId))
+                    val heldCancel = async(start = CoroutineStart.UNDISPATCHED) { child.cancel() }
+                    f.fireCancel(childId)
+                    f.fireCancel(probeId)
+                    assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
+                    assertFalse(heldCancel.isCompleted, "the cancel waits for the factory")
 
-                withTimeout(5.seconds) { held.await() }
-                release.complete(Unit)
-                withTimeout(5.seconds) { announcing.await() }
-                f.fireCancel(probeId)
-                assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
-                assertTrue(cancels.isEmpty)
-            } finally {
-                release.complete(Unit)
+                    if (factoryThrows) {
+                        held.release.complete(Unit)
+                        assertIs<RuntimeException>(withTimeout(5.seconds) { held.announcing.await() }.exceptionOrNull())
+                        withTimeout(5.seconds) { heldCancel.await() }
+                        // The correction that revokes the grant.
+                        f.nextNotification()
+                    } else {
+                        assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
+                        // Before the factory returns.
+                        withTimeout(5.seconds) { heldCancel.await() }
+                        held.release.complete(Unit)
+                        withTimeout(5.seconds) { held.announcing.await() }.getOrThrow()
+                    }
+                    assertCancelIgnored(f, childId, cancels)
+                }
             }
         }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `a held session cancel is dropped when the root is closed before it resumes`() = withSubagents { f ->
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        val closingContext = f.newRoot(RootSession(closingId))
-        val announced = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val announcing = async {
-            assertNotNull(closingContext.subagents).announce(childId, {
-                it.client.notify(announcement(childId, granted = true))
-                announced.complete(Unit)
-                release.await()
-                TestSubagent(onCancel = { cancels.send(childId) })
-            })
-        }
-        withTimeout(5.seconds) { announced.await() }
-        f.nextNotification()
-        val child = assertNotNull(f.agent.subagentOrNull(childId))
-        // The held cancel resumes only when this dispatcher runs, after the factory returned and the root closed.
-        val dispatcher = StandardTestDispatcher()
-        val held = async(dispatcher) { child.cancel() }
-        try {
-            dispatcher.scheduler.runCurrent()
-            assertFalse(held.isCompleted, "the cancel waits for the factory")
+        val closingSubagents = assertNotNull(f.newRoot(RootSession(closingId)).subagents)
+        val session = TestSubagent(onCancel = { cancels.send(childId) })
 
-            release.complete(Unit)
-            withTimeout(5.seconds) { announcing.await() }
-            assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
-            dispatcher.scheduler.runCurrent()
+        withHeldFactory(f, closingSubagents, announcement(childId, granted = true), { session }) { held ->
+            val child = assertNotNull(f.agent.subagentOrNull(childId))
+            // The held cancel resumes only when this dispatcher runs, after the factory returned and the root closed.
+            val dispatcher = StandardTestDispatcher()
+            val heldCancel = async(dispatcher) { child.cancel() }
+            try {
+                dispatcher.scheduler.runCurrent()
+                assertFalse(heldCancel.isCompleted, "the cancel waits for the factory")
 
-            assertTrue(held.isCompleted)
-            assertTrue(cancels.isEmpty)
-        } finally {
-            release.complete(Unit)
-            held.cancel()
-            dispatcher.scheduler.runCurrent()
+                held.release.complete(Unit)
+                withTimeout(5.seconds) { held.announcing.await() }.getOrThrow()
+                assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
+                dispatcher.scheduler.runCurrent()
+
+                assertTrue(heldCancel.isCompleted)
+                assertTrue(cancels.isEmpty)
+            } finally {
+                heldCancel.cancel()
+                dispatcher.scheduler.runCurrent()
+            }
         }
     }
 
+    /*
+     * The grant in effect when a cancel arrives decides whether it is held, and the grant in effect when the factory
+     * returns decides whether a held cancel is delivered.
+     */
     @Test
-    fun `session cancel while the factory runs without a grant is not delivered`() = withSubagents { f ->
-        val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        announceProbe(f, cancels)
-        val announced = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val announcing = async {
-            f.rootSubagents.announce(childId, {
-                it.client.notify(announcement(childId))
-                announced.complete(Unit)
-                release.await()
-                // Granted only after the cancel arrived: the grant in effect on arrival decides.
-                it.client.notify(SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant())))
-                TestSubagent(onCancel = { cancels.send(childId) })
-            })
+    fun `session cancel while the factory runs is not delivered without a grant on arrival and on return`() {
+        val grants = listOf(
+            // Granted only after the cancel arrived.
+            announcement(childId) to SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant())),
+            // Revoked before the held cancel is delivered.
+            announcement(childId, granted = true) to SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null),
+        )
+        for ((announced, beforeReturn) in grants) {
+            withSubagents { f ->
+                val cancels = Channel<SessionId>(Channel.UNLIMITED)
+                announceProbe(f, cancels)
+                val afterRelease: suspend (AgentSubagentContext) -> AgentSubagentSession = { context ->
+                    context.client.notify(beforeReturn)
+                    TestSubagent(onCancel = { cancels.send(childId) })
+                }
+
+                withHeldFactory(f, f.rootSubagents, announced, afterRelease) { held ->
+                    assertCancelIgnored(f, childId, cancels)
+                    held.release.complete(Unit)
+                    withTimeout(5.seconds) { held.announcing.await() }.getOrThrow()
+                    assertEquals(SessionNotification(rootId, beforeReturn), f.nextNotification())
+
+                    f.awaitCollectionsEnded()
+                    assertTrue(cancels.isEmpty)
+                }
+            }
         }
-        withTimeout(5.seconds) { announced.await() }
-        f.nextNotification()
-
-        assertCancelIgnored(f, childId, cancels)
-        release.complete(Unit)
-        withTimeout(5.seconds) { announcing.await() }
-        f.nextNotification()
-
-        f.awaitCollectionsEnded()
-        assertTrue(cancels.isEmpty)
-    }
-
-    @Test
-    fun `a held session cancel is dropped when the grant is revoked before the factory returns`() = withSubagents { f ->
-        val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        announceProbe(f, cancels)
-        val announced = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val announcing = async {
-            f.rootSubagents.announce(childId, {
-                it.client.notify(announcement(childId, granted = true))
-                announced.complete(Unit)
-                release.await()
-                // The grant in effect on delivery decides.
-                it.client.notify(SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Null))
-                TestSubagent(onCancel = { cancels.send(childId) })
-            })
-        }
-        withTimeout(5.seconds) { announced.await() }
-        f.nextNotification()
-
-        f.fireCancel(childId)
-        f.fireCancel(probeId)
-        assertEquals(probeId, withTimeout(5.seconds) { cancels.receive() })
-        release.complete(Unit)
-        withTimeout(5.seconds) { announcing.await() }
-        f.nextNotification()
-
-        f.awaitCollectionsEnded()
-        assertTrue(cancels.isEmpty)
     }
 
     @Test
@@ -1364,10 +1187,7 @@ class AgentSubagentsTest {
     fun `session cancel is still routed after the feed ended`() = withSubagents { f ->
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         val running = stateUpdate(childId, StateUpdate.Running())
-        f.rootSubagents.announce(childId, {
-            it.client.notify(announcement(childId, granted = true))
-            TestSubagent(flowOf(running), onCancel = { cancels.send(childId) })
-        })
+        announce(f.rootSubagents, childId, granted = true, events = flowOf(running), cancels = cancels)
         repeat(2) { f.nextNotification() }
         assertEquals(SessionNotification(rootId, stateUpdate(childId, StateUpdate.Unknown())), f.nextNotification())
         f.awaitCollectionsEnded()
@@ -1381,30 +1201,27 @@ class AgentSubagentsTest {
     // Other session methods on a child id
 
     @Test
-    fun `session methods on a child id fail because it is a subagent`() = withSubagents { f ->
+    fun `session methods on a child id are rejected as a subagent's, and on an unknown id not`() = withSubagents { f ->
         announceChild(f, childId)
-        val unknownId = SessionId("unknown")
 
-        for (id in listOf(childId, unknownId)) {
-            // An unknown id's close is answered, see `a close of an unknown or closed id answers an empty result`.
-            for ((name, request) in sessionRequests(f, id).filter { id == childId || it.first != "close" }) {
-                val response = assertIs<JsonRpcErrorResponse>(request(), "$name on $id")
-                val isSubagentError = response.error.message == "Session $id is a subagent"
-                assertEquals(id == childId, isSubagentError, "$name on $id: ${response.error}")
+        for ((name, request) in sessionRequests(f, childId)) {
+            val response = assertIs<JsonRpcErrorResponse>(request(), name)
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, response.error.code, name)
+            assertEquals("Session $childId is a subagent", response.error.message, name)
+        }
+        assertTrue(assertNotNull(f.agent.subagentOrNull(childId)).isAnnounced)
+
+        val unknownId = SessionId("unknown")
+        val lookups = setOf("prompt", "set_mode", "set_model", "set_config_option")
+        // An unknown id's close is answered with an empty result.
+        for ((name, request) in sessionRequests(f, unknownId).filter { it.first != "close" }) {
+            val response = assertIs<JsonRpcErrorResponse>(request(), name)
+            if (name in lookups) {
+                assertEquals("Session $unknownId not found", response.error.message, name)
+            } else {
+                assertNotEquals("Session $unknownId is a subagent", response.error.message, name)
             }
         }
-        assertNotNull(f.agent.subagentOrNull(childId))
-        f.assertNothingMoreSent()
-    }
-
-    @Test
-    fun `a close of a child id is rejected with invalid params`() = withSubagents { f ->
-        announceChild(f, childId)
-
-        val response = assertIs<JsonRpcErrorResponse>(f.request(AcpMethod.AgentMethods.V1.SessionClose, CloseSessionRequest(childId)))
-        assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, response.error.code)
-        assertEquals("Session $childId is a subagent", response.error.message)
-        assertTrue(assertNotNull(f.agent.subagentOrNull(childId)).isAnnounced)
         f.assertNothingMoreSent()
     }
 
@@ -1422,49 +1239,20 @@ class AgentSubagentsTest {
         f.assertNothingMoreSent()
     }
 
-    @Test
-    fun `session methods that look sessions up keep answering not found for an unknown id`() = withSubagents { f ->
-        val unknownId = SessionId("unknown")
-        val lookups = setOf("prompt", "set_mode", "set_model", "set_config_option")
-
-        for ((name, request) in sessionRequests(f, unknownId).filter { it.first in lookups }) {
-            val response = assertIs<JsonRpcErrorResponse>(request(), name)
-            assertEquals("Session $unknownId not found", response.error.message, name)
-        }
-    }
-
     // Feed end
 
     @Test
-    fun `a feed that ends while the child is active reports unknown`() = withSubagents { f ->
-        val activeStates = listOf(StateUpdate.Running(), StateUpdate.RequiresAction(), StateUpdate.Other("paused"))
-        for ((index, state) in activeStates.withIndex()) {
-            for (fails in listOf(false, true)) {
-                val id = SessionId("child-$index-$fails")
-                f.rootSubagents.announce(id, announcing(flow {
-                    emit(stateUpdate(id, state))
-                    if (fails) throw RuntimeException("feed down")
-                }))
-
-                assertEquals(SessionNotification(rootId, announcement(id)), f.nextNotification())
-                assertEquals(SessionNotification(rootId, stateUpdate(id, state)), f.nextNotification())
-                assertEquals(SessionNotification(rootId, stateUpdate(id, StateUpdate.Unknown())), f.nextNotification())
-                f.awaitCollectionsEnded()
-                f.assertNothingMoreSent()
-                assertNotNull(f.agent.subagentOrNull(id))
-            }
-        }
-    }
-
-    @Test
-    fun `a feed that ends while the child is not active sends nothing`() = withSubagents { f ->
+    fun `a feed that ends reports unknown only while the child is active`() = withSubagents { f ->
         val endings = listOf(
-            "idle" to listOf(StateUpdate.Running(), StateUpdate.Idle(IdleStopReason.EndTurn)),
-            "unknown" to listOf(StateUpdate.Running(), StateUpdate.Unknown()),
-            "none" to emptyList(),
-            "cleared" to listOf(StateUpdate.Running(), null),
+            Triple("running", listOf(StateUpdate.Running()), true),
+            Triple("requires-action", listOf(StateUpdate.RequiresAction()), true),
+            Triple("other", listOf(StateUpdate.Other("paused")), true),
+            Triple("idle", listOf(StateUpdate.Running(), StateUpdate.Idle(IdleStopReason.EndTurn)), false),
+            Triple("unknown", listOf(StateUpdate.Running(), StateUpdate.Unknown()), false),
+            Triple("none", emptyList(), false),
+            Triple("cleared", listOf(StateUpdate.Running(), null), false),
         )
-        for ((name, states) in endings) {
+        for ((name, states, owesUnknown) in endings) {
             for (fails in listOf(false, true)) {
                 val id = SessionId("child-$name-$fails")
                 val updates = states.map { state ->
@@ -1477,6 +1265,9 @@ class AgentSubagentsTest {
 
                 assertEquals(SessionNotification(rootId, announcement(id)), f.nextNotification())
                 for (update in updates) assertEquals(SessionNotification(rootId, update), f.nextNotification())
+                if (owesUnknown) {
+                    assertEquals(SessionNotification(rootId, stateUpdate(id, StateUpdate.Unknown())), f.nextNotification())
+                }
                 f.awaitCollectionsEnded()
                 f.assertNothingMoreSent()
                 assertNotNull(f.agent.subagentOrNull(id))
@@ -1597,11 +1388,10 @@ class AgentSubagentsTest {
             }
             val received = f.close(closingId)
 
-            assertEquals(
+            assertSentBeforeResponse(
                 listOf(SessionNotification(childId, text("final child")), SessionNotification(grandchildId, text("final grandchild"))),
-                received.dropLast(1).map { it.sessionNotificationOrNull() },
+                received,
             )
-            assertIs<JsonRpcSuccessResponse>(received.last())
             withTimeout(5.seconds) {
                 childStopped.await()
                 grandchildStopped.await()
@@ -1615,8 +1405,8 @@ class AgentSubagentsTest {
         val closingContext = f.newRoot(RootSession(closingId))
         val closingSubagents = assertNotNull(closingContext.subagents)
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        val child = announceGranted(closingSubagents, childId, cancels)
-        val grandchild = announceGranted(child.subagents, grandchildId, cancels)
+        val child = announce(closingSubagents, childId, granted = true, cancels = cancels)
+        val grandchild = announce(child.subagents, grandchildId, granted = true, cancels = cancels)
         repeat(2) { f.nextNotification() }
 
         assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
@@ -1645,47 +1435,51 @@ class AgentSubagentsTest {
     }
 
     @Test
-    fun `closing a root while a factory runs before its announcement fails its sends and its announce`() =
-        withSubagents { f ->
-            val closingContext = f.newRoot(RootSession(closingId))
-            val factoryStarted = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            var sendFailure: Throwable? = null
-            val announcing = async {
-                runCatching {
-                    assertNotNull(closingContext.subagents).announce(childId, { context ->
-                        factoryStarted.complete(Unit)
-                        release.await()
-                        // A factory that swallows the failure and returns still fails its announce.
-                        sendFailure = runCatching { context.client.notify(announcement(childId)) }.exceptionOrNull()
-                        TestSubagent()
-                    })
+    fun `removing a root while a factory runs before its announcement fails its sends and its announce`() {
+        val removals: List<Pair<String, suspend (Fixture) -> RootSession>> = listOf(
+            "close" to { f ->
+                assertIs<JsonRpcSuccessResponse>(f.close(loadedId).single())
+                f.root
+            },
+            "resume" to { f -> RootSession(loadedId).also { assertIs<JsonRpcSuccessResponse>(f.resume(it)) } },
+        )
+        for ((name, remove) in removals) {
+            withSubagents { f ->
+                val removed = RootSession(loadedId)
+                assertIs<JsonRpcSuccessResponse>(f.resume(removed))
+                val removedSubagents = assertNotNull(removed.wrapper().subagents)
+                var sendFailure: Throwable? = null
+                val afterRelease: suspend (AgentSubagentContext) -> AgentSubagentSession = { context ->
+                    // A factory that swallows the failure and returns still fails its announce.
+                    sendFailure = runCatching { context.client.notify(announcement(childId)) }.exceptionOrNull()
+                    TestSubagent()
+                }
+
+                withHeldFactory(f, removedSubagents, announcement = null, afterRelease) { held ->
+                    val live = remove(f)
+                    held.release.complete(Unit)
+
+                    val failure = assertIs<IllegalStateException>(held.announcing.await().exceptionOrNull(), name)
+                    assertTrue(failure.message!!.contains("not announced"), failure.message)
+                    assertIs<IllegalStateException>(sendFailure, name)
+                    assertNull(f.agent.subagentOrNull(childId))
+                    assertFailsWith<IllegalStateException> { removedSubagents.announce(siblingId, announcing()) }
+                    assertNull(f.agent.subagentOrNull(siblingId))
+                    f.assertNothingMoreSent()
+
+                    assertNotNull(live.wrapper().subagents).announce(childId, announcing())
+                    assertEquals(SessionNotification(live.sessionId, announcement(childId)), f.nextNotification())
                 }
             }
-            withTimeout(5.seconds) { factoryStarted.await() }
-
-            assertIs<JsonRpcSuccessResponse>(f.close(closingId).single())
-            release.complete(Unit)
-
-            val failure = assertIs<IllegalStateException>(announcing.await().exceptionOrNull())
-            assertTrue(failure.message!!.contains("not announced"), failure.message)
-            assertIs<IllegalStateException>(sendFailure)
-            assertNull(f.agent.subagentOrNull(childId))
-            f.assertNothingMoreSent()
-            announceChild(f, childId)
         }
+    }
 
     @Test
     fun `a close that throws leaves the subagents registered and working`() = withSubagents { f ->
         val closing = RootSession(closingId)
-        val closingContext = f.newRoot(closing)
+        val closingSubagents = assertNotNull(f.newRoot(closing).subagents)
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
-        lateinit var child: AgentSubagentContext
-        assertNotNull(closingContext.subagents).announce(childId, {
-            child = it
-            it.client.notify(announcement(childId))
-            TestSubagent(events.consumeAsFlow())
-        })
+        val child = announce(closingSubagents, childId, events = events.consumeAsFlow())
         f.nextNotification()
         closing.onClose = { throw RuntimeException("close failed") }
 
@@ -1698,7 +1492,7 @@ class AgentSubagentsTest {
         assertEquals(SessionNotification(childId, text("from client")), f.nextNotification())
         child.subagents.announce(grandchildId, announcing())
         assertEquals(SessionNotification(childId, announcement(grandchildId)), f.nextNotification())
-        assertNotNull(closingContext.subagents).announce(siblingId, announcing())
+        closingSubagents.announce(siblingId, announcing())
         assertEquals(SessionNotification(closingId, announcement(siblingId)), f.nextNotification())
         events.close()
     }
@@ -1733,14 +1527,9 @@ class AgentSubagentsTest {
     @Test
     fun `a feed that ends leaves the collections of the child's subagents running`() = withSubagents { f ->
         val release = CompletableDeferred<Unit>()
-        lateinit var child: AgentSubagentContext
-        f.rootSubagents.announce(childId, {
-            child = it
-            it.client.notify(announcement(childId))
-            TestSubagent(flow {
-                emit(stateUpdate(childId, StateUpdate.Running()))
-                release.await()
-            })
+        val child = announce(f.rootSubagents, childId, events = flow {
+            emit(stateUpdate(childId, StateUpdate.Running()))
+            release.await()
         })
         repeat(2) { f.nextNotification() }
         val grandchildEvents = Channel<SessionUpdate>(Channel.UNLIMITED)
@@ -1759,40 +1548,12 @@ class AgentSubagentsTest {
     // Replay during session/load
 
     @Test
-    fun `a replayed child's announcement and history precede the load response and its events follow it`() =
-        withSubagents { f ->
-            val loaded = RootSession(loadedId)
-            var announced: AgentSubagentSession? = null
-            val session = TestSubagent(flowOf(text("live")))
-            loaded.replay = {
-                announced = currentSubagents().announce(childId, { context ->
-                    context.client.notify(announcement(childId))
-                    context.client.notify(text("history"))
-                    session
-                })
-            }
-
-            val received = f.load(loaded)
-
-            assertSame(session, announced)
-            assertEquals(
-                listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, text("history"))),
-                received.dropLast(1).map { it.sessionNotificationOrNull() },
-            )
-            assertIs<JsonRpcSuccessResponse>(received.last())
-            assertEquals(SessionNotification(childId, text("live")), f.nextNotification())
-        }
-
-    @Test
     fun `a history grant does not route session cancel, a fresh grant after the response does`() = withSubagents { f ->
         val loaded = RootSession(loadedId)
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
         loaded.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId, granted = true))
-                TestSubagent(events.consumeAsFlow(), onCancel = { cancels.send(childId) })
-            })
+            announce(currentSubagents(), childId, granted = true, events = events.consumeAsFlow(), cancels = cancels)
         }
         assertIs<JsonRpcSuccessResponse>(f.load(loaded).last())
 
@@ -1811,12 +1572,7 @@ class AgentSubagentsTest {
     @Test
     fun `a history running state does not make an ending feed owe unknown`() = withSubagents { f ->
         val loaded = RootSession(loadedId)
-        loaded.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId, state = StateUpdate.Running()))
-                TestSubagent()
-            })
-        }
+        loaded.replay = { announce(currentSubagents(), childId, state = StateUpdate.Running()) }
 
         val received = f.load(loaded)
 
@@ -1842,11 +1598,10 @@ class AgentSubagentsTest {
         val received = f.load(loaded)
 
         assertIs<UncopiedException>(failure)
-        assertEquals(
+        assertSentBeforeResponse(
             listOf(SessionNotification(loadedId, announcement(childId, granted = true, state = StateUpdate.Running()))),
-            received.dropLast(1).map { it.sessionNotificationOrNull() },
+            received,
         )
-        assertIs<JsonRpcSuccessResponse>(received.last())
         f.assertNothingMoreSent()
         assertNotNull(f.agent.subagentOrNull(childId))
     }
@@ -1865,65 +1620,61 @@ class AgentSubagentsTest {
         val received = f.load(loaded)
 
         assertIs<IllegalStateException>(failure)
-        assertEquals(
-            listOf(SessionNotification(loadedId, announcement(childId))),
-            received.dropLast(1).map { it.sessionNotificationOrNull() },
-        )
-        assertIs<JsonRpcSuccessResponse>(received.last())
+        assertSentBeforeResponse(listOf(SessionNotification(loadedId, announcement(childId))), received)
         assertNotNull(f.agent.subagentOrNull(childId))
         f.awaitCollectionsEnded(loaded.wrapper())
         f.assertNothingMoreSent()
     }
 
     @Test
-    fun `a replaying factory replays its own subagents the same way`() = withSubagents { f ->
-        val loaded = RootSession(loadedId)
-        var nestedFailure: Throwable? = null
-        loaded.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                context.subagents.announce(grandchildId, { grandchild ->
-                    grandchild.client.notify(announcement(grandchildId))
-                    grandchild.client.notify(text("grandchild history"))
-                    TestSubagent(flowOf(text("grandchild live")))
+    fun `a replayed tree's announcements and history precede the load response and its events follow it`() =
+        withSubagents { f ->
+            val loaded = RootSession(loadedId)
+            val session = TestSubagent(flowOf(text("child live")))
+            var announced: AgentSubagentSession? = null
+            var nestedFailure: Throwable? = null
+            loaded.replay = {
+                announced = currentSubagents().announce(childId, { context ->
+                    context.client.notify(announcement(childId))
+                    context.client.notify(text("child history"))
+                    context.subagents.announce(grandchildId, { grandchild ->
+                        grandchild.client.notify(announcement(grandchildId))
+                        grandchild.client.notify(text("grandchild history"))
+                        TestSubagent(flowOf(text("grandchild live")))
+                    })
+                    nestedFailure = runCatching {
+                        context.subagents.announce(siblingId, { TestSubagent() })
+                    }.exceptionOrNull()
+                    session
                 })
-                nestedFailure = runCatching {
-                    context.subagents.announce(siblingId, { TestSubagent() })
-                }.exceptionOrNull()
-                TestSubagent(flowOf(text("child live")))
-            })
+            }
+
+            val received = f.load(loaded)
+
+            assertSame(session, announced)
+            assertSentBeforeResponse(
+                listOf(
+                    SessionNotification(loadedId, announcement(childId)),
+                    SessionNotification(childId, text("child history")),
+                    SessionNotification(childId, announcement(grandchildId)),
+                    SessionNotification(grandchildId, text("grandchild history")),
+                ),
+                received,
+            )
+            assertIs<IllegalStateException>(nestedFailure)
+            assertNull(f.agent.subagentOrNull(siblingId))
+            assertEquals(
+                setOf(SessionNotification(childId, text("child live")), SessionNotification(grandchildId, text("grandchild live"))),
+                setOf(f.nextNotification(), f.nextNotification()),
+            )
         }
-
-        val received = f.load(loaded)
-
-        assertEquals(
-            listOf(
-                SessionNotification(loadedId, announcement(childId)),
-                SessionNotification(childId, announcement(grandchildId)),
-                SessionNotification(grandchildId, text("grandchild history")),
-            ),
-            received.dropLast(1).map { it.sessionNotificationOrNull() },
-        )
-        assertIs<JsonRpcSuccessResponse>(received.last())
-        assertIs<IllegalStateException>(nestedFailure)
-        assertNull(f.agent.subagentOrNull(siblingId))
-        assertEquals(
-            setOf(SessionNotification(childId, text("child live")), SessionNotification(grandchildId, text("grandchild live"))),
-            setOf(f.nextNotification(), f.nextNotification()),
-        )
-    }
 
     @Test
     fun `replayed collections start without waiting for postInitialize`() = withSubagents { f ->
         val loaded = RootSession(loadedId)
         val liveSeen = CompletableDeferred<Unit>()
         val initialized = CompletableDeferred<Unit>()
-        loaded.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                TestSubagent(flowOf(text("live")))
-            })
-        }
+        loaded.replay = { announce(currentSubagents(), childId, events = flowOf(text("live"))) }
         // Blocks until the child's live event has been seen, so a collection that waited for it would never start.
         loaded.afterInitialize = {
             liveSeen.await()
@@ -1943,12 +1694,7 @@ class AgentSubagentsTest {
         val loaded = RootSession(loadedId)
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
         val failed = CompletableDeferred<Unit>()
-        loaded.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                TestSubagent(events.consumeAsFlow())
-            })
-        }
+        loaded.replay = { announce(currentSubagents(), childId, events = events.consumeAsFlow()) }
         loaded.afterInitialize = {
             try {
                 throw RuntimeException("postInitialize failed")
@@ -1965,89 +1711,48 @@ class AgentSubagentsTest {
         events.close()
     }
 
+    /*
+     * The load fails either in its replay or after it, while the SDK builds its response.
+     */
     @Test
-    fun `a failed load drops its subagents and a retried load can announce the same ids`() = withSubagents { f ->
-        val failing = RootSession(loadedId)
-        lateinit var failingSubagents: AgentSubagents
-        lateinit var child: AgentSubagentContext
-        failing.replay = {
-            failingSubagents = currentSubagents()
-            failingSubagents.announce(childId, { context ->
-                child = context
-                context.client.notify(announcement(childId))
-                context.subagents.announce(grandchildId, { grandchild ->
-                    grandchild.client.notify(announcement(grandchildId))
-                    TestSubagent(flowOf(text("must never be collected")))
-                })
-                TestSubagent(flowOf(text("must never be collected")))
-            })
-            throw RuntimeException("replay failed")
+    fun `a failed load drops its subagents and a retried load can announce the same ids`() {
+        for (replayFails in listOf(true, false)) {
+            withSubagents { f ->
+                val failing = RootSession(loadedId)
+                lateinit var failingSubagents: AgentSubagents
+                lateinit var child: AgentSubagentContext
+                failing.replay = {
+                    failingSubagents = currentSubagents()
+                    child = replayChildWithGrandchild(flowOf(text("must never be collected")))
+                    if (replayFails) throw RuntimeException("replay failed")
+                }
+                if (!replayFails) failing.responseFailure = RuntimeException("modes unavailable")
+
+                val failed = f.load(failing)
+
+                assertEquals(3, failed.size, "$failed")
+                assertIs<JsonRpcErrorResponse>(failed.last())
+                assertNull(f.agent.subagentOrNull(childId))
+                assertNull(f.agent.subagentOrNull(grandchildId))
+                assertSendFailsPromptly { child.client.notify(text("late")) }
+                assertFailsWith<IllegalStateException> { failingSubagents.announce(siblingId, { TestSubagent() }) }
+                assertIs<JsonRpcErrorResponse>(
+                    f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
+                )
+                f.assertNothingMoreSent()
+
+                val retried = RootSession(loadedId)
+                retried.replay = { replayChildWithGrandchild() }
+                val received = f.load(retried)
+
+                assertSentBeforeResponse(
+                    listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, announcement(grandchildId))),
+                    received,
+                )
+                f.awaitCollectionsEnded(retried.wrapper())
+                f.assertNothingMoreSent()
+            }
         }
-
-        val failed = f.load(failing)
-
-        assertEquals(3, failed.size, "$failed")
-        assertIs<JsonRpcErrorResponse>(failed.last())
-        assertNull(f.agent.subagentOrNull(childId))
-        assertNull(f.agent.subagentOrNull(grandchildId))
-        assertSendFailsPromptly { child.client.notify(text("late")) }
-        assertFailsWith<IllegalStateException> { failingSubagents.announce(siblingId, { TestSubagent() }) }
-
-        val retried = RootSession(loadedId)
-        retried.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                context.subagents.announce(grandchildId, { grandchild ->
-                    grandchild.client.notify(announcement(grandchildId))
-                    TestSubagent()
-                })
-                TestSubagent()
-            })
-        }
-        val received = f.load(retried)
-
-        assertEquals(
-            listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, announcement(grandchildId))),
-            received.dropLast(1).map { it.sessionNotificationOrNull() },
-        )
-        assertIs<JsonRpcSuccessResponse>(received.last())
-        f.awaitCollectionsEnded(retried.wrapper())
-        f.assertNothingMoreSent()
-    }
-
-    @Test
-    fun `a load whose response can't be built drops the session and its replayed subagents`() = withSubagents { f ->
-        val failing = RootSession(loadedId)
-        lateinit var child: AgentSubagentContext
-        failing.replay = {
-            currentSubagents().announce(childId, { context ->
-                child = context
-                context.client.notify(announcement(childId))
-                TestSubagent(flowOf(text("must never be collected")))
-            })
-        }
-        failing.responseFailure = RuntimeException("modes unavailable")
-
-        val failed = f.load(failing)
-
-        assertEquals(2, failed.size, "$failed")
-        assertIs<JsonRpcErrorResponse>(failed.last())
-        assertNull(f.agent.subagentOrNull(childId))
-        assertSendFailsPromptly { child.client.notify(text("late")) }
-        assertIs<JsonRpcErrorResponse>(
-            f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
-        )
-        f.assertNothingMoreSent()
-
-        val retried = RootSession(loadedId)
-        retried.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                TestSubagent()
-            })
-        }
-        assertIs<JsonRpcSuccessResponse>(f.load(retried).last())
-        assertNotNull(f.agent.subagentOrNull(childId))
     }
 
     @Test
@@ -2057,11 +1762,7 @@ class AgentSubagentsTest {
             val handlerThreadReleased = CountDownLatch(1)
             lateinit var child: AgentSubagentContext
             loaded.replay = {
-                currentSubagents().announce(childId, { context ->
-                    child = context
-                    context.client.notify(announcement(childId))
-                    TestSubagent()
-                })
+                child = announce(currentSubagents(), childId)
                 /*
                  * Occupy the single handler thread from the moment the load handler suspends to wait for its
                  * response to be queued: its after-response work can't start until the test releases it.
@@ -2083,38 +1784,30 @@ class AgentSubagentsTest {
         }
 
     @Test
-    fun `a grant whose send starts in the replay window precedes the load response, however late the transport takes it`() =
-        withSubagents { f ->
-            val cancels = Channel<SessionId>(Channel.UNLIMITED)
-            val lateGrant = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant()))
+    fun `an update whose send starts in the replay window precedes the load response, however late the transport takes it`() {
+        val grant = SessionUpdate.SubagentUpdate(childId, capabilities = MaybeUndefined.Value(grant()))
+        val history = text("history from another thread")
+        val updates = listOf(
+            grant to SessionNotification(loadedId, grant),
+            history to SessionNotification(childId, history),
+        )
+        for ((update, notification) in updates) {
+            withSubagents { f ->
+                val cancels = Channel<SessionId>(Channel.UNLIMITED)
 
-            val received = loadWithReplaySendHeld(f, lateGrant, TestSubagent(onCancel = { cancels.send(childId) }))
+                val received = loadWithReplaySendHeld(f, update, cancels)
 
-            assertEquals(
-                listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(loadedId, lateGrant)),
-                received.dropLast(1).map { it.sessionNotificationOrNull() },
-                "a grant counted as history must precede the load response",
-            )
-            assertIs<JsonRpcSuccessResponse>(received.last())
-            assertFalse(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
-            announceProbe(f, cancels)
-            assertCancelIgnored(f, childId, cancels)
+                assertSentBeforeResponse(
+                    listOf(SessionNotification(loadedId, announcement(childId)), notification),
+                    received,
+                    "an update counted as history must precede the load response",
+                )
+                assertFalse(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
+                announceProbe(f, cancels)
+                assertCancelIgnored(f, childId, cancels)
+            }
         }
-
-    @Test
-    fun `a child's own update whose send starts in the replay window precedes the load response, however late the transport takes it`() =
-        withSubagents { f ->
-            val history = text("history from another thread")
-
-            val received = loadWithReplaySendHeld(f, history)
-
-            assertEquals(
-                listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, history)),
-                received.dropLast(1).map { it.sessionNotificationOrNull() },
-                "a history update must precede the load response",
-            )
-            assertIs<JsonRpcSuccessResponse>(received.last())
-        }
+    }
 
     @Test
     fun `updates whose send starts while the load is being answered follow the response and are live`() =
@@ -2124,7 +1817,7 @@ class AgentSubagentsTest {
             val responseSent = CompletableDeferred<Unit>()
             lateinit var lateSends: List<Deferred<Unit>>
             loaded.replay = {
-                val child = announceReplayedChild(TestSubagent(onCancel = { cancels.send(childId) }))
+                val child = announce(currentSubagents(), childId, cancels = cancels)
                 // The load handler marked the window closing before it sends the response.
                 f.transport.onSend = { message ->
                     if (message is JsonRpcSuccessResponse && responseSent.complete(Unit)) {
@@ -2135,12 +1828,11 @@ class AgentSubagentsTest {
 
             val received = f.load(loaded)
 
-            assertEquals(
+            assertSentBeforeResponse(
                 listOf(SessionNotification(loadedId, announcement(childId))),
-                received.dropLast(1).map { it.sessionNotificationOrNull() },
+                received,
                 "an update that waits for the load response must not precede it",
             )
-            assertIs<JsonRpcSuccessResponse>(received.last())
             assertEquals(lateUpdates(), List(2) { f.nextNotification() }.toSet())
             withTimeout(5.seconds) { lateSends.awaitAll() }
             assertTrue(assertNotNull(f.agent.subagentOrNull(childId)).isCancelGranted)
@@ -2154,7 +1846,7 @@ class AgentSubagentsTest {
         val building = CompletableDeferred<Unit>()
         lateinit var lateSends: List<Deferred<Unit>>
         loaded.replay = {
-            val child = announceReplayedChild()
+            val child = announce(currentSubagents(), childId)
             loaded.onBuildResponse = { if (building.complete(Unit)) lateSends = startLateSends(child) }
         }
         loaded.responseFailure = RuntimeException("modes unavailable")
@@ -2181,7 +1873,7 @@ class AgentSubagentsTest {
         }
         lateinit var child: AgentSubagentContext
         loaded.replay = {
-            child = announceReplayedChild()
+            child = announce(currentSubagents(), childId)
             CoroutineScope(Dispatchers.IO).launch { child.client.notify(history) }
             historyInTransport.await()
             val handlerDispatcher = checkNotNull(currentCoroutineContext()[ContinuationInterceptor])
@@ -2190,17 +1882,7 @@ class AgentSubagentsTest {
 
         try {
             val loadId = RequestId.create("load")
-            f.openable.byId[loadedId] = loaded
-            val load = async {
-                f.transport.fireTestRequest(
-                    AcpMethod.AgentMethods.V1.SessionLoad.methodName,
-                    ACPJson.encodeToJsonElement(
-                        AcpMethod.AgentMethods.V1.SessionLoad.requestSerializer,
-                        LoadSessionRequest(loadedId, ".", emptyList()),
-                    ),
-                    loadId,
-                )
-            }
+            val load = async { f.load(loaded, loadId) }
             handlerSuspended.await()
             val lateSends = startLateSends(child)
             f.transport.fireTestNotification(
@@ -2266,23 +1948,13 @@ class AgentSubagentsTest {
         val oldChild = assertNotNull(f.agent.subagentOrNull(childId))
 
         val second = RootSession(loadedId)
-        second.replay = {
-            currentSubagents().announce(childId, { context ->
-                context.client.notify(announcement(childId))
-                context.subagents.announce(grandchildId, { grandchild ->
-                    grandchild.client.notify(announcement(grandchildId))
-                    TestSubagent()
-                })
-                TestSubagent()
-            })
-        }
+        second.replay = { replayChildWithGrandchild() }
         val received = f.load(second)
 
-        assertEquals(
+        assertSentBeforeResponse(
             listOf(SessionNotification(loadedId, announcement(childId)), SessionNotification(childId, announcement(grandchildId))),
-            received.dropLast(1).map { it.sessionNotificationOrNull() },
+            received,
         )
-        assertIs<JsonRpcSuccessResponse>(received.last())
         oldTree.awaitStopped()
         val newChild = assertNotNull(f.agent.subagentOrNull(childId))
         assertNotSame(oldChild, newChild)
@@ -2310,9 +1982,9 @@ class AgentSubagentsTest {
             val cancels = Channel<SessionId>(Channel.UNLIMITED)
             val childStopped = CompletableDeferred<Unit>()
             val grandchildStopped = CompletableDeferred<Unit>()
-            val child = announceActiveGranted(firstSubagents, childId, childStopped, cancels)
+            val child = announceActive(firstSubagents, childId, childStopped, cancels)
             assertEquals(loadedId, f.nextNotification().sessionId)
-            announceActiveGranted(child.subagents, grandchildId, grandchildStopped, cancels)
+            announceActive(child.subagents, grandchildId, grandchildStopped, cancels)
             assertEquals(childId, f.nextNotification().sessionId)
 
             val second = RootSession(loadedId)
@@ -2334,7 +2006,7 @@ class AgentSubagentsTest {
             f.assertNothingMoreSent()
 
             val newChildStopped = CompletableDeferred<Unit>()
-            announceActiveGranted(assertNotNull(second.wrapper().subagents), childId, newChildStopped, cancels)
+            announceActive(assertNotNull(second.wrapper().subagents), childId, newChildStopped, cancels)
             assertEquals(SessionNotification(loadedId, announcement(childId, granted = true, state = StateUpdate.Running())), f.nextNotification())
             assertIs<JsonRpcSuccessResponse>(f.close(loadedId).single())
             withTimeout(5.seconds) { newChildStopped.await() }
@@ -2352,10 +2024,7 @@ class AgentSubagentsTest {
         val firstSubagents = assertNotNull(first.wrapper().subagents)
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
-        firstSubagents.announce(childId, {
-            it.client.notify(announcement(childId, granted = true))
-            TestSubagent(events.consumeAsFlow(), onCancel = { cancels.send(childId) })
-        })
+        announce(firstSubagents, childId, granted = true, events = events.consumeAsFlow(), cancels = cancels)
         f.nextNotification()
         val child = assertNotNull(f.agent.subagentOrNull(childId))
 
@@ -2388,20 +2057,12 @@ class AgentSubagentsTest {
         val second = RootSession(loadedId)
         lateinit var newChild: AgentSubagentContext
         second.replay = {
-            currentSubagents().announce(childId, { context ->
-                newChild = context
-                context.client.notify(announcement(childId))
-                TestSubagent(flowOf(text("must never be collected")))
-            })
+            newChild = announce(currentSubagents(), childId, events = flowOf(text("must never be collected")))
             throw RuntimeException("replay failed")
         }
         val failed = f.load(second)
 
-        assertEquals(
-            listOf(SessionNotification(loadedId, announcement(childId))),
-            failed.dropLast(1).map { it.sessionNotificationOrNull() },
-        )
-        assertIs<JsonRpcErrorResponse>(failed.last())
+        assertSentBeforeResponse(listOf(SessionNotification(loadedId, announcement(childId))), failed, success = false)
         assertNull(f.agent.subagentOrNull(childId))
         assertNull(f.agent.subagentOrNull(grandchildId))
         oldTree.awaitStopped()
@@ -2426,21 +2087,15 @@ class AgentSubagentsTest {
             releaseClose.await()
         }
         val closeId = RequestId.create("close-old")
-        f.transport.fireTestRequestWithoutReply(
-            AcpMethod.AgentMethods.V1.SessionClose.methodName,
-            ACPJson.encodeToJsonElement(AcpMethod.AgentMethods.V1.SessionClose.requestSerializer, CloseSessionRequest(loadedId)),
-            closeId,
-        )
+        f.fireWithoutReply(AcpMethod.AgentMethods.V1.SessionClose, CloseSessionRequest(loadedId), closeId)
         withTimeout(5.seconds) { closeStarted.await() }
 
         val second = RootSession(loadedId)
         assertIs<JsonRpcSuccessResponse>(f.resume(second))
         val events = Channel<SessionUpdate>(Channel.UNLIMITED)
         val cancels = Channel<SessionId>(Channel.UNLIMITED)
-        assertNotNull(second.wrapper().subagents).announce(childId, {
-            it.client.notify(announcement(childId, granted = true))
-            TestSubagent(events.consumeAsFlow(), onCancel = { cancels.send(childId) })
-        })
+        val secondSubagents = assertNotNull(second.wrapper().subagents)
+        announce(secondSubagents, childId, granted = true, events = events.consumeAsFlow(), cancels = cancels)
         assertEquals(SessionNotification(loadedId, announcement(childId, granted = true)), f.nextNotification())
         val child = assertNotNull(f.agent.subagentOrNull(childId))
 
@@ -2456,42 +2111,9 @@ class AgentSubagentsTest {
         assertEquals(SessionNotification(childId, text("still collected")), f.nextNotification())
         f.fireCancel(childId)
         assertEquals(childId, withTimeout(5.seconds) { cancels.receive() })
-        assertNotNull(second.wrapper().subagents).announce(siblingId, announcing())
+        secondSubagents.announce(siblingId, announcing())
         assertEquals(SessionNotification(loadedId, announcement(siblingId)), f.nextNotification())
         events.close()
-    }
-
-    @Test
-    fun `an announce on a replaced root fails, including one whose factory was running`() = withSubagents { f ->
-        val first = RootSession(loadedId)
-        assertIs<JsonRpcSuccessResponse>(f.resume(first))
-        val firstSubagents = assertNotNull(first.wrapper().subagents)
-        val factoryStarted = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val pending = async {
-            runCatching {
-                firstSubagents.announce(childId, { context ->
-                    factoryStarted.complete(Unit)
-                    release.await()
-                    context.client.notify(announcement(childId))
-                    TestSubagent()
-                })
-            }
-        }
-        withTimeout(5.seconds) { factoryStarted.await() }
-
-        val second = RootSession(loadedId)
-        assertIs<JsonRpcSuccessResponse>(f.resume(second))
-        release.complete(Unit)
-
-        assertIs<IllegalStateException>(pending.await().exceptionOrNull())
-        assertNull(f.agent.subagentOrNull(childId))
-        assertFailsWith<IllegalStateException> { firstSubagents.announce(siblingId, announcing()) }
-        assertNull(f.agent.subagentOrNull(siblingId))
-        f.assertNothingMoreSent()
-
-        assertNotNull(second.wrapper().subagents).announce(childId, announcing())
-        assertEquals(SessionNotification(loadedId, announcement(childId)), f.nextNotification())
     }
 
     @Test
@@ -2549,14 +2171,8 @@ class AgentSubagentsTest {
         }
         assertIs<JsonRpcSuccessResponse>(f.resume(first))
         val promptId = RequestId.create("old-turn")
-        f.transport.fireTestRequestWithoutReply(
-            AcpMethod.AgentMethods.V1.SessionPrompt.methodName,
-            ACPJson.encodeToJsonElement(
-                AcpMethod.AgentMethods.V1.SessionPrompt.requestSerializer,
-                PromptRequest(loadedId, listOf(ContentBlock.Text("go"))),
-            ),
-            promptId,
-        )
+        val prompt = PromptRequest(loadedId, listOf(ContentBlock.Text("go")))
+        f.fireWithoutReply(AcpMethod.AgentMethods.V1.SessionPrompt, prompt, promptId)
         withTimeout(5.seconds) { started.await() }
 
         assertIs<JsonRpcSuccessResponse>(f.resume(RootSession(loadedId)))
@@ -2587,42 +2203,54 @@ class AgentSubagentsTest {
     private suspend fun RootSession.wrapper(): RootSessionWrapper = withTimeout(5.seconds) { context.await() }.rootWrapper
 
     /**
-     * Announces a child as running from its factory, with hot events that never complete, and completes [stopped]
-     * when their collection stops. Returns once the collection has started.
+     * Announces [sessionId] under [subagents] from a factory that sends its announcement, with [granted] and [state], and
+     * returns the child's context. The child collects [events], and its cancel sends its id to [cancels].
+     */
+    private suspend fun announce(
+        subagents: AgentSubagents,
+        sessionId: SessionId,
+        granted: Boolean = false,
+        state: StateUpdate? = null,
+        events: Flow<SessionUpdate> = emptyFlow(),
+        cancels: Channel<SessionId>? = null,
+    ): AgentSubagentContext {
+        lateinit var context: AgentSubagentContext
+        subagents.announce(sessionId, {
+            context = it
+            it.client.notify(announcement(sessionId, granted, state))
+            TestSubagent(events, onCancel = { cancels?.send(sessionId) })
+        })
+        return context
+    }
+
+    /**
+     * Announces [sessionId] under the root, reads its announcement and returns its context.
+     */
+    private suspend fun announceChild(f: Fixture, sessionId: SessionId): AgentSubagentContext {
+        val context = announce(f.rootSubagents, sessionId)
+        assertEquals(SessionNotification(rootId, announcement(sessionId)), f.nextNotification())
+        return context
+    }
+
+    /**
+     * Announces a child as running, granted if [cancels] is set, with hot events that never complete, and completes
+     * [stopped] when their collection stops. Returns once the collection has started.
      */
     private suspend fun announceActive(
         subagents: AgentSubagents,
         sessionId: SessionId,
         stopped: CompletableDeferred<Unit>,
+        cancels: Channel<SessionId>? = null,
     ): AgentSubagentContext {
-        lateinit var context: AgentSubagentContext
         val started = CompletableDeferred<Unit>()
-        subagents.announce(sessionId, {
-            context = it
-            it.client.notify(announcement(sessionId, state = StateUpdate.Running()))
-            TestSubagent(endlessEvents(started, stopped))
-        })
-        withTimeout(5.seconds) { started.await() }
-        return context
-    }
-
-    /**
-     * Like [announceActive], but the announcement also grants cancel, and the child's cancel sends its id to
-     * [cancels].
-     */
-    private suspend fun announceActiveGranted(
-        subagents: AgentSubagents,
-        sessionId: SessionId,
-        stopped: CompletableDeferred<Unit>,
-        cancels: Channel<SessionId>,
-    ): AgentSubagentContext {
-        lateinit var context: AgentSubagentContext
-        val started = CompletableDeferred<Unit>()
-        subagents.announce(sessionId, {
-            context = it
-            it.client.notify(announcement(sessionId, granted = true, state = StateUpdate.Running()))
-            TestSubagent(endlessEvents(started, stopped), onCancel = { cancels.send(sessionId) })
-        })
+        val context = announce(
+            subagents,
+            sessionId,
+            granted = cancels != null,
+            state = StateUpdate.Running(),
+            events = endlessEvents(stopped, started),
+            cancels = cancels,
+        )
         withTimeout(5.seconds) { started.await() }
         return context
     }
@@ -2631,15 +2259,30 @@ class AgentSubagentsTest {
      * Hot events that never complete: they complete [started] once collected, and [stopped] when the collection
      * stops.
      */
-    private fun endlessEvents(started: CompletableDeferred<Unit>, stopped: CompletableDeferred<Unit>) =
+    private fun endlessEvents(stopped: CompletableDeferred<Unit>, started: CompletableDeferred<Unit>? = null) =
         flow<SessionUpdate> {
             try {
-                started.complete(Unit)
+                started?.complete(Unit)
                 awaitCancellation()
             } finally {
                 stopped.complete(Unit)
             }
         }
+
+    /**
+     * Announces [childId] from a replay, with [grandchildId] announced from its factory, both collecting [events], and
+     * returns the child's context.
+     */
+    private suspend fun replayChildWithGrandchild(events: Flow<SessionUpdate> = emptyFlow()): AgentSubagentContext {
+        lateinit var child: AgentSubagentContext
+        currentSubagents().announce(childId, { context ->
+            child = context
+            context.client.notify(announcement(childId))
+            announce(context.subagents, grandchildId, events = events)
+            TestSubagent(events)
+        })
+        return child
+    }
 
     /**
      * A child with a grandchild below it, both announced from a root's replay as running, with events that never
@@ -2655,11 +2298,8 @@ class AgentSubagentsTest {
             currentSubagents().announce(childId, { context ->
                 child = context
                 context.client.notify(announcement(childId, state = StateUpdate.Running()))
-                context.subagents.announce(grandchildId, { nested ->
-                    grandchild = nested
-                    nested.client.notify(announcement(grandchildId, state = StateUpdate.Running()))
-                    TestSubagent(endlessEvents(grandchildStopped))
-                })
+                val grandchildEvents = endlessEvents(grandchildStopped)
+                grandchild = announce(context.subagents, grandchildId, state = StateUpdate.Running(), events = grandchildEvents)
                 TestSubagent(endlessEvents(childStopped))
             })
         }
@@ -2673,33 +2313,49 @@ class AgentSubagentsTest {
                 grandchildStopped.await()
             }
         }
-
-        private fun endlessEvents(stopped: CompletableDeferred<Unit>): Flow<SessionUpdate> = flow {
-            try {
-                awaitCancellation()
-            } finally {
-                stopped.complete(Unit)
-            }
-        }
     }
 
     /**
-     * Announces a child through its factory, granted unless [granted] is `false`, whose cancel sends its id to
-     * [cancels].
+     * A factory that waits after its announcement, or before it, until [release] completes. [announcing] is the
+     * outcome of its `announce` call.
      */
-    private suspend fun announceGranted(
+    private class HeldFactory(
+        val context: AgentSubagentContext,
+        val announcing: Deferred<Result<AgentSubagentSession>>,
+        val release: CompletableDeferred<Unit>,
+    )
+
+    /**
+     * Announces [childId] under [subagents] with a factory that sends [announcement], unless it is `null`, then waits
+     * until released and returns [afterRelease]'s result. Runs [block] once the factory waits, with the announcement
+     * read, and releases the factory when [block] ends.
+     */
+    private suspend fun CoroutineScope.withHeldFactory(
+        f: Fixture,
         subagents: AgentSubagents,
-        sessionId: SessionId,
-        cancels: Channel<SessionId>,
-        granted: Boolean = true,
-    ): AgentSubagentContext {
-        lateinit var context: AgentSubagentContext
-        subagents.announce(sessionId, {
-            context = it
-            it.client.notify(announcement(sessionId, granted = granted))
-            TestSubagent(onCancel = { cancels.send(sessionId) })
-        })
-        return context
+        announcement: SessionUpdate.SubagentUpdate?,
+        afterRelease: suspend (AgentSubagentContext) -> AgentSubagentSession,
+        block: suspend (HeldFactory) -> Unit,
+    ) {
+        val waiting = CompletableDeferred<AgentSubagentContext>()
+        val release = CompletableDeferred<Unit>()
+        val announcing = async {
+            runCatching {
+                subagents.announce(childId, { context ->
+                    announcement?.let { context.client.notify(it) }
+                    waiting.complete(context)
+                    release.await()
+                    afterRelease(context)
+                })
+            }
+        }
+        try {
+            val context = withTimeout(5.seconds) { waiting.await() }
+            if (announcement != null) f.nextNotification()
+            block(HeldFactory(context, announcing, release))
+        } finally {
+            release.complete(Unit)
+        }
     }
 
     /**
@@ -2713,15 +2369,15 @@ class AgentSubagentsTest {
     )
 
     /**
-     * Loads a root whose replay announces [childId] with [session], then sends [update] through the child's client
-     * from another thread. The transport holds [update] on its sender's thread, after the SDK decided how to count it,
+     * Loads a root whose replay announces [childId], whose cancel sends its id to [cancels], then sends [update] through
+     * the child's client from another thread. The transport holds [update] on its sender's thread, after the SDK decided how to count it,
      * until the load handler suspends after the replay. Returns what was sent up to the load response, once the send
      * has returned.
      */
     private suspend fun CoroutineScope.loadWithReplaySendHeld(
         f: Fixture,
         update: SessionUpdate,
-        session: AgentSubagentSession = TestSubagent(),
+        cancels: Channel<SessionId>,
     ): List<JsonRpcMessage> {
         val loaded = RootSession(loadedId)
         val inTransport = CompletableDeferred<Unit>()
@@ -2735,7 +2391,7 @@ class AgentSubagentsTest {
         }
         lateinit var sender: Job
         loaded.replay = {
-            val child = announceReplayedChild(session)
+            val child = announce(currentSubagents(), childId, cancels = cancels)
             sender = CoroutineScope(Dispatchers.IO).launch { child.client.notify(update) }
             inTransport.await()
             /*
@@ -2758,19 +2414,6 @@ class AgentSubagentsTest {
             released.countDown()
             releaser.cancel()
         }
-    }
-
-    /**
-     * Announces [childId] from a replay, under the replaying root, and returns its context.
-     */
-    private suspend fun announceReplayedChild(session: AgentSubagentSession = TestSubagent()): AgentSubagentContext {
-        lateinit var context: AgentSubagentContext
-        currentSubagents().announce(childId, {
-            context = it
-            it.client.notify(announcement(childId))
-            session
-        })
-        return context
     }
 
     private val lateText = text("late")
@@ -2829,10 +2472,7 @@ class AgentSubagentsTest {
      * `session/cancel` was handled: notifications are handled in wire order.
      */
     private suspend fun announceProbe(f: Fixture, cancels: Channel<SessionId>) {
-        f.rootSubagents.announce(probeId, {
-            it.client.notify(announcement(probeId, granted = true))
-            TestSubagent(onCancel = { cancels.send(probeId) })
-        })
+        announce(f.rootSubagents, probeId, granted = true, cancels = cancels)
         f.nextNotification()
     }
 
@@ -2868,36 +2508,28 @@ class AgentSubagentsTest {
         )
     }
 
+    /**
+     * Asserts that [received] is the session notifications [expected], followed by a success response, or by an error
+     * response unless [success].
+     */
+    private fun assertSentBeforeResponse(
+        expected: List<SessionNotification>,
+        received: List<JsonRpcMessage>,
+        message: String? = null,
+        success: Boolean = true,
+    ) {
+        assertEquals(expected, received.dropLast(1).map { it.sessionNotificationOrNull() }, message)
+        if (success) {
+            assertIs<JsonRpcSuccessResponse>(received.last(), message)
+        } else {
+            assertIs<JsonRpcErrorResponse>(received.last(), message)
+        }
+    }
 
     private fun closeResult(response: JsonRpcMessage): CloseSessionResponse = ACPJson.decodeFromJsonElement(
         AcpMethod.AgentMethods.V1.SessionClose.responseSerializer,
         assertIs<JsonRpcSuccessResponse>(response, "an answer, got $response").result,
     )
-
-    private suspend fun announceChild(f: Fixture, sessionId: SessionId): AgentSubagentContext {
-        lateinit var context: AgentSubagentContext
-        f.rootSubagents.announce(sessionId, {
-            context = it
-            it.client.notify(announcement(sessionId))
-            TestSubagent()
-        })
-        assertEquals(SessionNotification(rootId, announcement(sessionId)), f.nextNotification())
-        return context
-    }
-
-    /**
-     * Announces a child whose hot events never complete, and returns a signal that completes when their collection
-     * stops, once it has started.
-     */
-    private suspend fun announceEndlessChild(f: Fixture): CompletableDeferred<Unit> {
-        val started = CompletableDeferred<Unit>()
-        val stopped = CompletableDeferred<Unit>()
-        f.rootSubagents.announce(childId, announcing(endlessEvents(started, stopped)))
-        f.nextNotification()
-        withTimeout(5.seconds) { started.await() }
-        assertFalse(stopped.isCompleted)
-        return stopped
-    }
 
     private suspend fun assertPromptFails(f: Fixture) {
         val received = f.transport.fireTestRequest(
