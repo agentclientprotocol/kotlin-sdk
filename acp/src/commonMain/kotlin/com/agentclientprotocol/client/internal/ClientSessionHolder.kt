@@ -13,7 +13,6 @@ import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpCreatedSessionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
-import com.agentclientprotocol.protocol.Protocol
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.getAndUpdate
@@ -22,7 +21,6 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -84,16 +82,11 @@ internal sealed class QueuedItem {
  * The queue has one consumer at a time, which closes it to switch to the session. The updates that miss the closed
  * queue are then delivered one at a time, in arrival order, after the consumer.
  *
- * @property protocol the connection, for the subagents' `session/cancel`
- * @property openingScope the connection's scope for the subagents' openings, so they don't run on the handler thread
- * @property failSubagentTree fails a subagent's holder and every holder below it, unless its opening was already
- * stopped or is completing; returns whether it failed them
+ * @property registry the client's session map, which records this holder in its tree
  */
 internal sealed class ClientSessionHolder(
     val sessionId: SessionId,
-    val protocol: Protocol,
-    val openingScope: CoroutineScope,
-    val failSubagentTree: suspend (SubagentSessionHolder, Throwable) -> Boolean,
+    val registry: ClientSessionRegistry,
 ) {
     /**
      * The subagent sessions set up under this holder, in announcement order.
@@ -257,7 +250,7 @@ internal sealed class ClientSessionHolder(
                     "so its subagent session $childId can't be set up"
             )
             logger.error { cause.message }
-            failSubagentTree(child, cause)
+            registry.failSubagentTree(child, cause)
             return
         }
 
@@ -271,7 +264,7 @@ internal sealed class ClientSessionHolder(
             return
         }
 
-        val session = ClientSubagentSession(child, childOperations, protocol)
+        val session = ClientSubagentSession(child, childOperations, registry.protocol)
         session.applyPatch(announcement.update, streamOpened)
         // The parent was closed or failed while the factory ran, so its list stays as it was.
         if (!listSubagent(session)) return
@@ -284,7 +277,7 @@ internal sealed class ClientSessionHolder(
          * the child, and the end of the connection fails nothing.
          */
         val failed = currentCoroutineContext().isActive &&
-            failSubagentTree(child, IllegalStateException("Failed to set up subagent session ${child.sessionId}", cause))
+            registry.failSubagentTree(child, IllegalStateException("Failed to set up subagent session ${child.sessionId}", cause))
         if (failed) {
             logger.error(cause) { "Failed to create the operations of subagent session ${child.sessionId}" }
         } else {

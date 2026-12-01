@@ -30,7 +30,7 @@ private val logger = KotlinLogging.logger {}
 internal class SubagentSessionHolder(
     sessionId: SessionId,
     val parent: ClientSessionHolder,
-) : ClientSessionHolder(sessionId, parent.protocol, parent.openingScope, parent.failSubagentTree) {
+) : ClientSessionHolder(sessionId, parent.registry) {
     /**
      * The state of this subagent's opening, which consumes its queue, with the session that the setup built. The state
      * that the first stop replaces decides who settles the holder.
@@ -106,13 +106,13 @@ internal class SubagentSessionHolder(
     }
 
     /**
-     * Stores the set-up [session] and starts the opening in [openingScope], unless the opening was stopped: then it
-     * closes [session] instead.
+     * Stores the set-up [session] and starts the opening in [ClientSessionRegistry.subagentOpeningScope], unless the
+     * opening was stopped: then it closes [session] instead.
      *
      * @throws IllegalStateException if a session was already set up
      */
     fun startOpening(session: ClientSubagentSession) {
-        val job = openingScope.launch(start = CoroutineStart.LAZY) { runOpening() }
+        val job = registry.subagentOpeningScope.launch(start = CoroutineStart.LAZY) { runOpening() }
         val before = try {
             opening.getAndUpdate {
                 when (it) {
@@ -224,7 +224,7 @@ internal class SubagentSessionHolder(
      * [caught] comes from that, even if wrapped, and is only logged.
      */
     private suspend fun failOpeningUnlessStopped(caught: Throwable, failure: Throwable, message: String) {
-        if (currentCoroutineContext().isActive && failSubagentTree(this, failure)) {
+        if (currentCoroutineContext().isActive && registry.failSubagentTree(this, failure)) {
             logger.error(caught) { message }
         } else {
             logger.debug(caught) { "$message after its opening was stopped" }

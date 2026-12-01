@@ -87,7 +87,6 @@ public class Client(
         sessionResponse: AcpCreatedSessionResponse,
     ): ClientSessionImpl = ClientSessionImpl(
         this, sessionId, sessionParameters, operations, sessionResponse, protocol,
-        closeSession = { meta -> closeSession(sessionHolder, CloseSessionRequest(sessionId, meta)) },
         holder = sessionHolder,
     )
 
@@ -95,8 +94,10 @@ public class Client(
      * Closes the root of [sessionHolder] with [request], unless it was closed or failed to open, and removes its tree
      * after a successful answer. A success detaches the tree in the response hook, so no later message reaches it, and
      * the call then settles it, even if it ends with a cancellation after the hook ran.
+     *
+     * The caller must pass a [request] for the id of [sessionHolder].
      */
-    private suspend fun closeSession(sessionHolder: RootSessionHolder, request: CloseSessionRequest): CloseSessionResponse {
+    internal suspend fun closeSession(sessionHolder: RootSessionHolder, request: CloseSessionRequest): CloseSessionResponse {
         when (sessions.closeTarget(sessionHolder)) {
             ClientSessionRegistry.CloseTarget.OPEN -> {}
             ClientSessionRegistry.CloseTarget.FAILED -> error("Session ${request.sessionId} failed to open and can't be closed")

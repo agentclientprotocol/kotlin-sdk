@@ -101,6 +101,8 @@ Avoid dependency cycles and upward dependencies. Lower layers must not depend on
 
 Pass dependencies explicitly. In common code (`protocol`, `transport`, `util`, `:acp-model`, the Ktor modules) and in the v2 runtimes, don't pass dependencies, hooks, or per-request state implicitly through the coroutine context, as a context element or a `currentCoroutineContext()` lookup. Use parameters, constructor arguments, or return values such as `RequestOutcome`. The v1 runtimes keep their existing context accessors, such as `clientSession`, for API compatibility; don't extend that pattern. Using the coroutine context for its own purposes, such as the job, the dispatcher, cancellation, or names, is fine.
 
+Within one runtime (`agent`, `client`, and their `internal` packages), a component reaches its owner through a direct reference, such as `Agent`, `Client` or `ClientSessionRegistry`, and calls its `internal` members. Don't pass the owner's methods in as lambdas. An owner member that its parts call checks its own rules and documents what the caller must do first. Function-typed parameters are for strategies and callbacks, and for every dependency of a lower layer on a runtime.
+
 ## Protocol Versions and Unstable APIs
 
 Stable ACP and protocol v2 coexist in this repository. Preserve their boundaries.

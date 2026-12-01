@@ -196,7 +196,7 @@ class ClientSessionHolderTest {
         assertFalse(holder.queueOpened(response))
     }
 
-    private fun holder() = RootSessionHolder(SessionId("session"), protocol, scope, { _, _ -> true })
+    private fun holder() = RootSessionHolder(SessionId("session"), ClientSessionRegistry(null, protocol, scope))
 
     private class RecordingOperations(
         private val beforeEach: suspend (SessionUpdate) -> Unit = {},

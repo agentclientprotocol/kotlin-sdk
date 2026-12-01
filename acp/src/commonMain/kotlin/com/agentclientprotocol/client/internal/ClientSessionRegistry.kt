@@ -41,13 +41,14 @@ private val logger = KotlinLogging.logger {}
  * map records.
  *
  * @param globalSessionUpdateHandler receives the updates for sessions that this client is not connected to
- * @param protocol the connection, for the subagents' `session/cancel`
- * @param subagentScope the scope of the subagents' openings, which belongs to the connection
+ * @property protocol the connection, for the subagents' `session/cancel`
+ * @property subagentOpeningScope the connection's scope for the subagents' openings, so they don't run on the handler
+ * thread
  */
 internal class ClientSessionRegistry(
     private val globalSessionUpdateHandler: GlobalSessionUpdateHandler?,
-    private val protocol: Protocol,
-    private val subagentScope: CoroutineScope,
+    val protocol: Protocol,
+    val subagentOpeningScope: CoroutineScope,
 ) {
     /**
      * One run of [withOpeningCall]. Its identity is all it has: a root's state records it, and a claim needs it
@@ -227,7 +228,7 @@ internal class ClientSessionRegistry(
      * A root holder for [sessionId], built at most once however often an update that adds it reruns.
      */
     private fun speculativeHolder(sessionId: SessionId): Lazy<RootSessionHolder> =
-        lazy(LazyThreadSafetyMode.NONE) { RootSessionHolder(sessionId, protocol, subagentScope, ::failSubagentTree) }
+        lazy(LazyThreadSafetyMode.NONE) { RootSessionHolder(sessionId, this) }
 
     /**
      * Returns the subagent [id] registered under [parent], failed or not, or `null`.

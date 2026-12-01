@@ -3,6 +3,7 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.internal.ClientSessionHolder
 import com.agentclientprotocol.client.internal.ClientSessionImpl
+import com.agentclientprotocol.client.internal.ClientSessionRegistry
 import com.agentclientprotocol.client.internal.RootSessionHolder
 import com.agentclientprotocol.client.internal.SubagentSessionHolder
 import com.agentclientprotocol.client.internal.deliverUpdate
@@ -12,7 +13,6 @@ import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CancelNotification
-import com.agentclientprotocol.model.CloseSessionResponse
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.PermissionOption
@@ -151,6 +151,7 @@ class ClientSubagentSessionTest {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val transport = FrameRecordingTransport()
     private val protocol = Protocol(scope, transport).also { it.start() }
+    private val registry = ClientSessionRegistry(null, protocol, scope)
 
     private val rootCwd = "/root"
     private val rootDirectories = listOf("/root/extra")
@@ -715,7 +716,7 @@ class ClientSubagentSessionTest {
 
     private data class Child(val holder: SubagentSessionHolder, val session: ClientSubagentSession)
 
-    private fun rootHolder() = RootSessionHolder(SessionId("root"), protocol, scope, { _, _ -> true })
+    private fun rootHolder() = RootSessionHolder(SessionId("root"), registry)
 
     private fun rootSession(holder: RootSessionHolder, parameters: SessionCreationParameters) = ClientSessionImpl(
         client = Client(protocol),
@@ -724,7 +725,6 @@ class ClientSubagentSessionTest {
         operations = NoOperations,
         createdResponse = NewSessionResponse(SessionId("root")),
         protocol = protocol,
-        closeSession = { CloseSessionResponse() },
         holder = holder,
     )
 }

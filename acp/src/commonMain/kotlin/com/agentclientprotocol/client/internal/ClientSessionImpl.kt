@@ -26,11 +26,9 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * The root session of the client.
- *
- * @param closeSession closes the session with the given `_meta`, as [Client] does it for [holder]
  */
 internal class ClientSessionImpl(
-    // Kept only to implement the deprecated getter.
+    // The session's owner, which also implements the deprecated getter. Make it private when the getter goes.
     @Suppress("OVERRIDE_DEPRECATION")
     override val client: Client,
     override val sessionId: SessionId,
@@ -38,7 +36,6 @@ internal class ClientSessionImpl(
     override val operations: ClientSessionOperations,
     private val createdResponse: AcpCreatedSessionResponse,
     private val protocol: Protocol,
-    private val closeSession: suspend (JsonElement?) -> CloseSessionResponse,
     private val holder: RootSessionHolder,
 ) : ClientSession {
 
@@ -118,7 +115,8 @@ internal class ClientSessionImpl(
         }
     }
 
-    override suspend fun close(_meta: JsonElement?): CloseSessionResponse = closeSession(_meta)
+    override suspend fun close(_meta: JsonElement?): CloseSessionResponse =
+        client.closeSession(holder, CloseSessionRequest(sessionId, _meta))
 
     @UnstableApi
     override val subagents: List<ClientSubagentSession>

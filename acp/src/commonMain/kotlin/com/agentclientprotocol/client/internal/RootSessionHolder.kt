@@ -12,9 +12,7 @@ import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpCreatedSessionResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionUpdate
-import com.agentclientprotocol.protocol.Protocol
 import kotlinx.atomicfu.atomic
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -24,10 +22,8 @@ import kotlinx.coroutines.ensureActive
  */
 internal class RootSessionHolder(
     sessionId: SessionId,
-    protocol: Protocol,
-    openingScope: CoroutineScope,
-    failSubagentTree: suspend (SubagentSessionHolder, Throwable) -> Boolean,
-) : ClientSessionHolder(sessionId, protocol, openingScope, failSubagentTree) {
+    registry: ClientSessionRegistry,
+) : ClientSessionHolder(sessionId, registry) {
     /**
      * The opening call that claimed a root's holder.
      *

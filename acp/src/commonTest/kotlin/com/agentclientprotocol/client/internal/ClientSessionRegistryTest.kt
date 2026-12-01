@@ -8,7 +8,6 @@ import com.agentclientprotocol.client.internal.SubagentSessionHolder.OpeningStat
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
-import com.agentclientprotocol.model.CloseSessionResponse
 import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.LoadSessionResponse
 import com.agentclientprotocol.model.PermissionOption
@@ -146,7 +145,7 @@ class ClientSessionRegistryTest {
     @Test
     fun `only an answered root is marked closing and a second close keeps the mark`() = runTest {
         // A holder that owns no id, as after its tree was removed, takes no mark and passes.
-        registry.markClosing(RootSessionHolder(SessionId("unowned"), protocol, scope, { _, _ -> true }))
+        registry.markClosing(RootSessionHolder(SessionId("unowned"), registry))
 
         registry.withOpeningCall { call ->
             val rootHolder = registry.claimBeforeRequest(call, root, replayRequested = true, parameters)
@@ -236,7 +235,7 @@ class ClientSessionRegistryTest {
             assertTrue(created.appliesHeldState)
             assertEquals("/root", created.sessionCwd())
         }
-        assertFalse(registry.markOpened(RootSessionHolder(root, protocol, scope, { _, _ -> true }), LoadSessionResponse()), "an answer without a claim")
+        assertFalse(registry.markOpened(RootSessionHolder(root, registry), LoadSessionResponse()), "an answer without a claim")
     }
 
     @Test
@@ -338,7 +337,9 @@ class ClientSessionRegistryTest {
 
     @Test
     fun `an opening starts once and stopping it returns the running one`() = runTest {
-        val holder = SubagentSessionHolder(child, RootSessionHolder(root, protocol, this, { _, _ -> true }))
+        // A registry whose subagents' openings run on this test's scheduler.
+        val localRegistry = ClientSessionRegistry(null, protocol, this)
+        val holder = SubagentSessionHolder(child, RootSessionHolder(root, localRegistry))
         val session = ClientSubagentSession(holder, Recorder(), protocol)
         holder.startOpening(session)
         runCurrent()
@@ -776,7 +777,6 @@ class ClientSessionRegistryTest {
             operations = rootOperations,
             createdResponse = LoadSessionResponse(),
             protocol = protocol,
-            closeSession = { CloseSessionResponse() },
             holder = rootHolder,
         )
         rootHolder.completeOpening(rootSession, rootHolder.drainHistory(rootSession))
