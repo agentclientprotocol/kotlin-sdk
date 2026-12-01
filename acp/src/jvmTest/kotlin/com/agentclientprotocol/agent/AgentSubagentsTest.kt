@@ -86,6 +86,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -119,6 +120,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
@@ -1988,7 +1990,7 @@ class AgentSubagentsTest {
         assertIs<JsonRpcErrorResponse>(failed.last())
         assertNull(f.agent.subagentOrNull(childId))
         assertNull(f.agent.subagentOrNull(grandchildId))
-        assertFailsWith<IllegalStateException> { child.client.notify(text("late")) }
+        assertSendFailsPromptly { child.client.notify(text("late")) }
         assertFailsWith<IllegalStateException> { failingSubagents.announce(siblingId, { TestSubagent() }) }
 
         val retried = RootSession(loadedId)
@@ -2031,7 +2033,7 @@ class AgentSubagentsTest {
         assertEquals(2, failed.size, "$failed")
         assertIs<JsonRpcErrorResponse>(failed.last())
         assertNull(f.agent.subagentOrNull(childId))
-        assertFailsWith<IllegalStateException> { child.client.notify(text("late")) }
+        assertSendFailsPromptly { child.client.notify(text("late")) }
         assertIs<JsonRpcErrorResponse>(
             f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
         )
@@ -2404,7 +2406,7 @@ class AgentSubagentsTest {
         assertNull(f.agent.subagentOrNull(grandchildId))
         oldTree.awaitStopped()
         for (context in listOf(oldTree.child, oldTree.grandchild, newChild)) {
-            assertFailsWith<IllegalStateException> { context.client.notify(text("late")) }
+            assertSendFailsPromptly { context.client.notify(text("late")) }
         }
         assertIs<JsonRpcErrorResponse>(
             f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
@@ -2807,6 +2809,17 @@ class AgentSubagentsTest {
             f.request(AcpMethod.AgentMethods.V1.SessionPrompt, PromptRequest(loadedId, listOf(ContentBlock.Text("go"))))
         )
         f.assertNothingMoreSent()
+    }
+
+    /**
+     * Asserts that [send] fails with [IllegalStateException] in time. A child's send under a root opened by
+     * `session/load` passes the root's replay window and may wait for it to close, so a window left open fails the test
+     * here instead of hanging it.
+     */
+    private suspend fun assertSendFailsPromptly(send: suspend () -> Unit) {
+        // Outside assertFailsWith, which would accept the timeout: it is an IllegalStateException too.
+        withTimeoutOrNull(5.seconds) { assertFailsWith<IllegalStateException> { send() } }
+            ?: fail("The send did not fail within 5 seconds: it is waiting, such as for a replay window to close")
     }
 
     private val probeId = SessionId("probe")
