@@ -64,12 +64,15 @@ programmers on `opus`
   `ReplayWindowTest` kept, `check` green.
 - S4 client commonTest — `307531d` — −622 net (new `client/internal/ClientTestSupport.kt`), mutation-checked
   `2beda46`/`9395c5d`/`0fde14d`, CSRT 146 kept for S5, `check` green.
+- S5A Option H prep — `c82ca99` — 3 unused imports dropped from `ClientSessionOperations.kt`; the `9f0220d`
+  unknown-session test moved to new `ClientUnknownSessionRequestTest` (+ Stdio/WebSocket). The
+  `ClientPermissionCancellationTest` test stays: it passes on master's client (`e1af69a` changed no behavior).
+- S5B client jvmTest — `8dc52e6` — −804 net, new `RootOpening.kt`, `check` green. C390 merged away: it didn't catch
+  the `537da3e` shape even before (mutation check), so no detection lost.
+- Cleanup total `31de2ec..8dc52e6`: +2282 −4691 (−2.4k net), all pushed.
 
 ## Next
-- Cleanup slices, in order: S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
-  change in S4, or keep CSRT 146 until S5). S5's split-only moves from the audit are dropped (not needed); S5 does the
-  Option H branch prep instead.
-- Then the re-sized PR plan for sign-off.
+- Re-size the layers at `8dc52e6` (layering researcher), then the PR plan for the user's sign-off.
 
 ## Open questions (waiting on the user)
 - None.
