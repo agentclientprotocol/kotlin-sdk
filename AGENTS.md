@@ -207,6 +207,12 @@ Use blank lines to separate distinct logical steps inside a function or code blo
 
 Do not add a blank line after every statement. Short, closely related steps should stay together when separating them would inflate the code without improving readability.
 
+### File layout
+
+- One concern per file, named after its main declaration. Helpers live with what they serve: private declarations, parameter and result types, and extensions. Coroutine-context elements and their accessors live with the family's base.
+- A file with several top-level declarations stays under about 400 lines. A single component may be as long as it needs.
+- For a class with subclasses, either its whole subtree is in its file, or each direct subclass gets its own file, and its own subtree follows the same rule. Keep the subtree together while it fits the length limit. Nested subclasses are in the base's file by definition. Siblings that share one concern may share a file named after that concern.
+
 ## Comments and KDoc
 
 Comments should explain intent, constraints, protocol requirements, lifecycle subtleties, or non-obvious tradeoffs.
@@ -249,6 +255,16 @@ Never use:
 ```
 
 Keep KDoc focused on the public contract. Document parameters, results, exceptions, cancellation, ownership, or lifecycle semantics when they are not evident from the signature.
+
+### Public versus internal documentation
+
+How much a KDoc says depends on who reads it:
+
+- A public declaration may have a detailed KDoc when it documents the contract and explains non-obvious behavior.
+- An internal or private declaration, including everything in an `internal` package, gets a few short sentences: why it exists and what it does. Leave the rest to the code: its names and structure.
+- Explain a non-obvious implementation detail inline, at the line it concerns, in as few words as possible. Do not collect such details in the KDoc above.
+
+In every comment, drop what a reader would not get wrong without it: restatements of the code, "see [X]" chains that only point at other documentation, and invariants already stated in another KDoc or in "Runtime and Lifecycle Rules". If a shorter comment leaves the code unclear, prefer a clearer name, condition, or extraction over a longer comment.
 
 ### Where property and parameter documentation goes
 
