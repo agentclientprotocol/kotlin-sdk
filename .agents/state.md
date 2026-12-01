@@ -58,9 +58,11 @@ programmers on `opus`
 
 ## Done (test cleanup)
 - S1 model+protocol tests — `b5d7e82` — −166 net, `check` green.
+- S2 integration+samples tests — `2ee3083` — −496 net, `check` green. Sample runs computed once (X-S1; one broken run
+  fails all 12 sample tests, revertible). Later slices must keep the covers S2 relied on (listed in S3/S4/S5 briefs).
 
 ## Next
-- Cleanup slices, in order: S2 integration+samples tests · S3 agent tests (+ grant test) ·
+- Cleanup slices, in order: S3 agent tests (+ grant test) ·
   S4 client commonTest · S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
   change in S4, or keep CSRT 146 until S5). S5's split-only moves from the audit are dropped (not needed); S5 does the
   Option H branch prep instead.
