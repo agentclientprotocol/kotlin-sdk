@@ -72,7 +72,8 @@ programmers on `opus`
 - Cleanup total `31de2ec..8dc52e6`: +2282 −4691 (−2.4k net), all pushed.
 
 ## Next
-- Re-size the layers at `8dc52e6` (layering researcher), then the PR plan for the user's sign-off.
+- Final layer plan at `8dc52e6`: `.agents/research/stack-layering.md` top section (L0–L11). Waiting for the
+  user's sign-off; then build the layer branches bottom-up, `check` each, verify the top is identical.
 
 ## Open questions (waiting on the user)
-- None.
+- Sign-off on the L0–L11 plan; `AgentSubagentsTest` in L7 or its own PR; L9+L10 merged; branch names.
