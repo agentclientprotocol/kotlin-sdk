@@ -582,38 +582,33 @@ internal class ClientSessionRegistry(
      *
      * @return `false` if the opening of [child] was already completing or stopped, so this failed nothing
      */
-    suspend fun failSubagentTree(child: SubagentSessionHolder, cause: Throwable): Boolean = withContext(NonCancellable) {
-        // Only the stop that settles a subagent's opening may fail its holder, so two failures never drain one queue.
-        if (!stopOpening(child)) return@withContext false
-        failTree(child, cause)
-        true
-    }
+    suspend fun failSubagentTree(child: SubagentSessionHolder, cause: Throwable): Boolean =
+        withContext(NonCancellable) { failTree(child, cause) }
 
     /**
      * Fails [failing] and every subagent below it, parent first, and hands their queues to [globalSessionUpdateHandler].
      * The caller must run this under [NonCancellable].
+     *
+     * @return `false` if [failing] is a subagent whose opening was already completing or stopped, so this failed
+     * nothing, with its subtree
      */
-    private suspend fun failTree(failing: ClientSessionHolder, reason: Throwable) {
+    private suspend fun failTree(failing: ClientSessionHolder, reason: Throwable): Boolean {
+        if (failing is SubagentSessionHolder) {
+            val replaced = failing.markOpeningStopped()
+            // Not joined: the caller must not wait for the app's `notify`.
+            if (replaced is OpeningState.Running) replaced.job.cancel()
+            // Only the stop that settles the opening may fail the holder, so two failures never drain one queue.
+            if (!stopSettles(replaced)) return false
+        }
+
         // A holder outside the map needs no mark: its root's entry is gone, so nothing registers under it.
         val before = _sessions.getAndUpdate { it.withFailed(failing) }
-        val children = before.childrenOf(failing)
         failing.sealSubagents()
         failHolder(failing, reason)
-        for (child in children) {
-            // Skipped with its subtree: its opening completes it, or an earlier stop settles it.
-            if (!stopOpening(child)) continue
+        for (child in before.childrenOf(failing)) {
             failTree(child, IllegalStateException("Session ${failing.sessionId}, the parent of subagent session ${child.sessionId}, failed", reason))
         }
-    }
-
-    /**
-     * Stops the opening of [holder], cancelling it if it runs, and returns whether the caller must now fail the holder.
-     */
-    private fun stopOpening(holder: SubagentSessionHolder): Boolean {
-        val replaced = holder.markOpeningStopped()
-        // Not joined: the caller must not wait for the app's `notify`.
-        if (replaced is OpeningState.Running) replaced.job.cancel()
-        return stopSettles(replaced)
+        return true
     }
 
     /**
