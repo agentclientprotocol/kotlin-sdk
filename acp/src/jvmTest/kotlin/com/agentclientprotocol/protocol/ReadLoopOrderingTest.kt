@@ -14,8 +14,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -59,6 +61,23 @@ class ReadLoopOrderingTest {
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             tasks.trySend(block).getOrThrow()
+        }
+
+        /**
+         * Runs the tasks queued so far and those they queue themselves.
+         */
+        fun runQueued() {
+            while (true) (tasks.tryReceive().getOrNull() ?: return).run()
+        }
+
+        /**
+         * Runs held tasks until [transport] has sent a frame, and returns it.
+         */
+        suspend fun runUntilSent(transport: FrameTransport): TransportFrame {
+            while (true) {
+                transport.sent.tryReceive().getOrNull()?.let { return it }
+                tasks.receive().run()
+            }
         }
     }
 
@@ -147,9 +166,46 @@ class ReadLoopOrderingTest {
         transport.receive(success(request.id, JsonPrimitive("late")))
         call.join()
 
-        // The call still ends cancelled, so its caller must undo what the hook did.
+        // The call still ends cancelled, so its caller must undo or complete what the hook did.
         assertTrue(call.isCancelled)
         assertEquals(listOf<JsonElement>(JsonPrimitive("late")), observed.toList())
+    }
+
+    @Test
+    fun aCancelledCallWhoseGracefulWaitEndsWhileTheReadLoopRunsItsHookEndsOnlyAfterTheHook() = test(
+        // Short, so the graceful wait times out while the read loop holds the response in the hook.
+        ProtocolOptions(gracefulRequestCancellationTimeout = 1.milliseconds)
+    ) { protocol, transport ->
+        val caller = HeldDispatcher()
+        val hookEntered = CompletableDeferred<Unit>()
+        val releaseHook = CountDownLatch(1)
+        val hookFinished = atomic(false)
+        val call = async(caller) {
+            protocol.sendRequestRaw(method.methodName, null, null) {
+                hookEntered.complete(Unit)
+                releaseHook.await()
+                hookFinished.value = true
+            }
+        }
+        val request = caller.runUntilSent(transport).request()
+        call.cancel()
+        val cancel = assertIs<JsonRpcNotification>(assertIs<TransportFrame.Single>(caller.runUntilSent(transport)).message)
+        assertEquals(AcpMethod.MetaMethods.CancelRequest.methodName, cancel.method)
+
+        transport.receive(success(request.id))
+        hookEntered.await()
+        try {
+            // The caller resumes from the timeout of its graceful wait while the read loop is still in the hook.
+            caller.tasks.receive().run()
+            caller.runQueued()
+            assertFalse(call.isCompleted, "the call waits for the hook of the response it lost to the read loop")
+        } finally {
+            releaseHook.countDown()
+        }
+
+        while (!call.isCompleted) caller.tasks.receive().run()
+        assertTrue(call.isCancelled)
+        assertTrue(hookFinished.value)
     }
 
     @Test

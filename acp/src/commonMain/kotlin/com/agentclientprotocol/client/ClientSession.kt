@@ -72,8 +72,10 @@ public interface ClientSession : BaseClientSession {
      *
      * ### After a successful response
      *
-     * Closing a session closes all its subagents with it. After a successful response, and before this function
-     * returns, the client drops the whole tree:
+     * Closing a session closes all its subagents with it. When a success response arrives, before the client handles
+     * any later message of the agent, it drops the whole tree, and it closes the subagents before this function
+     * returns. A `-32002` answer, which also counts as a success (see "Errors"), drops the tree only when this call
+     * resumes, so updates that the client handles in between still reach it. After the tree is dropped:
      * - later updates for its session ids go to the [GlobalSessionUpdateHandler], and the agent's requests for them
      *   fail;
      * - a subagent that hasn't finished opening fails, so its waiting requests fail too;
@@ -81,7 +83,7 @@ public interface ClientSession : BaseClientSession {
      *   [ClientSubagentSession.canCancel] is `false` and its [ClientSubagentSession.cancel] throws;
      * - the [subagents] lists stay as they were.
      *
-     * Nothing that arrives after the response reaches the subagents. A call to them in progress when the response
+     * Nothing that arrives after a success response reaches the subagents. A call to them in progress when the response
      * arrives, and the delivery of an update that arrived before the response and waits behind such a call, can still
      * run after this function returns, as for [operations].
      *
@@ -98,6 +100,14 @@ public interface ClientSession : BaseClientSession {
      * An answer with `-32002` (resource not found) means the agent no longer knows the session, so it counts as a
      * successful close, as ACP asks: the tree is removed and this function returns an empty [CloseSessionResponse].
      * Any other error is thrown, and nothing is removed.
+     *
+     * ### Cancellation
+     *
+     * If the caller is cancelled while it waits for the response, the client sends `$/cancel_request` and waits a
+     * bounded time, [com.agentclientprotocol.protocol.ProtocolOptions.gracefulRequestCancellationTimeout], for the
+     * agent's answer. If a success response arrives within that time, the tree is removed as above, and this
+     * function then throws [kotlinx.coroutines.CancellationException]. A success response that arrives later, or an
+     * error, `-32002` included, removes nothing, and the session can be closed again.
      *
      * ### Repeated and stale calls
      *

@@ -181,10 +181,11 @@ public class Protocol(
      *
      * [onResponse] runs in the read loop, before this call returns and before the next incoming message, so it sees
      * where the response falls among the notifications. It doesn't run for an error, a closed protocol or a response
-     * that arrives after this call has returned. It may have run for a call that then ends with [CancellationException],
-     * also for a response that arrives while a cancelled call waits for the counterpart's answer, so the caller's failure
-     * path must undo it. It must not suspend, block or throw, since every message of the connection waits for it; a
-     * hook that throws is only logged.
+     * that arrives after this call has returned, and when it runs, it has finished before this call returns or
+     * throws. It may have run for a call that then ends with [CancellationException], also for a response that arrives
+     * while a cancelled call waits for the counterpart's answer, so the caller's failure path must undo or complete
+     * what it did. It must not suspend, block or throw, since every message of the connection waits for it; a hook
+     * that throws is only logged.
      */
     internal suspend fun sendRequestRaw(
         method: MethodName,
@@ -213,30 +214,43 @@ public class Protocol(
         } catch (ce: CancellationException) {
             logger.trace(ce) { "Request cancelled on this side. Sending CancelRequest notification." }
             withContext(NonCancellable) {
-                if (!protocolJob.isActive) return@withContext
+                cancelRequestGracefully(requestId, response)
 
-                val cancellationSent = runCatching {
-                    AcpMethod.MetaMethods.CancelRequest(this@Protocol, CancelRequestNotification(requestId.id))
-                }.isSuccess
-                if (!cancellationSent) return@withContext
-
-                // Wait a bounded time for the counterpart's answer, which is usually `-32800`; any outcome ends the wait.
-                if (!response.isCancelled) {
-                    val answer = runCatching { withTimeoutOrNull(options.gracefulRequestCancellationTimeout) { response.await() } }
-                    val error = answer.exceptionOrNull()?.let { if (it is JsonRpcException) it.toProtocolException() else it }
-                    if (error == null || error is AcpRequestCancelledException || error is CancellationException) {
-                        logger.trace(error) { "Graceful cancellation of request $requestId ended with $answer" }
-                    } else {
-                        logger.warn(error) { "Unexpected error while waiting for graceful cancellation response for request: $requestId" }
-                    }
-                    response.cancel()
-                }
+                /*
+                 * Whoever removes the pending request owns the response.
+                 * If the read loop took it, it may still be running the hook, and it completes the response right
+                 * after, so wait for that. Otherwise this call took it, so no hook can run anymore, and the response
+                 * is cancelled here.
+                 */
+                val owned = requestId in pendingOutgoingRequests.getAndUpdate { it.remove(requestId) }
+                if (owned) response.cancel() else runCatching { response.await() }
             }
 
             throw ce
         }
         finally {
             pendingOutgoingRequests.update { it.remove(requestId) }
+        }
+    }
+
+    /**
+     * Sends `$/cancel_request` for the cancelled request [requestId], then waits a bounded time for the counterpart's
+     * answer, which is usually `-32800`; any outcome ends the wait.
+     */
+    private suspend fun cancelRequestGracefully(requestId: OutgoingRequestId, response: Deferred<JsonElement>) {
+        if (!protocolJob.isActive) return
+
+        val cancellationSent = runCatching {
+            AcpMethod.MetaMethods.CancelRequest(this, CancelRequestNotification(requestId.id))
+        }.isSuccess
+        if (!cancellationSent || response.isCancelled) return
+
+        val answer = runCatching { withTimeoutOrNull(options.gracefulRequestCancellationTimeout) { response.await() } }
+        val error = answer.exceptionOrNull()?.let { if (it is JsonRpcException) it.toProtocolException() else it }
+        if (error == null || error is AcpRequestCancelledException || error is CancellationException) {
+            logger.trace(error) { "Graceful cancellation of request $requestId ended with $answer" }
+        } else {
+            logger.warn(error) { "Unexpected error while waiting for graceful cancellation response for request: $requestId" }
         }
     }
 

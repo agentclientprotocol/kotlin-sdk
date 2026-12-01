@@ -36,8 +36,9 @@ internal class ElicitationSessionStore(
 
     fun remove(elicitationId: ElicitationId): SessionId? = entries.getAndUpdate { it.remove(elicitationId) }[elicitationId]
 
-    fun removeBySession(sessionId: SessionId) {
-        entries.update { map -> map.mutate { it.values.removeAll { value -> value == sessionId } } }
+    fun removeBySessions(sessionIds: Set<SessionId>) {
+        if (sessionIds.isEmpty()) return
+        entries.update { map -> map.mutate { it.values.removeAll { value -> value in sessionIds } } }
     }
 
     companion object {

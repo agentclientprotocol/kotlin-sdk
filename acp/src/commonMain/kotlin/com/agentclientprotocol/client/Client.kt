@@ -15,6 +15,7 @@ import com.agentclientprotocol.common.*
 import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.*
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.util.PaginatedResponseToFlowAdapter
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
@@ -86,22 +87,60 @@ public class Client(
         sessionResponse: AcpCreatedSessionResponse,
     ): ClientSessionImpl = ClientSessionImpl(
         this, sessionId, sessionParameters, operations, sessionResponse, protocol,
-        closeTarget = { sessions.closeTarget(sessionHolder) },
-        markClosing = { sessions.markClosing(sessionHolder) },
-        onClosed = { removeClosedSession(sessionHolder) },
+        closeSession = { meta -> closeSession(sessionHolder, CloseSessionRequest(sessionId, meta)) },
         holder = sessionHolder,
     )
 
     /**
-     * Removes the closed root's tree and the elicitation entries of the ids removed with it, so a later session of
-     * such an id keeps its own.
+     * Closes the root of [sessionHolder] with [request], unless it was closed or failed to open, and removes its tree
+     * after a successful answer. A success detaches the tree in the response hook, so no later message reaches it, and
+     * the call then settles it, even if it ends with a cancellation after the hook ran.
      */
-    private suspend fun removeClosedSession(sessionHolder: RootSessionHolder) {
-        val removed = sessions.removeSessionTree(sessionHolder)
-        for (id in removed) {
-            @OptIn(UnstableApi::class)
-            _elicitationToSession.removeBySession(id)
+    private suspend fun closeSession(sessionHolder: RootSessionHolder, request: CloseSessionRequest): CloseSessionResponse {
+        when (sessions.closeTarget(sessionHolder)) {
+            ClientSessionRegistry.CloseTarget.OPEN -> {}
+            ClientSessionRegistry.CloseTarget.FAILED -> error("Session ${request.sessionId} failed to open and can't be closed")
+            ClientSessionRegistry.CloseTarget.CLOSED -> return CloseSessionResponse()
         }
+
+        /*
+         * Answer before waiting for the response: an agent whose close waits for its work to end, a subagent's
+         * included, would otherwise wait for the permission answer while the client waits for the close response.
+         */
+        sessions.markClosing(sessionHolder)
+
+        var detached: ClientSessionRegistry.DetachedTree? = null
+        try {
+            /*
+             * The hook also runs for an answer that arrives while a cancelled call waits for the agent's answer to its
+             * cancel: the agent has closed the session then, so the failure path finishes the removal instead of
+             * undoing it.
+             */
+            return protocol.sendRequest(
+                AcpMethod.AgentMethods.V1.SessionClose, request,
+                onResponse = { detached = detachClosedSession(sessionHolder) })
+        } catch (e: JsonRpcException) {
+            /*
+             * ACP asks the client to treat `-32002` as a successful close:
+             * https://agentclientprotocol.com/protocol/v1/session-setup#closing-active-sessions
+             */
+            if (e.code != JsonRpcErrorCode.RESOURCE_NOT_FOUND.code) throw e
+            detached = detachClosedSession(sessionHolder)
+            return CloseSessionResponse()
+        } finally {
+            detached?.let { sessions.settleSessionTree(it) }
+        }
+    }
+
+    /**
+     * Detaches the closed root's tree and removes the elicitation entries of the ids removed with it, so a later
+     * session of such an id keeps its own. It doesn't suspend, so the close's response hook can run it.
+     */
+    private fun detachClosedSession(sessionHolder: RootSessionHolder): ClientSessionRegistry.DetachedTree {
+        val detached = sessions.detachSessionTree(sessionHolder)
+        @OptIn(UnstableApi::class)
+        _elicitationToSession.removeBySessions(detached.removedIds)
+        return detached
     }
 
     @OptIn(UnstableApi::class)

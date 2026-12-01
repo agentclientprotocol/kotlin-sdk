@@ -3,7 +3,6 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.internal.ClientSessionHolder
 import com.agentclientprotocol.client.internal.ClientSessionImpl
-import com.agentclientprotocol.client.internal.ClientSessionRegistry
 import com.agentclientprotocol.client.internal.RootSessionHolder
 import com.agentclientprotocol.client.internal.SubagentSessionHolder
 import com.agentclientprotocol.client.internal.deliverUpdate
@@ -13,6 +12,7 @@ import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CancelNotification
+import com.agentclientprotocol.model.CloseSessionResponse
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.PermissionOption
@@ -724,9 +724,7 @@ class ClientSubagentSessionTest {
         operations = NoOperations,
         createdResponse = NewSessionResponse(SessionId("root")),
         protocol = protocol,
-        closeTarget = { ClientSessionRegistry.CloseTarget.OPEN },
-        markClosing = {},
-        onClosed = {},
+        closeSession = { CloseSessionResponse() },
         holder = holder,
     )
 }

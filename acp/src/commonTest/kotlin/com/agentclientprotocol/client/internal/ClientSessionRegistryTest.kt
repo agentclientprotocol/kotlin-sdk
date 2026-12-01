@@ -8,6 +8,7 @@ import com.agentclientprotocol.client.internal.SubagentSessionHolder.OpeningStat
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.SessionEvent
+import com.agentclientprotocol.model.CloseSessionResponse
 import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.LoadSessionResponse
 import com.agentclientprotocol.model.PermissionOption
@@ -309,8 +310,8 @@ class ClientSessionRegistryTest {
             val grandchildHolder = assertNotNull(registry.childOrNull(childHolder, grandchild))
             registry.deliverSessionUpdate(grandchild, text("grandchild-queued"), null)
 
-            assertEquals(setOf(root, child, grandchild), registry.removeSessionTree(rootHolder))
-            assertEquals(emptySet(), registry.removeSessionTree(rootHolder), "a removed tree is removed once")
+            assertEquals(setOf(root, child, grandchild), registry.removeTree(rootHolder))
+            assertEquals(emptySet(), registry.removeTree(rootHolder), "a removed tree is removed once")
 
             for (holder in listOf(childHolder, grandchildHolder)) {
                 assertEquals("Session ${holder.sessionId} closed", holder.session.getCompletionExceptionOrNull()?.message)
@@ -380,7 +381,7 @@ class ClientSessionRegistryTest {
             assertFalse(childHolder.session.isCompleted, "a stopped opening doesn't complete its holder")
 
             // The stop's caller settles the holder, so neither a later removal nor a later failure takes it over.
-            assertEquals(setOf(root, child), registry.removeSessionTree(rootHolder))
+            assertEquals(setOf(root, child), registry.removeTree(rootHolder))
             assertFalse(registry.failSubagentTree(childHolder, IllegalStateException("late failure")))
             assertFalse(childHolder.session.isCompleted)
             request.cancel()
@@ -431,7 +432,7 @@ class ClientSessionRegistryTest {
                  * The close cancels the opening and fails the holder, and its drain waits in the handler. The opening then
                  * runs, on its own scheduler, into the failure of its notify, while the close's drain is not done.
                  */
-                val closing = launch { drainingRegistry.removeSessionTree(rootHolder) }
+                val closing = launch { drainingRegistry.removeTree(rootHolder) }
                 runCurrent()
                 assertTrue(drainEntered.isCompleted)
                 openingScheduler.runCurrent()
@@ -517,7 +518,7 @@ class ClientSessionRegistryTest {
             openingScheduler.runCurrent()
             val session = assertIs<ClientSubagentSession>(childHolder.session.await())
 
-            assertEquals(setOf(root, child), registry.removeSessionTree(rootHolder))
+            assertEquals(setOf(root, child), registry.removeTree(rootHolder))
             assertSame(session, childHolder.session.getCompleted(), "the removal doesn't fail an opened subagent")
             assertClosed(session)
             assertSame(session, assertIs<OpeningState.Stopped>(childHolder.markOpeningStopped()).subagent)
@@ -775,14 +776,18 @@ class ClientSessionRegistryTest {
             operations = rootOperations,
             createdResponse = LoadSessionResponse(),
             protocol = protocol,
-            closeTarget = { ClientSessionRegistry.CloseTarget.OPEN },
-            markClosing = {},
-            onClosed = {},
+            closeSession = { CloseSessionResponse() },
             holder = rootHolder,
         )
         rootHolder.completeOpening(rootSession, rootHolder.drainHistory(rootSession))
         return rootHolder to childHolder
     }
+
+    /**
+     * Removes [root]'s tree as a successful close does, and returns the ids that left the session map.
+     */
+    private suspend fun ClientSessionRegistry.removeTree(root: RootSessionHolder): Set<SessionId> =
+        detachSessionTree(root).also { settleSessionTree(it) }.removedIds
 
     /**
      * Asserts that [id] left the session map, so an opening can claim it as a root: the probe's call then fails, which

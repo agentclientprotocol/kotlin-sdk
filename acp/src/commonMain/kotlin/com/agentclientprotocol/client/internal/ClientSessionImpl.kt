@@ -10,10 +10,8 @@ import com.agentclientprotocol.common.Event
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.*
-import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.invoke
-import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.channels.Channel
@@ -29,9 +27,7 @@ private val logger = KotlinLogging.logger {}
 /**
  * The root session of the client.
  *
- * @param closeTarget what a close of [holder] may do now
- * @param markClosing marks [holder] closing and answers its tree's permission requests with `cancelled`
- * @param onClosed removes the closed root's tree after a successful close
+ * @param closeSession closes the session with the given `_meta`, as [Client] does it for [holder]
  */
 internal class ClientSessionImpl(
     // Kept only to implement the deprecated getter.
@@ -42,9 +38,7 @@ internal class ClientSessionImpl(
     override val operations: ClientSessionOperations,
     private val createdResponse: AcpCreatedSessionResponse,
     private val protocol: Protocol,
-    private val closeTarget: () -> ClientSessionRegistry.CloseTarget,
-    private val markClosing: () -> Unit,
-    private val onClosed: suspend () -> Unit,
+    private val closeSession: suspend (JsonElement?) -> CloseSessionResponse,
     private val holder: RootSessionHolder,
 ) : ClientSession {
 
@@ -124,32 +118,7 @@ internal class ClientSessionImpl(
         }
     }
 
-    override suspend fun close(_meta: JsonElement?): CloseSessionResponse {
-        when (closeTarget()) {
-            ClientSessionRegistry.CloseTarget.OPEN -> {}
-            ClientSessionRegistry.CloseTarget.FAILED -> error("Session $sessionId failed to open and can't be closed")
-            ClientSessionRegistry.CloseTarget.CLOSED -> return CloseSessionResponse()
-        }
-
-        /*
-         * Answer before waiting for the response: an agent whose close waits for its work to end, a subagent's
-         * included, would otherwise wait for the permission answer while the client waits for the close response.
-         */
-        markClosing()
-
-        val response = try {
-            AcpMethod.AgentMethods.V1.SessionClose(protocol, CloseSessionRequest(sessionId, _meta))
-        } catch (e: JsonRpcException) {
-            /*
-             * ACP asks the client to treat `-32002` as a successful close:
-             * https://agentclientprotocol.com/protocol/v1/session-setup#closing-active-sessions
-             */
-            if (e.code != JsonRpcErrorCode.RESOURCE_NOT_FOUND.code) throw e
-            CloseSessionResponse()
-        }
-        onClosed()
-        return response
-    }
+    override suspend fun close(_meta: JsonElement?): CloseSessionResponse = closeSession(_meta)
 
     @UnstableApi
     override val subagents: List<ClientSubagentSession>

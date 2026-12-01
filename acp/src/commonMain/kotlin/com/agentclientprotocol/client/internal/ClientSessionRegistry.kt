@@ -289,36 +289,63 @@ internal class ClientSessionRegistry(
     }
 
     /**
-     * Removes [root] and every subagent below it after the agent answered its `session/close`, and closes the
-     * subagents. A second removal of [root] removes nothing from the map. The caller must have run [markClosing], which
-     * closes the tree's permissions.
+     * A closed root's tree that [detachSessionTree] took out of the session map, for [settleSessionTree] to close.
      *
-     * @return the ids that were removed from the session map
+     * @property removedIds the ids that left the session map
      */
-    suspend fun removeSessionTree(root: RootSessionHolder): Set<SessionId> {
+    class DetachedTree(
+        val removedIds: Set<SessionId>,
+        val subagentsBottomUp: List<StoppedSubagent>,
+    )
+
+    /**
+     * A subagent of a [DetachedTree], and the opening state that the detach's stop replaced.
+     */
+    class StoppedSubagent(val holder: SubagentSessionHolder, val replaced: OpeningState)
+
+    /**
+     * Removes [root] and every subagent below it from the session map after the agent answered its `session/close`,
+     * seals their lists and marks the subagents' openings stopped. It doesn't suspend, so the close's response hook can
+     * run it. A second call for [root] removes nothing. The caller must have run [markClosing], which closes the tree's
+     * permissions, and must pass the result to [settleSessionTree].
+     */
+    fun detachSessionTree(root: RootSessionHolder): DetachedTree {
         // A registration after this update sees the root gone.
         val before = _sessions.getAndUpdate { it.withoutTree(root) }
         val subagents = before.descendantsOf(root)
 
         root.sealSubagents()
         for (holder in subagents) holder.sealSubagents()
-        // Running openings are cancelled, not joined, so a subagent's `notify` may still run after this returns.
-        val mustFail = subagents.associateWith(::stopOpening)
+        val stopped = subagents.map { StoppedSubagent(it, it.markOpeningStopped()) }
+
+        val removedIds = buildSet {
+            if (before.owns(root)) add(root.sessionId)
+            subagents.mapTo(this) { it.sessionId }
+        }
+        return DetachedTree(removedIds, stopped.asReversed())
+    }
+
+    /**
+     * Cancels the openings that the detach of [tree] stopped, then closes its subagents, bottom-up, and fails those
+     * whose stop settled them.
+     */
+    suspend fun settleSessionTree(tree: DetachedTree) {
+        /*
+         * Cancelled here, not in the response hook: a close called from such an opening would otherwise lose its
+         * response to the cancellation. They are cancelled, not joined, so a subagent's `notify` may still run after
+         * the close returns.
+         */
+        for (subagent in tree.subagentsBottomUp) (subagent.replaced as? OpeningState.Running)?.job?.cancel()
 
         // The agent has already dropped the sessions, so finish even if the caller is cancelled.
-        return withContext(NonCancellable) {
-            val subagentsBottomUp = mustFail.entries.reversed()
-            for ((holder, mustFailHolder) in subagentsBottomUp) {
+        withContext(NonCancellable) {
+            for (subagent in tree.subagentsBottomUp) {
                 // Fail it only if this stop settled it; otherwise its opening or an earlier stop settles it.
-                if (mustFailHolder) {
-                    failHolder(holder, AcpExpectedError("Session ${holder.sessionId} closed"))
+                if (stopSettles(subagent.replaced)) {
+                    failHolder(subagent.holder, AcpExpectedError("Session ${subagent.holder.sessionId} closed"))
                 } else {
-                    holder.markClosed()
+                    subagent.holder.markClosed()
                 }
-            }
-            buildSet {
-                if (before.owns(root)) add(root.sessionId)
-                subagents.mapTo(this) { it.sessionId }
             }
         }
     }
@@ -581,16 +608,20 @@ internal class ClientSessionRegistry(
     /**
      * Stops the opening of [holder], cancelling it if it runs, and returns whether the caller must now fail the holder.
      */
-    private fun stopOpening(holder: SubagentSessionHolder): Boolean =
-        when (val replaced = holder.markOpeningStopped()) {
-            is OpeningState.Running -> {
-                // Not joined: the caller must not wait for the app's `notify`.
-                replaced.job.cancel()
-                true
-            }
-            OpeningState.NotStarted -> true
-            is OpeningState.Completing, is OpeningState.Stopped -> false
-        }
+    private fun stopOpening(holder: SubagentSessionHolder): Boolean {
+        val replaced = holder.markOpeningStopped()
+        // Not joined: the caller must not wait for the app's `notify`.
+        if (replaced is OpeningState.Running) replaced.job.cancel()
+        return stopSettles(replaced)
+    }
+
+    /**
+     * Whether the stop that replaced the opening state [replaced] must fail the holder.
+     */
+    private fun stopSettles(replaced: OpeningState): Boolean = when (replaced) {
+        is OpeningState.Running, OpeningState.NotStarted -> true
+        is OpeningState.Completing, is OpeningState.Stopped -> false
+    }
 
     /**
      * Fails [holder] alone and hands its queue to [globalSessionUpdateHandler]. The caller must have stopped a
