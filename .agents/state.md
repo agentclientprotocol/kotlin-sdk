@@ -8,7 +8,8 @@ mode: single · branch: eugenethedev/subagents (source of truth; test cleanup la
 programmers on `opus`
 
 ## Working style (user, final)
-- Never push unless asked. Commits carry no attribution or trailer lines.
+- Test-cleanup slices: commit each slice and push it to `origin/eugenethedev/subagents` (user, 2026-12-01).
+  Otherwise never push unless asked. Commits carry no attribution or trailer lines.
 - No `.agents/` references in code, tests, samples, docs or build scripts.
 - Don't trade a better design for our own test stability; tests get updated.
 - The orchestrator edits product files only when the user explicitly asks.
@@ -43,9 +44,17 @@ programmers on `opus`
 10. Subagents sample.
 + orchestration tooling PR.
 
+- Test cleanup: apply `.agents/research/test-audit-consolidated.md` (5 audits reconciled). User calls: keep
+  `ReplayWindowTest`; add a test for the grant restored when its `SubagentUpdate` send fails
+  (`SubagentSessionWrapper` ~343-352); drop the `markClosing`-unanswered and `markOpened`-unclaimed guard assertions;
+  don't remove master's tests (`ClientEarlySessionUpdatesTest` optional removals stay out).
+
 ## Next
-- Test audit running: reports `.agents/research/test-audit-*.md`.
-- Then programmer slices for the accepted findings, then the re-sized PR plan for sign-off.
+- Cleanup slices, in order: S1 model+protocol tests · S2 integration+samples tests · S3 agent tests (+ grant test) ·
+  S4 client commonTest · S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
+  change in S4, or keep CSRT 146 until S5). S5's split-only moves wait for `.agents/research/stack-layering.md`
+  (researcher running).
+- Then the re-sized PR plan for sign-off.
 
 ## Open questions (waiting on the user)
 - None.
