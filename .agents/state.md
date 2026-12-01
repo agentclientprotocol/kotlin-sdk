@@ -62,10 +62,11 @@ programmers on `opus`
   fails all 12 sample tests, revertible). Later slices must keep the covers S2 relied on (listed in S3/S4/S5 briefs).
 - S3 agent tests — `d177467` — −368 net (96→73 tests), new grant-restore test (fails without the restore),
   `ReplayWindowTest` kept, `check` green.
+- S4 client commonTest — `307531d` — −622 net (new `client/internal/ClientTestSupport.kt`), mutation-checked
+  `2beda46`/`9395c5d`/`0fde14d`, CSRT 146 kept for S5, `check` green.
 
 ## Next
-- Cleanup slices, in order:
-  S4 client commonTest · S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
+- Cleanup slices, in order: S5 client jvmTest + shared harness (S5-M9 before/with S4's CSRT 146 removal: do S5's C756
   change in S4, or keep CSRT 146 until S5). S5's split-only moves from the audit are dropped (not needed); S5 does the
   Option H branch prep instead.
 - Then the re-sized PR plan for sign-off.
