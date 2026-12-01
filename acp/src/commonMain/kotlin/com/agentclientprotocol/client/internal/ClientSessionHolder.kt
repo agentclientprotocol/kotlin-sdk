@@ -87,7 +87,7 @@ internal sealed class QueuedItem {
  * @property protocol the connection, for the subagents' `session/cancel`
  * @property openingScope the connection's scope for the subagents' openings, so they don't run on the handler thread
  * @property failSubagentTree fails a subagent's holder and every holder below it, unless its opening was already
- * stopped
+ * stopped or is completing; returns whether it failed them
  */
 internal sealed class ClientSessionHolder(
     val sessionId: SessionId,
