@@ -32,7 +32,6 @@ import com.agentclientprotocol.model.SessionCancelCapabilities
 import com.agentclientprotocol.model.SessionCapabilities
 import com.agentclientprotocol.model.SessionCloseCapabilities
 import com.agentclientprotocol.model.SessionId
-import com.agentclientprotocol.model.SessionResumeCapabilities
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.StateUpdate
 import com.agentclientprotocol.model.SubagentCapabilities
@@ -77,14 +76,12 @@ fun announcement(
     id: SessionId,
     title: String? = null,
     description: String? = null,
-    cwd: String? = null,
     capabilities: MaybeUndefined<SubagentSessionCapabilities> = MaybeUndefined.Undefined,
     state: MaybeUndefined<StateUpdate> = MaybeUndefined.Undefined,
 ): SessionUpdate.SubagentUpdate = SessionUpdate.SubagentUpdate(
     sessionId = id,
     title = title?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
     description = description?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
-    cwd = cwd?.let { MaybeUndefined.Value(it) } ?: MaybeUndefined.Undefined,
     capabilities = capabilities,
     state = state,
 )
@@ -101,12 +98,10 @@ class ScriptedRoot(override val sessionId: SessionId) : AgentSession {
 
     var promptScript: suspend () -> Unit = {}
     var replayScript: suspend () -> Unit = {}
-    var postInitializeScript: suspend () -> Unit = {}
     var closeScript: suspend () -> Unit = {}
 
     override suspend fun postInitialize() {
         context.complete(currentCoroutineContext())
-        postInitializeScript()
     }
 
     override suspend fun replayHistory() = replayScript()
@@ -122,7 +117,6 @@ class ScriptedRoot(override val sessionId: SessionId) : AgentSession {
 class ScriptedAgentSupport : AgentSupport {
     private var onNew: suspend (SessionCreationParameters) -> AgentSession = { error("session/new is not expected") }
     private var onLoad: suspend (SessionId, SessionCreationParameters) -> AgentSession = { _, _ -> error("session/load is not expected") }
-    private var onResume: suspend (SessionId, SessionCreationParameters) -> AgentSession = { _, _ -> error("session/resume is not expected") }
 
     private val _roots = MutableStateFlow<List<ScriptedRoot>>(emptyList())
 
@@ -145,13 +139,6 @@ class ScriptedAgentSupport : AgentSupport {
         onLoad = { id, _ -> track(id, configure) }
     }
 
-    /**
-     * Makes `session/resume` answer with a root built by [configure].
-     */
-    fun resumeRoot(configure: ScriptedRoot.() -> Unit = {}) {
-        onResume = { id, _ -> track(id, configure) }
-    }
-
     private fun track(id: SessionId, configure: ScriptedRoot.() -> Unit): ScriptedRoot =
         ScriptedRoot(id).apply(configure).also { root -> _roots.update { it + root } }
 
@@ -165,7 +152,7 @@ class ScriptedAgentSupport : AgentSupport {
             clientInfo.protocolVersion,
             AgentCapabilities(
                 loadSession = true,
-                sessionCapabilities = SessionCapabilities(resume = SessionResumeCapabilities(), close = SessionCloseCapabilities()),
+                sessionCapabilities = SessionCapabilities(close = SessionCloseCapabilities()),
             ),
         )
     }
@@ -174,9 +161,6 @@ class ScriptedAgentSupport : AgentSupport {
 
     override suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession =
         onLoad(sessionId, sessionParameters)
-
-    override suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession =
-        onResume(sessionId, sessionParameters)
 }
 
 class ScriptedChild(

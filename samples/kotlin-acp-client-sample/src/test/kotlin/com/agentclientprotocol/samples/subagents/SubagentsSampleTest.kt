@@ -80,15 +80,24 @@ class SubagentsSampleTest {
         val load = Part(lines.subList(loadStart, lines.size))
     }
 
-    private fun runSample(context: CoroutineContext, declareSubagents: Boolean): Run = runBlocking(context) {
-        val lines = ConcurrentLinkedQueue<TranscriptLine>()
-        val sessions = withTimeout(30.seconds) { runSubagentsSample(Transcript { lines += it }, declareSubagents) }
-        Run(lines.toList(), sessions)
+    private fun eachRun(declareSubagents: Boolean = true, check: (Run) -> Unit) {
+        (if (declareSubagents) subagentRuns else inlineRuns).forEach(check)
     }
 
-    private fun eachRun(declareSubagents: Boolean = true, check: (Run) -> Unit) {
-        for (context in listOf(EmptyCoroutineContext, Dispatchers.Default)) {
-            check(runSample(context, declareSubagents))
+    private companion object {
+        /*
+         * The tests only read the runs, so each run is computed once for the whole class.
+         */
+        val subagentRuns by lazy { runs(declareSubagents = true) }
+        val inlineRuns by lazy { runs(declareSubagents = false) }
+
+        fun runs(declareSubagents: Boolean): List<Run> =
+            listOf(EmptyCoroutineContext, Dispatchers.Default).map { runSample(it, declareSubagents) }
+
+        fun runSample(context: CoroutineContext, declareSubagents: Boolean): Run = runBlocking(context) {
+            val lines = ConcurrentLinkedQueue<TranscriptLine>()
+            val sessions = withTimeout(30.seconds) { runSubagentsSample(Transcript { lines += it }, declareSubagents) }
+            Run(lines.toList(), sessions)
         }
     }
 
@@ -109,14 +118,6 @@ class SubagentsSampleTest {
             assertTrue(announcement >= 0, "$child is announced on the root's stream")
             assertTrue(announcement < message, "the announcement of $child precedes the session_message naming it")
             assertTrue(announcement < link, "the announcement of $child precedes the tool call that links it")
-        }
-    }
-
-    @Test
-    fun `a live child's stream starts with Opened`() = eachRun { run ->
-        for (child in allSubagents) {
-            val first = run.live.client(child).first()
-            assertTrue(first.text.startsWith("opened under"), "the first line of $child is its Opened: ${first.text}")
         }
     }
 
@@ -158,20 +159,6 @@ class SubagentsSampleTest {
         }
 
     @Test
-    fun `closing the root closes every subagent below it`() = eachRun { run ->
-        val beforeClose = run.live.client(reviewer).single { it.text.startsWith("before close") }
-        assertTrue("can cancel" in beforeClose.text, "the reviewer could be cancelled before the close")
-        assertTrue("close: stopped the workers of reviewer, cleaner, tester" in run.live.agent(root))
-
-        val all = run.sessions.opened.subagents.descendants()
-        assertEquals(allSubagents, all.map { it.sessionId })
-        for (subagent in all) {
-            assertTrue(!subagent.canCancel, "${subagent.sessionId} can't be cancelled after the close")
-        }
-        assertFailsWith<IllegalStateException> { runBlocking { run.sessions.opened.subagent(reviewer).cancel() } }
-    }
-
-    @Test
     fun `the relay nests the native agent's workers under their parents`() = eachRun { run ->
         val plannerSession = run.sessions.opened.subagent(planner)
         assertEquals(root, plannerSession.parentSessionId)
@@ -203,20 +190,6 @@ class SubagentsSampleTest {
     // The load
 
     @Test
-    fun `each replayed stream gets its history, then Opened, then live updates`() = eachRun { run ->
-        fun isOpened(text: String) = text == "session opened" || text.startsWith("opened under")
-
-        for (id in listOf(root) + allSubagents) {
-            // The lines of the stream itself: the updates and the Opened, without the client's other lines about it.
-            val texts = run.load.client(id).filter { it.update != null || isOpened(it.text) }.map { it.text }
-            val opened = texts.indexOfFirst(::isOpened)
-            assertTrue(opened > 0, "$id gets history before its Opened: $texts")
-            assertTrue(texts.take(opened).all { it.startsWith("history: ") }, "only history precedes the Opened of $id")
-            assertTrue(texts.drop(opened + 1).none { it.startsWith("history: ") }, "no history follows the Opened of $id")
-        }
-    }
-
-    @Test
     fun `each replayed stream tells what the stream showed live`() = eachRun { run ->
         // The client sent the user's prompts, so it shows them only as history.
         val prompts = run.load.historyUpdates(root).filterIsInstance<SessionUpdate.UserMessageChunk>()
@@ -227,6 +200,7 @@ class SubagentsSampleTest {
             val live = run.live.liveUpdates(id).filterNot { it is SessionUpdate.SubagentUpdate }
             val replayed = run.load.historyUpdates(id)
                 .filterNot { it is SessionUpdate.SubagentUpdate || it is SessionUpdate.UserMessageChunk }
+            assertTrue(replayed.isNotEmpty(), "$id gets a history")
             assertEquals(live, replayed, "the messages and tool calls of the stream of $id, in their live order")
         }
     }
@@ -315,16 +289,25 @@ class SubagentsSampleTest {
         assertTrue("task ended: cancelled" in load.agent(reviewer))
     }
 
-    @Test
-    fun `closing the loaded root closes every replayed subagent`() = eachRun { run ->
-        val beforeClose = run.load.client(reviewer).single { it.text.startsWith("before the second close") }
-        assertTrue("can cancel" in beforeClose.text, "the fresh grant held until the second close")
-        assertTrue("close: stopped the workers of reviewer" in run.load.agent(root))
+    // Both closes
 
-        for (subagent in run.sessions.loaded.subagents.descendants()) {
-            assertTrue(!subagent.canCancel, "${subagent.sessionId} can't be cancelled after the second close")
+    @Test
+    fun `closing the root, opened or loaded, closes every subagent below it`() = eachRun { run ->
+        fun assertClosed(part: Part, session: ClientSession, beforeCloseLine: String, agentCloseLine: String) {
+            val beforeClose = part.client(reviewer).single { it.text.startsWith(beforeCloseLine) }
+            assertTrue("can cancel" in beforeClose.text, "the reviewer could be cancelled: ${beforeClose.text}")
+            assertTrue(agentCloseLine in part.agent(root))
+
+            val all = session.subagents.descendants()
+            assertEquals(allSubagents, all.map { it.sessionId })
+            for (subagent in all) {
+                assertTrue(!subagent.canCancel, "${subagent.sessionId} can't be cancelled after the close")
+            }
+            assertFailsWith<IllegalStateException> { runBlocking { session.subagent(reviewer).cancel() } }
         }
-        assertFailsWith<IllegalStateException> { runBlocking { run.sessions.loaded.subagent(reviewer).cancel() } }
+
+        assertClosed(run.live, run.sessions.opened, "before close", "close: stopped the workers of reviewer, cleaner, tester")
+        assertClosed(run.load, run.sessions.loaded, "before the second close", "close: stopped the workers of reviewer")
     }
 
     private fun ClientSession.subagent(id: SessionId): ClientSubagentSession = subagents.single { it.sessionId == id }

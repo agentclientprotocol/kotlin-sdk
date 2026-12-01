@@ -21,73 +21,55 @@ class DelegatedWorkTest {
     private val cancelRequested = CompletableDeferred<Unit>()
 
     @Test
-    fun `work that returns ends the turn`() {
-        runBlocking {
-            assertEquals(IdleStopReason.EndTurn, runDelegatedWork(cancelRequested) {})
-        }
+    fun `the way the work ends gives its stop reason`() = runBlocking {
+        suspend fun stopReason(work: suspend () -> Unit) = runDelegatedWork(cancelRequested, work)
+
+        assertEquals(IdleStopReason.EndTurn, stopReason {}, "work that returns ends the turn")
+        val thrown = assertIs<IdleStopReason.Error>(stopReason { error("The runner went away") }, "work that throws is an error")
+        assertEquals("The runner went away", thrown.error?.message, "the error carries the work's message")
+        assertIs<IdleStopReason.Error>(
+            stopReason { withTimeout(1.milliseconds) { awaitCancellation() } },
+            "a timeout inside the work is an error, not a cancel",
+        )
+        assertEquals(
+            IdleStopReason.Cancelled,
+            stopReason { throw PermissionCancelledException() },
+            "a permission answered cancelled stops the work as cancelled",
+        )
     }
 
     @Test
-    fun `work that throws is an error with its message`() {
-        runBlocking {
-            val stopReason = runDelegatedWork(cancelRequested) { error("The runner went away") }
-            assertEquals("The runner went away", assertIs<IdleStopReason.Error>(stopReason).error?.message)
-        }
-    }
-
-    @Test
-    fun `a timeout inside the work is an error, not a cancel`() {
-        runBlocking {
-            val stopReason = runDelegatedWork(cancelRequested) { withTimeout(1.milliseconds) { awaitCancellation() } }
-            assertIs<IdleStopReason.Error>(stopReason)
-        }
-    }
-
-    @Test
-    fun `a cancel request stops running work`() {
-        runBlocking {
-            val started = CompletableDeferred<Unit>()
-            val result = async {
-                runDelegatedWork(cancelRequested) {
-                    started.complete(Unit)
-                    awaitCancellation()
-                }
+    fun `a cancel request stops running work`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val result = async {
+            runDelegatedWork(cancelRequested) {
+                started.complete(Unit)
+                awaitCancellation()
             }
-            started.await()
-            cancelRequested.complete(Unit)
-            assertEquals(IdleStopReason.Cancelled, withTimeout(5.seconds) { result.await() })
         }
+        started.await()
+        cancelRequested.complete(Unit)
+        assertEquals(IdleStopReason.Cancelled, withTimeout(5.seconds) { result.await() })
     }
 
     @Test
-    fun `a permission answered cancelled stops the work as cancelled`() {
-        runBlocking {
-            assertEquals(IdleStopReason.Cancelled, runDelegatedWork(cancelRequested) { throw PermissionCancelledException() })
-        }
+    fun `a cancel request after the work ended changes nothing`() = runBlocking {
+        cancelRequested.complete(Unit)
+        assertEquals(IdleStopReason.EndTurn, runDelegatedWork(CompletableDeferred()) {})
+        assertEquals(IdleStopReason.EndTurn, runDelegatedWork(cancelRequested) {}, "work that ends without suspending")
     }
 
     @Test
-    fun `a cancel request after the work ended changes nothing`() {
-        runBlocking {
-            cancelRequested.complete(Unit)
-            assertEquals(IdleStopReason.EndTurn, runDelegatedWork(CompletableDeferred()) {})
-            assertEquals(IdleStopReason.EndTurn, runDelegatedWork(cancelRequested) {}, "work that ends without suspending")
-        }
-    }
-
-    @Test
-    fun `the caller's cancellation propagates instead of becoming an outcome`() {
-        runBlocking {
-            val started = CompletableDeferred<Unit>()
-            val result = async {
-                runDelegatedWork(cancelRequested) {
-                    started.complete(Unit)
-                    awaitCancellation()
-                }
+    fun `the caller's cancellation propagates instead of becoming an outcome`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val result = async {
+            runDelegatedWork(cancelRequested) {
+                started.complete(Unit)
+                awaitCancellation()
             }
-            started.await()
-            result.cancel()
-            assertFailsWith<CancellationException> { result.await() }
         }
+        started.await()
+        result.cancel()
+        assertFailsWith<CancellationException> { result.await() }
     }
 }
