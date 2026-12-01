@@ -7,7 +7,6 @@ import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CancelRequestNotification
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.rpc.*
-import com.agentclientprotocol.transport.BaseTransport
 import com.agentclientprotocol.transport.Transport
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
@@ -34,58 +33,6 @@ import kotlin.time.Duration.Companion.milliseconds
 class BatchProtocolTest {
     private val method = AcpMethod.AgentMethods.V1.Initialize
     private val notification = AcpMethod.ClientMethods.V1.SessionUpdate
-
-    private class FrameTransport : BaseTransport() {
-        val sent = Channel<TransportFrame>(Channel.UNLIMITED)
-        var failSend = false
-        var beforeSend: (() -> Unit)? = null
-        var beforeClose: (() -> Unit)? = null
-        val closeCalls = atomic(0)
-        val closeEffects = atomic(0)
-        var onSend: ((TransportFrame) -> Unit)? = null
-        override fun start() {
-            _state.value = Transport.State.STARTED
-        }
-
-        override fun send(frame: TransportFrame) {
-            beforeSend?.invoke()
-            check(!failSend) { "Writer queue failed" }
-            sent.trySend(frame).getOrThrow()
-            onSend?.invoke(frame)
-        }
-
-        fun receive(frame: TransportFrame) = fireFrame(frame)
-
-        fun rejectSends(state: Transport.State) {
-            _state.value = state
-            throw ClosedSendChannelException("Transport is closing")
-        }
-
-        override fun close() {
-            closeCalls.incrementAndGet()
-            if (sent.close()) {
-                closeEffects.incrementAndGet()
-                _state.value = Transport.State.CLOSING
-                beforeClose?.invoke()
-                _state.value = Transport.State.CLOSED
-                fireClose()
-            }
-        }
-    }
-
-    private fun test(block: suspend CoroutineScope.(Protocol, FrameTransport) -> Unit): Unit = runBlocking {
-        withTimeout(5_000) {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val transport = FrameTransport()
-            val protocol = Protocol(scope, transport)
-            protocol.start()
-            try {
-                block(protocol, transport)
-            } finally {
-                protocol.close(); scope.cancel()
-            }
-        }
-    }
 
     private fun request(id: Int) = TransportFrame.Single(JsonRpcRequest(RequestId.create(id), method.methodName))
     private fun cancelRequest(id: Int) = TransportFrame.Single(

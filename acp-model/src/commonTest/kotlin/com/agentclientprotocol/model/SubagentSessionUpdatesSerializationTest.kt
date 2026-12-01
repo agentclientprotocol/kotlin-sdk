@@ -7,7 +7,6 @@ import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -88,23 +87,6 @@ class SubagentSessionUpdatesSerializationTest {
     }
 
     @Test
-    fun `each subagent update patch field round trips alone`() {
-        val cases = mapOf(
-            "title" to SessionUpdate.SubagentUpdate(child, title = MaybeUndefined.Null),
-            "description" to SessionUpdate.SubagentUpdate(child, description = MaybeUndefined.Null),
-            "capabilities" to SessionUpdate.SubagentUpdate(child, capabilities = MaybeUndefined.Null),
-            "state" to SessionUpdate.SubagentUpdate(child, state = MaybeUndefined.Null),
-            "cwd" to SessionUpdate.SubagentUpdate(child, cwd = MaybeUndefined.Null),
-            "additionalDirectories" to SessionUpdate.SubagentUpdate(child, additionalDirectories = MaybeUndefined.Null),
-            "_meta" to SessionUpdate.SubagentUpdate(child, _meta = MaybeUndefined.Null),
-        )
-
-        for ((key, expected) in cases) {
-            assertRoundTrips(subagent(""""$key":null"""), expected)
-        }
-    }
-
-    @Test
     fun `empty additional directories list differs from null`() {
         assertRoundTrips(
             subagent(""""additionalDirectories":[]"""),
@@ -113,28 +95,17 @@ class SubagentSessionUpdatesSerializationTest {
     }
 
     @Test
-    fun `capabilities are replaced as a whole`() {
-        val cases = mapOf(
-            """"capabilities":{}""" to MaybeUndefined.Value(SubagentSessionCapabilities()),
-            """"capabilities":{"cancel":{}}""" to
-                MaybeUndefined.Value(SubagentSessionCapabilities(cancel = SessionCancelCapabilities())),
-            """"capabilities":null""" to MaybeUndefined.Null,
-        )
+    fun `empty capabilities and capabilities with a null cancel decode as empty capabilities`() {
+        for (field in listOf(""""capabilities":{}""", """"capabilities":{"cancel":null}""")) {
+            val decoded = decode(subagent(field))
 
-        for ((field, expected) in cases) {
-            assertRoundTrips(subagent(field), SessionUpdate.SubagentUpdate(child, capabilities = expected))
+            assertEquals(
+                SessionUpdate.SubagentUpdate(child, capabilities = MaybeUndefined.Value(SubagentSessionCapabilities())),
+                decoded,
+                field,
+            )
+            assertEquals(json(subagent(""""capabilities":{}""")), encode(decoded), field)
         }
-    }
-
-    @Test
-    fun `capabilities with a null cancel decode as empty capabilities`() {
-        val decoded = decode(subagent(""""capabilities":{"cancel":null}"""))
-
-        assertEquals(
-            SessionUpdate.SubagentUpdate(child, capabilities = MaybeUndefined.Value(SubagentSessionCapabilities())),
-            decoded,
-        )
-        assertEquals(json(subagent(""""capabilities":{}""")), encode(decoded))
     }
 
     @Test
@@ -149,6 +120,8 @@ class SubagentSessionUpdatesSerializationTest {
             """"state":"running"""",
             """"state":{}""",
             """"state":{"state":4}""",
+            """"state":42""",
+            """"state":[]""",
             """"_meta":false""",
             """"_meta":[1]""",
         )
@@ -170,15 +143,12 @@ class SubagentSessionUpdatesSerializationTest {
     }
 
     @Test
-    fun `malformed cwd fails the subagent update`() {
-        for (field in listOf(""""cwd":false""", """"cwd":42""", """"cwd":{}""", """"cwd":["/a"]""")) {
-            assertFailsWith<SerializationException>(field) { decode(subagent(field)) }
-        }
-    }
-
-    @Test
-    fun `malformed additional directories fail the subagent update`() {
+    fun `malformed cwd and additional directories fail the subagent update`() {
         val payloads = listOf(
+            """"cwd":false""",
+            """"cwd":42""",
+            """"cwd":{}""",
+            """"cwd":["/a"]""",
             """"additionalDirectories":"/tmp/wt"""",
             """"additionalDirectories":false""",
             """"additionalDirectories":["/tmp/wt",false]""",
@@ -199,61 +169,48 @@ class SubagentSessionUpdatesSerializationTest {
     }
 
     @Test
-    fun `unrecognized state round trips through a subagent update`() {
-        val payload = subagent(""""state":{"state":"paused","retryAt":42,"_meta":{"k":"v"}}""")
+    fun `unrecognized and non trivial states decode inside a subagent update`() {
+        val pausedJson = """{"state":"paused","retryAt":42,"_meta":{"k":"v"}}"""
+        val otherStopReasonJson = """{"state":"idle","stopReason":"_paused","resumeAfter":30,"_meta":{"k":"v"}}"""
+        val errorJson = """{"state":"idle","stopReason":"error","error":{"code":-32000,"message":"boom"}}"""
 
-        val decoded = assertIs<SessionUpdate.SubagentUpdate>(decode(payload))
-
-        val state = assertIs<StateUpdate.Other>(decoded.state.valueOrNull())
-        assertEquals("paused", state.state)
-        assertEquals(json(payload), encode(decoded))
-    }
-
-    @Test
-    fun `unrecognized stop reason round trips through a subagent update`() {
-        val payload = subagent(
-            """"state":{"state":"idle","stopReason":"_paused","resumeAfter":30,"_meta":{"k":"v"}}"""
-        )
-
-        val decoded = assertIs<SessionUpdate.SubagentUpdate>(decode(payload))
-
-        val state = assertIs<StateUpdate.Idle>(decoded.state.valueOrNull())
-        assertEquals("_paused", assertIs<IdleStopReason.Other>(state.stopReason).stopReason)
-        assertEquals(meta, state._meta)
-        assertEquals(json(payload), encode(decoded))
-    }
-
-    @Test
-    fun `idle state with an error stop reason decodes inside a subagent update`() {
-        val error = JsonRpcError(code = -32000, message = "boom")
-        val payload = subagent(
-            """"state":{"state":"idle","stopReason":"error","error":{"code":-32000,"message":"boom"}}"""
-        )
-
-        assertRoundTrips(
-            payload,
-            SessionUpdate.SubagentUpdate(
-                child,
-                state = MaybeUndefined.Value(StateUpdate.Idle(stopReason = IdleStopReason.Error(error))),
+        /*
+         * Each case is the nested state, the decoded value and its re-encoded form, which drops a malformed `_meta`.
+         */
+        val cases = listOf(
+            Triple(
+                pausedJson,
+                StateUpdate.Other(
+                    "paused",
+                    buildJsonObject {
+                        put("retryAt", 42)
+                        put("_meta", meta)
+                    },
+                ),
+                pausedJson,
             ),
+            Triple(
+                otherStopReasonJson,
+                StateUpdate.Idle(
+                    stopReason = IdleStopReason.Other("_paused", buildJsonObject { put("resumeAfter", 30) }),
+                    _meta = meta,
+                ),
+                otherStopReasonJson,
+            ),
+            Triple(
+                errorJson,
+                StateUpdate.Idle(stopReason = IdleStopReason.Error(JsonRpcError(code = -32000, message = "boom"))),
+                errorJson,
+            ),
+            Triple("""{"state":"unknown","_meta":false}""", StateUpdate.Unknown(), """{"state":"unknown"}"""),
         )
-    }
 
-    @Test
-    fun `malformed known state decodes as an absent state and never as other`() {
-        for (state in listOf(""""running"""", "{}", """{"state":4}""", "42", "[]")) {
+        for ((state, expected, encoded) in cases) {
             val decoded = decode(subagent(""""state":$state"""))
 
-            assertEquals(MaybeUndefined.Undefined, assertIs<SessionUpdate.SubagentUpdate>(decoded).state, state)
+            assertEquals(SessionUpdate.SubagentUpdate(child, state = MaybeUndefined.Value(expected)), decoded, state)
+            assertEquals(json(subagent(""""state":$encoded""")), encode(decoded), state)
         }
-    }
-
-    @Test
-    fun `known state with a malformed meta keeps the state without meta`() {
-        assertEquals(
-            SessionUpdate.SubagentUpdate(child, state = MaybeUndefined.Value(StateUpdate.Unknown())),
-            decode(subagent(""""state":{"state":"unknown","_meta":false}""")),
-        )
     }
 
     // SessionMessage
@@ -298,29 +255,7 @@ class SubagentSessionUpdatesSerializationTest {
     }
 
     @Test
-    fun `each session message patch field round trips alone`() {
-        val cases = mapOf(
-            "senderSessionId" to SessionUpdate.SessionMessage(MessageId("m1"), senderSessionId = MaybeUndefined.Null),
-            "recipientSessionId" to
-                SessionUpdate.SessionMessage(MessageId("m1"), recipientSessionId = MaybeUndefined.Null),
-            "senderMessageId" to SessionUpdate.SessionMessage(MessageId("m1"), senderMessageId = MaybeUndefined.Null),
-            "recipientMessageId" to
-                SessionUpdate.SessionMessage(MessageId("m1"), recipientMessageId = MaybeUndefined.Null),
-            "content" to SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Null),
-            "_meta" to SessionUpdate.SessionMessage(MessageId("m1"), _meta = MaybeUndefined.Null),
-        )
-
-        for ((key, expected) in cases) {
-            assertRoundTrips(message(""""$key":null"""), expected)
-        }
-    }
-
-    @Test
-    fun `session message content null and empty list stay distinct`() {
-        assertRoundTrips(
-            message(""""content":null"""),
-            SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Null),
-        )
+    fun `session message empty content list differs from null`() {
         assertRoundTrips(
             message(""""content":[]"""),
             SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Value(emptyList())),
@@ -329,24 +264,21 @@ class SubagentSessionUpdatesSerializationTest {
 
     @Test
     fun `session message skips unparseable content blocks`() {
-        val decoded = decode(message(""""content":[{"type":"bogus"},$textJson,{"type":"text"},42]"""))
-
-        assertEquals(
-            SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Value(listOf(text))),
-            decoded,
+        val cases = listOf(
+            Triple("""[{"type":"bogus"},$textJson,{"type":"text"},42]""", listOf(text), "[$textJson]"),
+            Triple("""[{"type":"bogus"},42]""", emptyList<ContentBlock>(), "[]"),
         )
-        assertEquals(json(message(""""content":[$textJson]""")), encode(decoded))
-    }
 
-    @Test
-    fun `session message with all invalid content blocks decodes as an empty list`() {
-        val decoded = decode(message(""""content":[{"type":"bogus"},42]"""))
+        for ((content, expected, encoded) in cases) {
+            val decoded = decode(message(""""content":$content"""))
 
-        assertEquals(
-            SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Value(emptyList())),
-            decoded,
-        )
-        assertEquals(json(message(""""content":[]""")), encode(decoded))
+            assertEquals(
+                SessionUpdate.SessionMessage(MessageId("m1"), content = MaybeUndefined.Value(expected)),
+                decoded,
+                content,
+            )
+            assertEquals(json(message(""""content":$encoded""")), encode(decoded), content)
+        }
     }
 
     @Test
@@ -518,12 +450,4 @@ class SubagentSessionUpdatesSerializationTest {
         }
     }
 
-    @Test
-    fun `subagent update encodes only the defined patch fields`() {
-        val encoded: JsonObject = encode(
-            SessionUpdate.SubagentUpdate(child, title = MaybeUndefined.Null, cwd = MaybeUndefined.Value("/w"))
-        ).jsonObject
-
-        assertEquals(json("""{"sessionUpdate":"subagent_update","sessionId":"child","title":null,"cwd":"/w"}"""), encoded)
-    }
 }

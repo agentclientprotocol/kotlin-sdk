@@ -7,8 +7,6 @@ import com.agentclientprotocol.model.SessionModeId
 import com.agentclientprotocol.model.SetSessionModeRequest
 import com.agentclientprotocol.model.SetSessionModeResponse
 import com.agentclientprotocol.rpc.*
-import com.agentclientprotocol.transport.BaseTransport
-import com.agentclientprotocol.transport.Transport
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -29,29 +27,6 @@ class ReadLoopOrderingTest {
     private val typedMethod = AcpMethod.AgentMethods.V1.SessionSetMode
     private val rawNotification = AcpMethod.ClientMethods.V1.SessionUpdate
     private val typedNotification = AcpMethod.AgentMethods.V1.SessionCancel
-
-    private class FrameTransport : BaseTransport() {
-        val sent = Channel<TransportFrame>(Channel.UNLIMITED)
-        var onSend: ((TransportFrame) -> Unit)? = null
-
-        override fun start() {
-            _state.value = Transport.State.STARTED
-        }
-
-        override fun send(frame: TransportFrame) {
-            sent.trySend(frame).getOrThrow()
-            onSend?.invoke(frame)
-        }
-
-        fun receive(frame: TransportFrame) = fireFrame(frame)
-
-        override fun close() {
-            if (sent.close()) {
-                _state.value = Transport.State.CLOSED
-                fireClose()
-            }
-        }
-    }
 
     /**
      * Holds dispatched tasks until the test runs them, so a handler entered through it cannot start on its own.
@@ -77,23 +52,6 @@ class ReadLoopOrderingTest {
             while (true) {
                 transport.sent.tryReceive().getOrNull()?.let { return it }
                 tasks.receive().run()
-            }
-        }
-    }
-
-    private fun test(
-        options: ProtocolOptions = ProtocolOptions(),
-        block: suspend CoroutineScope.(Protocol, FrameTransport) -> Unit,
-    ): Unit = runBlocking {
-        withTimeout(5_000) {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val transport = FrameTransport()
-            val protocol = Protocol(scope, transport, options)
-            protocol.start()
-            try {
-                block(protocol, transport)
-            } finally {
-                protocol.close(); scope.cancel()
             }
         }
     }
@@ -138,15 +96,24 @@ class ReadLoopOrderingTest {
     }
 
     @Test
-    fun hookDoesNotRunForAnErrorResponse() = test { protocol, transport ->
+    fun hookDoesNotRunWithoutASuccessToHandOver() = test { protocol, transport ->
         val hookCalls = atomic(0)
-        val call = async { runCatching { protocol.sendRequestRaw(method.methodName, null, null) { hookCalls.incrementAndGet() } } }
-        val request = transport.sent.receive().request()
+        val failed = async { runCatching { protocol.sendRequestRaw(method.methodName, null, null) { hookCalls.incrementAndGet() } } }
+        val failedRequest = transport.sent.receive().request()
 
-        transport.receive(TransportFrame.Single(JsonRpcErrorResponse(request.id, JsonRpcError(-32603, "failed"))))
+        transport.receive(TransportFrame.Single(JsonRpcErrorResponse(failedRequest.id, JsonRpcError(-32603, "failed"))))
 
-        val error = assertIs<JsonRpcException>(call.await().exceptionOrNull())
+        val error = assertIs<JsonRpcException>(failed.await().exceptionOrNull())
         assertEquals("failed", error.message)
+
+        // A success that arrives after the protocol closed has no caller to hand it over to.
+        val closed = async { runCatching { protocol.sendRequestRaw(method.methodName, null, null) { hookCalls.incrementAndGet() } } }
+        val closedRequest = transport.sent.receive().request()
+
+        protocol.close()
+        transport.receive(success(closedRequest.id))
+
+        assertIs<CancellationException>(closed.await().exceptionOrNull())
         assertEquals(0, hookCalls.value)
     }
 
@@ -209,19 +176,6 @@ class ReadLoopOrderingTest {
     }
 
     @Test
-    fun hookDoesNotRunAfterTheProtocolCloses() = test { protocol, transport ->
-        val hookCalls = atomic(0)
-        val call = async { runCatching { protocol.sendRequestRaw(method.methodName, null, null) { hookCalls.incrementAndGet() } } }
-        val request = transport.sent.receive().request()
-
-        protocol.close()
-        transport.receive(success(request.id))
-
-        assertIs<CancellationException>(call.await().exceptionOrNull())
-        assertEquals(0, hookCalls.value)
-    }
-
-    @Test
     fun throwingHookIsIsolatedFromTheCallerAndTheReadLoop() = test { protocol, transport ->
         val failing = async { protocol.sendRequestRaw(method.methodName, null, null) { error("hook failure") } }
         transport.receive(success(transport.sent.receive().request().id, JsonPrimitive("first")))
@@ -236,55 +190,42 @@ class ReadLoopOrderingTest {
     }
 
     @Test
-    fun typedOverloadPassesTheDecodedResponseAndReturnsTheSameValue() = test { protocol, transport ->
+    fun bothTypedOverloadsDecodeTheResultAlikeAndTheHookGetsTheReturnedValue() = test { protocol, transport ->
         val request = SetSessionModeRequest(SessionId("s"), SessionModeId("plan"))
-        val observed = atomic<SetSessionModeResponse?>(null)
-        val call = async { protocol.sendRequest(typedMethod, request) { observed.value = it } }
-
-        val sent = transport.sent.receive().request()
-        assertEquals(typedMethod.methodName, sent.method)
-        assertEquals(ACPJson.encodeToJsonElement(typedMethod.requestSerializer, request), sent.params)
-        assertEquals(SessionId("s"), protocol.getOutgoingRequestSessionId(sent.id))
         val meta = buildJsonObject { put("k", "v") }
-        transport.receive(success(sent.id, buildJsonObject { put("_meta", meta) }))
+        val cases = mapOf<JsonElement, SetSessionModeResponse?>(
+            buildJsonObject { put("_meta", meta) } to SetSessionModeResponse(_meta = meta),
+            JsonNull to SetSessionModeResponse(),
+            JsonPrimitive("not an object") to null,
+        )
 
-        val returned = call.await()
-        assertEquals(SetSessionModeResponse(_meta = meta), returned)
-        assertSame(returned, observed.value)
-    }
+        for ((result, expected) in cases) {
+            val observed = atomic<SetSessionModeResponse?>(null)
+            val hooked = async { runCatching { protocol.sendRequest(typedMethod, request) { observed.value = it } } }
+            val sent = transport.sent.receive().request()
+            assertEquals(typedMethod.methodName, sent.method)
+            assertEquals(ACPJson.encodeToJsonElement(typedMethod.requestSerializer, request), sent.params)
+            assertEquals(SessionId("s"), protocol.getOutgoingRequestSessionId(sent.id))
 
-    @Test
-    fun bothTypedOverloadsReadANullResultAsAnEmptyObject() = test { protocol, transport ->
-        val request = SetSessionModeRequest(SessionId("s"), SessionModeId("plan"))
-        val observed = atomic<SetSessionModeResponse?>(null)
+            transport.receive(success(sent.id, result))
+            val plain = async { runCatching { protocol.sendRequest(typedMethod, request) } }
+            transport.receive(success(transport.sent.receive().request().id, result))
 
-        val hooked = async { protocol.sendRequest(typedMethod, request) { observed.value = it } }
-        transport.receive(success(transport.sent.receive().request().id, JsonNull))
-        val plain = async { protocol.sendRequest(typedMethod, request) }
-        transport.receive(success(transport.sent.receive().request().id, JsonNull))
-
-        assertEquals(SetSessionModeResponse(), hooked.await())
-        assertEquals(SetSessionModeResponse(), observed.value)
-        assertEquals(SetSessionModeResponse(), plain.await())
-    }
-
-    @Test
-    fun typedOverloadSkipsTheHookOnADecodeFailureAndFailsLikeThePlainOverload() = test { protocol, transport ->
-        val request = SetSessionModeRequest(SessionId("s"), SessionModeId("plan"))
-        val undecodable = JsonPrimitive("not an object")
-        val hookCalls = atomic(0)
-
-        val hooked = async { runCatching { protocol.sendRequest(typedMethod, request) { hookCalls.incrementAndGet() } } }
-        transport.receive(success(transport.sent.receive().request().id, undecodable))
-        val plain = async { runCatching { protocol.sendRequest(typedMethod, request) } }
-        transport.receive(success(transport.sent.receive().request().id, undecodable))
-
-        val hookedError = assertNotNull(hooked.await().exceptionOrNull())
-        val plainError = assertNotNull(plain.await().exceptionOrNull())
-        assertIs<IllegalArgumentException>(plainError)
-        assertEquals(plainError::class, hookedError::class)
-        assertEquals(plainError.message, hookedError.message)
-        assertEquals(0, hookCalls.value)
+            val hookedResult = hooked.await()
+            val plainResult = plain.await()
+            if (expected != null) {
+                assertEquals(expected, plainResult.getOrThrow(), "$result")
+                assertEquals(expected, hookedResult.getOrThrow(), "$result")
+                assertSame(hookedResult.getOrThrow(), observed.value, "$result")
+            } else {
+                // An undecodable result fails both overloads alike and skips the hook.
+                val plainError = assertIs<IllegalArgumentException>(plainResult.exceptionOrNull(), "$result")
+                val hookedError = assertNotNull(hookedResult.exceptionOrNull(), "$result")
+                assertEquals(plainError::class, hookedError::class)
+                assertEquals(plainError.message, hookedError.message)
+                assertNull(observed.value)
+            }
+        }
     }
 
     @Test

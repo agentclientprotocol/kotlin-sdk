@@ -152,7 +152,9 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
         assertEquals(1, initializeCalls)
     }
 
-    /** Fails later calls instead of cancelling them when the first call was cancelled. */
+    /**
+     * Fails later calls instead of cancelling them when the first call was cancelled.
+     */
     @Test
     fun `a cancelled negotiation does not cancel later calls`() = testWithProtocols { clientProtocol, agentProtocol ->
         val initializeReceived = CompletableDeferred<Unit>()

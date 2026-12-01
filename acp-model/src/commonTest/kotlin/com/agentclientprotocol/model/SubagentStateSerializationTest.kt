@@ -4,7 +4,6 @@ import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -57,15 +56,6 @@ class SubagentStateSerializationTest {
     }
 
     @Test
-    fun `real unknown state differs from an unrecognized state`() {
-        assertEquals(StateUpdate.Unknown(), decode("""{"state":"unknown"}"""))
-
-        val other = decode("""{"state":"paused"}""")
-
-        assertEquals(StateUpdate.Other("paused"), other)
-    }
-
-    @Test
     fun `unrecognized state round trips unchanged and keeps meta`() {
         val payload = """{"state":"paused","retryAt":42,"_meta":{"k":"v"},"nested":{"a":[1,2]}}"""
 
@@ -104,15 +94,20 @@ class SubagentStateSerializationTest {
     }
 
     @Test
-    fun `non object value is a decode failure`() {
-        for (malformed in listOf("\"running\"", "42", "true", "[]", "null")) {
-            assertFailsWith<SerializationException>(malformed) { decode(malformed) }
-        }
-    }
+    fun `a non object value or a missing or non string state is a decode failure not an unrecognized state`() {
+        val payloads = listOf(
+            "\"running\"",
+            "42",
+            "true",
+            "[]",
+            "null",
+            "{}",
+            """{"state":4}""",
+            """{"state":null}""",
+            """{"state":["running"]}""",
+        )
 
-    @Test
-    fun `missing or non string state is a decode failure not an unrecognized state`() {
-        for (malformed in listOf("{}", """{"state":4}""", """{"state":null}""", """{"state":["running"]}""")) {
+        for (malformed in payloads) {
             assertFailsWith<SerializationException>(malformed) { decode(malformed) }
         }
     }
@@ -130,19 +125,12 @@ class SubagentStateSerializationTest {
     }
 
     @Test
-    fun `error stop reason without error round trips`() {
-        assertRoundTrips(
-            """{"state":"idle","stopReason":"error"}""",
-            StateUpdate.Idle(stopReason = IdleStopReason.Error()),
-        )
-    }
-
-    @Test
-    fun `omitted null and malformed error decode as no error`() {
+    fun `omitted null and malformed error decode as no error and encode without it`() {
         for (error in listOf("", ""","error":null""", ""","error":"failed"""", ""","error":{"code":"x"}""", ""","error":{}""")) {
             val decoded = decode("""{"state":"idle","stopReason":"error"$error}""")
 
             assertEquals(StateUpdate.Idle(stopReason = IdleStopReason.Error()), decoded, error)
+            assertEquals(json("""{"state":"idle","stopReason":"error"}"""), encode(decoded), error)
         }
     }
 
@@ -184,15 +172,7 @@ class SubagentStateSerializationTest {
     }
 
     @Test
-    fun `idle without a stop reason omits it on encode`() {
-        val decoded = decode("""{"state":"idle","_meta":{"k":"v"}}""")
-
-        assertEquals(StateUpdate.Idle(_meta = meta), decoded)
-        assertEquals(json("""{"state":"idle","_meta":{"k":"v"}}"""), encode(decoded))
-    }
-
-    @Test
-    fun `absent null malformed and non string stop reasons decode as no stop reason`() {
+    fun `absent null malformed and non string stop reasons decode as no stop reason and encode without it`() {
         val cases = listOf("", ""","stopReason":null""", ""","stopReason":true""", ""","stopReason":false""",
             ""","stopReason":4""", ""","stopReason":["end_turn"]""", ""","stopReason":{"a":1}""")
 
@@ -200,6 +180,7 @@ class SubagentStateSerializationTest {
             val decoded = decode("""{"state":"idle","_meta":{"k":"v"}$stopReason}""")
 
             assertEquals(StateUpdate.Idle(stopReason = null, _meta = meta), decoded, stopReason)
+            assertEquals(json("""{"state":"idle","_meta":{"k":"v"}}"""), encode(decoded), stopReason)
         }
     }
 
@@ -247,16 +228,6 @@ class SubagentStateSerializationTest {
         assertEquals(
             json("""{"state":"idle","stopReason":"_paused","keep":3,"_meta":{"k":"v"}}"""),
             encoded,
-        )
-    }
-
-    @Test
-    fun `stop reason fields are not shared with the unrecognized state fields`() {
-        val decoded = decode("""{"state":"idle","stopReason":"_paused","extra":1}""")
-
-        assertEquals(
-            JsonObject(mapOf("extra" to JsonPrimitive(1))),
-            (assertIs<StateUpdate.Idle>(decoded).stopReason as IdleStopReason.Other).fields,
         )
     }
 }

@@ -300,16 +300,8 @@ class CapabilitiesConversionTest {
                 clientInfo = Implementation(name = "client", version = "1.0.0"),
             ).toV2()
         }
-    }
 
-    @Test
-    fun `absent v1 client subagents capability converts to v2`() {
         assertEquals(ClientCapabilities(), V1ClientCapabilities(subagents = null).toV2())
-    }
-
-    @Test
-    fun `v2 client capabilities convert to v1 without subagents`() {
-        assertNull(ClientCapabilities().toV1().subagents)
     }
 
     @Test

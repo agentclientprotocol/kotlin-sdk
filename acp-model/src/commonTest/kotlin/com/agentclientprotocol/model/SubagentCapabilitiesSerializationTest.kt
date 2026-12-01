@@ -9,7 +9,6 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SubagentCapabilitiesSerializationTest {
@@ -24,10 +23,11 @@ class SubagentCapabilitiesSerializationTest {
     private val meta = buildJsonObject { put("k", "v") }
 
     @Test
-    fun `client capabilities decode subagents marker`() {
+    fun `client capabilities decode and encode the empty subagents marker`() {
         val capabilities = decodeClient("""{"subagents": {}}""")
 
         assertEquals(SubagentCapabilities(), capabilities.subagents)
+        assertEquals(JsonObject(emptyMap()), encodedJson(capabilities)["subagents"])
     }
 
     @Test
@@ -48,13 +48,6 @@ class SubagentCapabilitiesSerializationTest {
     }
 
     @Test
-    fun `client capabilities encode empty subagents marker as empty object`() {
-        val encoded = encodedJson(ClientCapabilities(subagents = SubagentCapabilities()))
-
-        assertEquals(JsonObject(emptyMap()), encoded["subagents"])
-    }
-
-    @Test
     fun `malformed subagents decodes as absent without failing the enclosing capabilities`() {
         for (malformed in listOf("true", "false", "\"yes\"", "42", "[]")) {
             val capabilities = decodeClient("""{"terminal": true, "subagents": $malformed}""")
@@ -65,17 +58,16 @@ class SubagentCapabilitiesSerializationTest {
     }
 
     @Test
-    fun `subagents marker meta that is not an object decodes as null`() {
-        val capabilities = decodeClient("""{"subagents": {"_meta": false}}""")
+    fun `subagent session capabilities round trip cancel with meta`() {
+        val payload = """{"cancel": {"_meta": {"k": "v"}}, "_meta": {"k": "v"}}"""
 
-        assertEquals(SubagentCapabilities(_meta = null), capabilities.subagents)
-    }
-
-    @Test
-    fun `subagent session capabilities decode cancel with meta`() {
-        val decoded = decodeSession("""{"cancel": {"_meta": {"k": "v"}}, "_meta": {"k": "v"}}""")
+        val decoded = decodeSession(payload)
 
         assertEquals(SubagentSessionCapabilities(SessionCancelCapabilities(meta), meta), decoded)
+        assertEquals(
+            ACPJson.parseToJsonElement(payload),
+            ACPJson.encodeToJsonElement(SubagentSessionCapabilities.serializer(), decoded),
+        )
     }
 
     @Test
@@ -108,9 +100,11 @@ class SubagentCapabilitiesSerializationTest {
 
     @Test
     fun `malformed capability meta decodes as null`() {
-        val decoded = decodeSession("""{"cancel": {"_meta": 1}, "_meta": "x"}""")
-
-        assertEquals(SubagentSessionCapabilities(SessionCancelCapabilities(), null), decoded)
+        assertEquals(SubagentCapabilities(_meta = null), decodeClient("""{"subagents": {"_meta": false}}""").subagents)
+        assertEquals(
+            SubagentSessionCapabilities(SessionCancelCapabilities(), null),
+            decodeSession("""{"cancel": {"_meta": 1}, "_meta": "x"}"""),
+        )
     }
 
     @Test
@@ -123,18 +117,5 @@ class SubagentCapabilitiesSerializationTest {
         assertFailsWith<SerializationException> {
             ACPJson.decodeFromString(SubagentCapabilities.serializer(), "null")
         }
-    }
-
-    @Test
-    fun `session cancel capabilities round trip with meta`() {
-        val original = SessionCancelCapabilities(_meta = meta)
-
-        val decoded = ACPJson.decodeFromString(
-            SessionCancelCapabilities.serializer(),
-            ACPJson.encodeToString(SessionCancelCapabilities.serializer(), original),
-        )
-
-        assertEquals(original, decoded)
-        assertNotNull(decoded._meta)
     }
 }
