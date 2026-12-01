@@ -141,7 +141,7 @@ Lifecycle correctness is part of the public behavior. Changes to startup, cancel
 - Register lifecycle callbacks only after all state they may access is initialized.
 - Isolate user/listener callback failures so one callback does not prevent later callbacks or lifecycle cleanup.
 - Do not parent per-request `CompletableDeferred` values casually. Any change to their ownership must account for pending-map cleanup and peer cancellation.
-- Return follow-up work and cleanup through `RequestOutcome` rather than running them inside the handler.
+- Return follow-up work, cleanup, and a response-queued hook through `RequestOutcome` rather than running them inside the handler.
 - Both client runtimes answer a session's pending `session/request_permission` requests with `cancelled` when the client cancels or closes the session. Each handler races the app's operations against a per-session cancel signal (`PendingPermissionCancellation`). Keep that race the only answering path, so each request gets exactly one response.
 - Keep normal close, timeout/abort, parent cancellation, and I/O failure paths distinct and testable.
 - Only updates emitted through the v2 `AgentSession.prompt` flow count toward the turn’s lifecycle. The first user message supplies the prompt receipt, and an emitted idle prevents the SDK from sending another if the turn fails.
@@ -151,6 +151,13 @@ Lifecycle correctness is part of the public behavior. Changes to startup, cancel
 For WebSocket shutdown, preserve the established sequence: reject new work, enter closing state, drain accepted frames within the configured timeout, then perform a normal WebSocket close. Reserve cancellation/abort for timeout, cancellation, or writer failure.
 
 For STDIO, preserve newline-delimited frame behavior. Protocol output belongs on stdout; diagnostics and logs belong on stderr.
+
+### Read-loop ordering and hooks
+
+- `Protocol` starts incoming notification and request handlers in arrival order, on one thread, and runs each until its first suspension, or its return, before any later handler starts. A notification's first part also runs before the next message, but a response that arrives right after a request may be handled before that request's handler starts. Code that relies on this, such as the client's `session/update` sorting and its permission handler, must keep that first part non-suspending and must not give the handler a dispatcher in its additional context.
+- The response hook of `sendRequestRaw` (and the typed `Protocol.sendRequest`) runs in the read loop for a success response, before the caller resumes and before the next message. It must not suspend, block or throw. If it runs, it has finished before the call returns or throws. It may have run for a call that then ends with `CancellationException`, so the caller's failure path must undo or complete what the hook did: an opening undoes it, a close completes it.
+- `RequestOutcome.onResponseQueued` runs once the transport has accepted the success response, before `afterResponse`, so what it sends follows the response. It must not suspend, block or throw, and `mapResponse` must keep it. Use `onCompletion` to detect a response that never reached the transport.
+- Run work that belongs to the connection but outlives a request, such as subagent collections and openings, in `Protocol.newConnectionScope`, not in a handler's coroutine.
 
 ## Public API and Compatibility
 
