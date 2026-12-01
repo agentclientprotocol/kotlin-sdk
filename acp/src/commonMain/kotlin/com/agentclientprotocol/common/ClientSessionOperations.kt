@@ -1,13 +1,10 @@
 package com.agentclientprotocol.common
 
 import com.agentclientprotocol.annotations.UnstableApi
-import com.agentclientprotocol.client.clientSubagentSession
 import com.agentclientprotocol.model.PermissionOption
 import com.agentclientprotocol.model.RequestPermissionOutcome
 import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.SessionUpdate
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonElement
 
 /**
