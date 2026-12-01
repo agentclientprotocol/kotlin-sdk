@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -1052,6 +1053,59 @@ class AgentTest {
     }
 
     /*
+     * Two session/cancel notifications for one turn run AgentSession.cancel() concurrently. The turn answers only
+     * after both have returned, so the updates sent from either precede the response.
+     */
+    @Test
+    fun `a turn cancelled twice answers only after both of the session's cancels return`() {
+        val started = CompletableDeferred<Unit>()
+        val turnEnded = CompletableDeferred<Unit>()
+        val cancelCount = AtomicInteger()
+        val cancelGates = Channel<CompletableDeferred<Unit>>(Channel.UNLIMITED)
+
+        val promptHandler: PromptHandler = {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                turnEnded.complete(Unit)
+            }
+        }
+
+        val cancelHandler: CancelHandler = {
+            val index = cancelCount.incrementAndGet()
+            val release = CompletableDeferred<Unit>()
+            cancelGates.send(release)
+            release.await()
+            currentCoroutineContext().client.notify(SessionUpdate.AgentMessageChunk(ContentBlock.Text("cleanup $index")))
+        }
+
+        withTestAgentSession(promptHandler = promptHandler, cancelHandler = cancelHandler) { testAgent, session ->
+            testAgent.firePrompt(session.sessionId, "first", RequestId.create(361))
+            withTimeout(5.seconds) { started.await() }
+            testAgent.testCancel(CancelNotification(session.sessionId))
+            testAgent.testCancel(CancelNotification(session.sessionId))
+            val releaseFirst = withTimeout(5.seconds) { cancelGates.receive() }
+            val releaseSecond = withTimeout(5.seconds) { cancelGates.receive() }
+
+            releaseFirst.complete(Unit)
+            assertEquals("cleanup 1", testAgent.receiveAgentMessageText())
+            withTimeout(5.seconds) { turnEnded.await() }
+
+            /*
+             * The absence of a reply can only be observed for a while: the first cancel has returned and the turn
+             * has ended, so a turn that waited for one cancel only would answer right away.
+             */
+            val early = withTimeoutOrNull(300.milliseconds) { testAgent.transport.receiveTestMessages(1) }
+            assertNull(early, "The cancelled turn answered before the second cancel returned")
+
+            releaseSecond.complete(Unit)
+            assertEquals("cleanup 2", testAgent.receiveAgentMessageText())
+            assertEquals(StopReason.CANCELLED, testAgent.receivePromptResponse(RequestId.create(361)).stopReason)
+        }
+    }
+
+    /*
      * The session's cancel() may stop the turn cooperatively, so its flow ends normally before the SDK cancels the
      * job. The client cancelled the turn, so the agent MUST answer with the `cancelled` stop reason.
      * https://agentclientprotocol.com/protocol/prompt-turn#cancellation
@@ -1254,6 +1308,18 @@ class AgentTest {
         val reply = assertIs<JsonRpcSuccessResponse>(message)
         assertEquals(id, reply.id)
         return ACPJson.decodeFromJsonElement(AcpMethod.AgentMethods.V1.SessionPrompt.responseSerializer, reply.result)
+    }
+
+    /**
+     * Reads the next message from the agent as a `session/update` with an agent message chunk, and returns its text.
+     */
+    private suspend fun TestAgent.receiveAgentMessageText(): String {
+        val message = assertNotNull(transport.receiveTestMessages(1).singleOrNull(), "No session/update")
+        val notification = assertIs<JsonRpcNotification>(message)
+        val method = AcpMethod.ClientMethods.V1.SessionUpdate
+        assertEquals(method.methodName, notification.method)
+        val update = ACPJson.decodeFromJsonElement(method.serializer, assertNotNull(notification.params)).update
+        return assertIs<ContentBlock.Text>(assertIs<SessionUpdate.AgentMessageChunk>(update).content).text
     }
 }
 
