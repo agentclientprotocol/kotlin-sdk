@@ -3,9 +3,11 @@ package com.agentclientprotocol
 import com.agentclientprotocol.agent.v2.Agent as V2Agent
 import com.agentclientprotocol.agent.v2.AgentInfo as V2AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession as V2AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport as V2AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations as V2ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters as V2SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.v2.Client as V2Client
 import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
@@ -62,7 +64,7 @@ abstract class V2TerminalTest(protocolDriver: ProtocolDriver) : ProtocolDriver b
     private class TerminalV2Session(override val sessionId: SessionId) : V2AgentSession {
         var emitSnapshotMidStream: Boolean = false
 
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
 

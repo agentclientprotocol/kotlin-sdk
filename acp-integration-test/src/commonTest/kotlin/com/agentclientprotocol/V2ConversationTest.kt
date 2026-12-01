@@ -18,14 +18,14 @@ import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.ToolCallId
 import com.agentclientprotocol.model.v2.*
 import com.agentclientprotocol.protocol.Protocol
+import com.agentclientprotocol.rpc.ACPJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -143,7 +143,7 @@ private class ConversationScenario(
 
     suspend fun readConfig() {
         // Arrange
-        val trace = buildJsonObject { put("traceId", "turn-1") }
+        val trace = ACPJson.encodeToJsonElement(mapOf("traceId" to "turn-1"))
 
         // Act
         val turn = conversation.turn("read config.toml", _meta = trace)
@@ -167,7 +167,7 @@ private class ConversationScenario(
         assertEquals(MessageId("user-1"), turn.userMessageId)
         assertEquals("config.toml sets port 8080.", turn.agentText)
         assertEquals(trace, agent.lastPromptMeta)
-        assertEquals(trace, turn.meta)
+        turn.updates.forEach { assertNull(it._meta) }
         with(assertNotNull(user.permissionRequests.singleOrNull())) {
             assertEquals(session.sessionId, sessionId)
             val toolCall = assertIs<RequestPermissionSubject.ToolCall>(assertNotNull(subject)).toolCall
@@ -366,7 +366,7 @@ private class Conversation(scope: CoroutineScope, private val session: ClientSes
 }
 
 /** One turn as the client saw it. */
-private class Turn(private val updates: List<ClientSession.UpdateWithMeta>) {
+private class Turn(val updates: List<ClientSession.UpdateWithMeta>) {
     /** The updates in order, by name: the sequence is most of what a turn is. */
     val labels: List<String> = updates.map { it.update.label() }
 
@@ -382,9 +382,6 @@ private class Turn(private val updates: List<ClientSession.UpdateWithMeta>) {
             .filterIsInstance<ContentBlock.Text>()
             .single()
             .text
-
-    /** The metadata the turn's updates arrived with. */
-    val meta: JsonElement? get() = updates.first()._meta
 }
 
 /**

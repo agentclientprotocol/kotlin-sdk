@@ -166,10 +166,10 @@ public class Agent(
              */
             var terminalIdleSent = false
 
-            fun sendSessionUpdate(update: SessionUpdate) {
+            fun sendSessionUpdate(update: SessionUpdate, meta: JsonElement? = null) {
                 AcpMethod.ClientMethods.V2.SessionUpdate(
                     protocol,
-                    UpdateSessionNotification(session.sessionId, update, _meta)
+                    UpdateSessionNotification(session.sessionId, update, meta)
                 )
                 if (update is SessionUpdate.StateUpdate && update.state is StateUpdate.Idle) {
                     terminalIdleSent = true
@@ -193,13 +193,14 @@ public class Agent(
             }
 
             try {
-                session.prompt(content, _meta).collect { update ->
+                session.prompt(content, _meta).collect { event ->
+                    val update = event.update
                     if (!insertedMessageId.isCompleted && update is SessionUpdate.StateUpdate &&
                         (update.state as? StateUpdate.Idle)?.stopReason == StopReason.Cancelled
                     ) {
                         throw CancellationException("Prompt cancelled before user message insertion")
                     }
-                    sendSessionUpdate(update)
+                    sendSessionUpdate(update, event._meta)
                     update.insertedUserMessageId()?.let { insertedMessageId.complete(it) }
                 }
                 check(insertedMessageId.isCompleted) { "Prompt completed without inserting a user message" }

@@ -332,6 +332,11 @@ Agents report those changes with `agent.v2.ClientOperations.notify(SessionUpdate
 which works while the session is idle as well as mid-turn. ACP v2 uses config options for mode selection;
 dedicated modes remain available in the SDK's v1 API.
 
+In a v2 agent’s `AgentSession.prompt` flow, emit the inserted user message to acknowledge the prompt
+and the final idle update to report how the turn ended. Import `com.agentclientprotocol.agent.v2.emit`
+to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
+The `_meta` argument to `prompt` carries the incoming request’s metadata.
+
 ### Authentication status (unstable)
 
 An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.

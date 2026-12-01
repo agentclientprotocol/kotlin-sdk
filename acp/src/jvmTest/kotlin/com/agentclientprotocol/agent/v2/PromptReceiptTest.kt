@@ -2,6 +2,7 @@
 
 package com.agentclientprotocol.agent.v2
 
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.client.v2.ClientInfo
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.Implementation
@@ -363,7 +364,7 @@ class PromptReceiptTest {
     /**
      * A session whose turns come from [turn], called with the 1-based number of each turn.
      */
-    private open class Session(private val turn: (number: Int) -> Flow<SessionUpdate>) : AgentSession {
+    private open class Session(private val turn: (number: Int) -> Flow<UpdateWithMeta>) : AgentSession {
         override val sessionId = PromptReceiptTest.sessionId
         private val turns = atomic(0)
 
@@ -495,7 +496,7 @@ class PromptReceiptTest {
 
         fun idle(stopReason: StopReason?): SessionUpdate = SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = stopReason))
 
-        fun acceptedTurn(): Flow<SessionUpdate> = flow {
+        fun acceptedTurn(): Flow<UpdateWithMeta> = flow {
             emit(userMessage())
             emit(idle(StopReason.EndTurn))
         }

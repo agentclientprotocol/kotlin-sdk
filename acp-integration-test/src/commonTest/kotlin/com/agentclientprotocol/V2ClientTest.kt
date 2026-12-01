@@ -6,10 +6,12 @@ import com.agentclientprotocol.agent.AgentInfo
 import com.agentclientprotocol.agent.v2.AgentInfo as V2AgentInfo
 import com.agentclientprotocol.agent.AgentSession
 import com.agentclientprotocol.agent.v2.AgentSession as V2AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.AgentSupport
 import com.agentclientprotocol.agent.v2.AgentSupport as V2AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations as V2ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters as V2SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientInfo
@@ -81,6 +83,7 @@ import com.agentclientprotocol.model.v2.ToolCallUpdate
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.StateUpdate
 import com.agentclientprotocol.model.v2.StopReason
+import com.agentclientprotocol.model.v2.UserMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -90,12 +93,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -133,7 +139,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         var outcome: RequestPermissionOutcome? = null
         var failure: Throwable? = null
 
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
             // The lifecycle says to report that the turn is waiting on the user while the request is out.
@@ -210,7 +216,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         override val sessionId: SessionId,
         private val client: V2ClientOperations,
     ) : V2AgentSession {
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
             client.requestPermission(
@@ -245,10 +251,13 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
      * The failure comes after the user message is inserted and is not a cancellation, so nothing in the
      * protocol carries it to the client: the turn would simply stop streaming unless the SDK closes it.
      */
-    private class FailingV2Session(override val sessionId: SessionId) : V2AgentSession {
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<SessionUpdate> {
+    private class FailingV2Session(
+        override val sessionId: SessionId,
+        private val client: V2ClientOperations,
+    ) : V2AgentSession {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
-            emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
+            client.notify(SessionUpdate.StateUpdate(StateUpdate.Running()), _meta)
             throw IllegalStateException("the turn broke")
         }
     }
@@ -260,7 +269,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         override suspend fun createSession(
             parameters: V2SessionCreationParameters,
             client: V2ClientOperations,
-        ): V2AgentSession = FailingV2Session(SessionId("v2-1"))
+        ): V2AgentSession = FailingV2Session(SessionId("v2-1"), client)
     }
 
     /**
@@ -270,7 +279,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
      * must not be given a second terminal update on top of the one it already sent.
      */
     private class SelfReportingCancelledV2Session(override val sessionId: SessionId) : V2AgentSession {
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<SessionUpdate> {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
             emit(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = StopReason.Cancelled)))
@@ -312,7 +321,8 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
                 )
             )
 
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow { emit(insertedUserMessage()) }
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) =
+            flowOf(UpdateWithMeta(insertedUserMessage()))
 
         override suspend fun setConfigOption(
             configId: SessionConfigId,
@@ -330,7 +340,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         val turnStarted = CompletableDeferred<Unit>()
         var hangUntilCancelled: Boolean = false
 
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             val text = (content.first() as ContentBlock.Text).text
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
@@ -340,11 +350,8 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
                 emit(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = StopReason.Cancelled)))
                 return@flow
             }
-            emit(
-                SessionUpdate.AgentMessageChunk(
-                    ContentChunk(messageId = MessageId("m1"), content = ContentBlock.Text("echo: $text"))
-                )
-            )
+            val chunk = ContentChunk(messageId = MessageId("m1"), content = ContentBlock.Text("echo: $text"))
+            emit(SessionUpdate.AgentMessageChunk(chunk))
             emit(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = StopReason.EndTurn)))
         }
 
@@ -355,11 +362,11 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
 
     /** Reports a finished turn without ever checking whether that turn is still wanted. */
     private class ObliviousV2Session(override val sessionId: SessionId) : V2AgentSession {
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<SessionUpdate> =
-            object : Flow<SessionUpdate> {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<UpdateWithMeta> =
+            object : Flow<UpdateWithMeta> {
                 // A hand-rolled Flow, because emitting straight into the collector skips the cancellation
                 // check `flow {}` would make: this turn cannot notice that it has been discarded.
-                override suspend fun collect(collector: FlowCollector<SessionUpdate>) {
+                override suspend fun collect(collector: FlowCollector<UpdateWithMeta>) {
                     collector.emit(insertedUserMessage())
                     collector.emit(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = StopReason.EndTurn)))
                 }
@@ -638,6 +645,50 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
     }
 
     @Test
+    fun `tagged prompt updates supply the receipt and end a failed turn exactly once`() =
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val promptMeta = ACPJson.encodeToJsonElement(mapOf("sender" to "caller"))
+            val idleMeta = ACPJson.encodeToJsonElement(mapOf("sender" to "agent"))
+            val messageMeta = ACPJson.encodeToJsonElement(mapOf("author" to "user"))
+            val inserted = SessionUpdate.UserMessage(
+                UserMessage(MessageId("inserted"), _meta = MaybeUndefined.Value(messageMeta))
+            )
+            val running = SessionUpdate.StateUpdate(StateUpdate.Running())
+            val idle = SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = StopReason.EndTurn))
+            val finishTurn = CompletableDeferred<Unit>()
+            val agentSession = object : V2AgentSession {
+                override val sessionId = SessionId("tagged-turn")
+
+                override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
+                    emit(inserted, _meta)
+                    emit(running)
+                    finishTurn.await()
+                    emit(UpdateWithMeta(idle, idleMeta))
+                    error("failed after reporting idle")
+                }
+            }
+            val support = object : V2AgentSupport by LifecycleSupport() {
+                override suspend fun createSession(parameters: V2SessionCreationParameters, client: V2ClientOperations) =
+                    agentSession
+            }
+            V2Agent(agentProtocol, support)
+            val client = V2Client(clientProtocol)
+            client.initialize(v2ClientInfo())
+            val session = client.newSession(cwd = ".")
+
+            val receipt = withTimeout(10.seconds) {
+                session.prompt(listOf(ContentBlock.Text("hi")), _meta = promptMeta)
+            }
+            finishTurn.complete(Unit)
+            session.close()
+            val updates = session.updates.toList()
+
+            assertEquals(inserted.message.messageId, receipt)
+            assertEquals(listOf(inserted, running, idle), updates.map { it.update })
+            assertEquals(listOf(promptMeta, null, idleMeta), updates.map { it._meta })
+        }
+
+    @Test
     fun `a turn that fails for any other reason still ends with an idle update`() = testWithProtocols { clientProtocol, agentProtocol ->
         // The lifecycle needs a terminal idle update to close a turn, and the agent is the only party that
         // can send one — so a flow that dies without reporting must not leave the client waiting. There is
@@ -648,12 +699,15 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         client.initialize(v2ClientInfo())
 
         val session = client.newSession(cwd = ".")
-        session.prompt(listOf(ContentBlock.Text("hi")))
+        val trace = ACPJson.encodeToJsonElement(mapOf("traceId" to "failed-turn"))
+        session.prompt(listOf(ContentBlock.Text("hi")), _meta = trace)
 
-        val updates = session.turnUpdates(2)
-        assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[0]).state)
-        val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[1]).state)
+        val updates = withTimeout(10.seconds) { session.updates.take(3).toList() }
+        assertIs<SessionUpdate.UserMessage>(updates[0].update)
+        assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[1].update).state)
+        val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[2].update).state)
         assertNull(idle.stopReason, "the SDK cannot characterise the failure, so it reports no reason")
+        assertEquals(listOf(null, trace, null), updates.map { it._meta })
     }
 
     @Test
@@ -1172,7 +1226,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         var action: ElicitationAction? = null
         var failure: Throwable? = null
 
-        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow {
+        override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) = flow<UpdateWithMeta> {
             emit(insertedUserMessage())
             emit(SessionUpdate.StateUpdate(StateUpdate.Running()))
             emit(SessionUpdate.StateUpdate(StateUpdate.RequiresAction()))

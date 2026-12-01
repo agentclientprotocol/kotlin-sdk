@@ -5,6 +5,7 @@ package com.agentclientprotocol.client.v2
 import com.agentclientprotocol.agent.v2.Agent
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters
@@ -204,7 +205,7 @@ private class ConfigSession(
         { _, _, _ -> configOptions }
 
     override fun prompt(content: List<ContentBlock>, _meta: JsonElement?) =
-        flowOf<SessionUpdate>(SessionUpdate.UserMessage(UserMessage(MessageId("user-1"))))
+        flowOf(UpdateWithMeta(SessionUpdate.UserMessage(UserMessage(MessageId("user-1")))))
 
     override suspend fun setConfigOption(
         configId: SessionConfigId,

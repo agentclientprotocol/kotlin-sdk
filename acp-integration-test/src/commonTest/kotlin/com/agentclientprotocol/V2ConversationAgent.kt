@@ -4,9 +4,11 @@ package com.agentclientprotocol
 
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.v2.ClientInfo
 import com.agentclientprotocol.model.AuthMethodId
@@ -198,7 +200,7 @@ private class ConversationSession(
         cancelRequested.complete(Unit)
     }
 
-    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<SessionUpdate> = flow {
+    override fun prompt(content: List<ContentBlock>, _meta: JsonElement?): Flow<UpdateWithMeta> = flow {
         promptMeta = _meta
         turns++
         // The lifecycle makes the agent the source of truth for where the user's message landed in history.
@@ -213,7 +215,7 @@ private class ConversationSession(
         }
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.readFileOnceAllowed() {
+    private suspend fun FlowCollector<UpdateWithMeta>.readFileOnceAllowed() {
         val call = ToolCallId("read-config")
         send(toolCall(call, ToolCallStatus.Pending, title = "Read config.toml", kind = ToolKind.Read))
         send(requiresAction())
@@ -244,7 +246,7 @@ private class ConversationSession(
         send(idle(StopReason.EndTurn))
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.editFileWithAnElicitedValue() {
+    private suspend fun FlowCollector<UpdateWithMeta>.editFileWithAnElicitedValue() {
         send(requiresAction())
         val answer = client.createElicitation(
             message = "Which port should config.toml use?",
@@ -271,7 +273,7 @@ private class ConversationSession(
         send(idle(StopReason.EndTurn))
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.workUntilCancelled() {
+    private suspend fun FlowCollector<UpdateWithMeta>.workUntilCancelled() {
         val call = ToolCallId("tail-log")
         send(toolCall(call, ToolCallStatus.InProgress, title = "Tail server.log", kind = ToolKind.Execute))
         cancelRequested.await()
@@ -281,7 +283,7 @@ private class ConversationSession(
         send(idle(StopReason.Cancelled))
     }
 
-    private suspend fun FlowCollector<SessionUpdate>.answerFromHistory() {
+    private suspend fun FlowCollector<UpdateWithMeta>.answerFromHistory() {
         val finished = record.history.count { it is SessionUpdate.StateUpdate && it.state is StateUpdate.Idle }
         send(agentSays("This session has finished $finished turns so far."))
         send(idle(StopReason.EndTurn))
@@ -291,7 +293,7 @@ private class ConversationSession(
         SessionUpdate.AgentMessageChunk(ContentChunk(MessageId("agent-$turns"), ContentBlock.Text(text)))
 
     /** Sends one update to the client, and keeps it as part of the session's history. */
-    private suspend fun FlowCollector<SessionUpdate>.send(update: SessionUpdate) {
+    private suspend fun FlowCollector<UpdateWithMeta>.send(update: SessionUpdate) {
         record.history += update
         emit(update)
     }
