@@ -78,8 +78,14 @@ programmers on `opus`
 - Cleanup total `31de2ec..8dc52e6`: +2282 −4691 (−2.4k net), all pushed.
 
 ## Next
-- Build the stack from source `3999a51` (product tree = `8dc52e6`): batch A 01–05, batch B 06–08, batch C 09–11 +
-  top-identity check. Then ask the user to push and open the PRs.
+- `master` moved to `eb1cde4` (#168 per-update `_meta`, #174 0.35.0). Merged into the source branch (user chose a
+  merge over a rebase): `d41c266`, 3 conflicts resolved (+ #168's one-line port to `RootSessionWrapper.kt:90`),
+  `check` green, pushed. The stack sits on `eb1cde4`; the top must equal `d41c266`'s product tree.
+- Batch A (01–05) built on `eb45675` in `../acp-kotlin-sdk-stack`: rebase onto `eb1cde4`, re-verify against
+  `d41c266` (AGENTS.md hunks; 03 moved the "Each sample has its own package" paragraph to 11; 04's `@@-41` internal
+  packages paragraph could move to 09). Then batch B 06–08, batch C 09–11 + top-identity check.
+- User authorized (2026-12-02): push the stack branches and open the stacked PRs once the whole stack is verified.
+  PR descriptions: remind to delete `.agents/prompt.md`/`state.md`/`research/` before merge (tooling PR excepted).
 
 ## Open questions (waiting on the user)
 - None.
