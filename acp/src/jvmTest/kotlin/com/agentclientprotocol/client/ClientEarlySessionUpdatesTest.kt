@@ -5,54 +5,25 @@ package com.agentclientprotocol.client
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
-import com.agentclientprotocol.model.AcpCreatedSessionResponse
+import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpMethod
-import com.agentclientprotocol.model.ContentBlock
 import com.agentclientprotocol.model.LoadSessionResponse
 import com.agentclientprotocol.model.NewSessionResponse
-import com.agentclientprotocol.model.PermissionOption
-import com.agentclientprotocol.model.RequestPermissionResponse
 import com.agentclientprotocol.model.ResumeSessionResponse
 import com.agentclientprotocol.model.SessionConfigOption
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionMode
 import com.agentclientprotocol.model.SessionModeId
 import com.agentclientprotocol.model.SessionModeState
-import com.agentclientprotocol.model.SessionNotification
 import com.agentclientprotocol.model.SessionUpdate
-import com.agentclientprotocol.protocol.Protocol
-import com.agentclientprotocol.rpc.ACPJson
-import com.agentclientprotocol.rpc.JsonRpcError
-import com.agentclientprotocol.rpc.JsonRpcErrorCode
-import com.agentclientprotocol.rpc.JsonRpcErrorResponse
-import com.agentclientprotocol.rpc.JsonRpcNotification
-import com.agentclientprotocol.rpc.JsonRpcRequest
-import com.agentclientprotocol.rpc.JsonRpcResponse
-import com.agentclientprotocol.rpc.JsonRpcSuccessResponse
-import com.agentclientprotocol.rpc.MethodName
-import com.agentclientprotocol.rpc.RequestId
-import com.agentclientprotocol.rpc.TransportFrame
-import com.agentclientprotocol.transport.BaseTransport
-import com.agentclientprotocol.transport.Transport
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,7 +31,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * `Client.loadSession` and `Client.resumeSession` with a [ClientSessionOperations] argument deliver each
@@ -71,7 +41,7 @@ class ClientEarlySessionUpdatesTest {
     private val parameters = SessionCreationParameters(cwd = ".", mcpServers = emptyList())
 
     @Test
-    fun `load delivers replayed updates before the agent answers`() = withClient { client, agent ->
+    fun `load delivers replayed updates before the agent answers`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("early-load")
         val operations = RecordingOperations()
         val load = async { client.loadSession(sessionId, parameters, operations) }
@@ -94,7 +64,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `resume delivers updates before the agent answers`() = withClient { client, agent ->
+    fun `resume delivers updates before the agent answers`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("early-resume")
         val operations = RecordingOperations()
         val resume = async { client.resumeSession(sessionId, parameters, operations) }
@@ -111,8 +81,10 @@ class ClientEarlySessionUpdatesTest {
         assertEquals(listOf<SessionUpdate>(early), operations.updates.value)
     }
 
+    // TODO remove the currentMode assertion together with the deprecated ClientSession.currentMode.
     @Test
-    fun `updates racing the answer keep their order and arrive once`() = withClient { client, agent ->
+    @Suppress("DEPRECATION")
+    fun `updates racing the answer keep their order and arrive once`() = withScriptedClient { (client, agent) ->
         /*
          * The answer and the updates after it are put on the wire back to back, so the client switches from
          * early delivery to the session while those updates are handled. Each round can take either side.
@@ -136,8 +108,13 @@ class ClientEarlySessionUpdatesTest {
         }
     }
 
+    /*
+     * TODO remove the currentMode assertion together with the deprecated ClientSession.currentMode. It pins the
+     *  replayed mode over the newer one from the response, which is the reason for the deprecation.
+     */
     @Test
-    fun `the answer waits for an early update that the operations still handle`() = withClient { client, agent ->
+    @Suppress("DEPRECATION")
+    fun `the answer waits for an early update that the operations still handle`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("slow-early-update")
         val releaseModeUpdate = CompletableDeferred<Unit>()
         val operations = RecordingOperations(beforeEach = { update ->
@@ -165,8 +142,14 @@ class ClientEarlySessionUpdatesTest {
         assertEquals(PLAN, session.currentMode.value, "the session applies the mode of the early update")
     }
 
+    /*
+     * TODO remove the currentMode and configOptions assertions together with the deprecated ClientSession.currentMode
+     *  and ClientSession.configOptions. They pin the replayed state over the newer state from the response, which is
+     *  the reason for the deprecation.
+     */
     @Test
-    fun `mode and config options after an early load equal those after a buffered load`() = withClient { client, agent ->
+    @Suppress("DEPRECATION")
+    fun `mode and config options after an early load equal those after a buffered load`() = withScriptedClient { (client, agent) ->
         val replay = listOf(
             SessionUpdate.CurrentModeUpdate(PLAN),
             SessionUpdate.ConfigOptionUpdate(listOf(SessionConfigOption.boolean("thinking", "Thinking", currentValue = true))),
@@ -201,8 +184,7 @@ class ClientEarlySessionUpdatesTest {
 
     @Test
     fun `failed load releases the session id`() {
-        val unconnected = RecordingOperations()
-        withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
+        withScriptedClient { (client, agent, unconnected) ->
             val sessionId = SessionId("failing-load")
             val failedOperations = RecordingOperations()
             val failedLoad = async { runCatching { client.loadSession(sessionId, parameters, failedOperations) } }
@@ -216,7 +198,7 @@ class ClientEarlySessionUpdatesTest {
 
             val afterFailure = text("after-failure")
             agent.sendUpdate(sessionId, afterFailure)
-            unconnected.awaitUpdate(afterFailure)
+            unconnected.await(sessionId, afterFailure)
             assertEquals(listOf<SessionUpdate>(replay), failedOperations.updates.value)
 
             val operations = RecordingOperations()
@@ -234,7 +216,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `early load takes over updates buffered for its session id`() = withClient { client, agent ->
+    fun `early load takes over updates buffered for its session id`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("buffered-before-load")
         val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
         val newRequest = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
@@ -261,7 +243,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `factory load still buffers updates until the agent answers`() = withClient { client, agent ->
+    fun `factory load still buffers updates until the agent answers`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("factory-load")
         val operations = RecordingOperations()
         val factoryCalls = atomic(0)
@@ -288,8 +270,7 @@ class ClientEarlySessionUpdatesTest {
 
     @Test
     fun `a failing notify fails the load and sends the later updates to the unconnected handler`() {
-        val unconnected = RecordingOperations()
-        withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
+        withScriptedClient { (client, agent, unconnected) ->
             val sessionId = SessionId("failing-notify")
             // A pending session/new makes the client buffer the update for the not yet loaded id.
             val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
@@ -310,15 +291,14 @@ class ClientEarlySessionUpdatesTest {
             agent.sendUpdate(sessionId, afterFailure)
             agent.answer(newRequest, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(SessionId("new")))
             newSession.await()
-            unconnected.awaitUpdate(afterFailure)
+            unconnected.await(sessionId, afterFailure)
             assertTrue(operations.updates.value.isEmpty(), "the operations of the failed load get no update")
         }
     }
 
     @Test
     fun `a load cancelled during the early delivery sends the later updates to the unconnected handler`() {
-        val unconnected = RecordingOperations()
-        withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
+        withScriptedClient { (client, agent, unconnected) ->
             val sessionId = SessionId("cancelled-load")
             val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
             val newRequest = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
@@ -337,22 +317,21 @@ class ClientEarlySessionUpdatesTest {
             agent.awaitHandled()
 
             load.cancelAndJoin()
-            unconnected.awaitUpdate(queued)
+            unconnected.await(sessionId, queued)
 
             // While session/new runs, a later update waits for a possible retry, then goes to the handler at the reap.
             val afterCancel = text("after-cancel")
             agent.sendUpdate(sessionId, afterCancel)
             agent.answer(newRequest, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(SessionId("new")))
             newSession.await()
-            unconnected.awaitUpdate(afterCancel)
+            unconnected.await(sessionId, afterCancel)
             assertTrue(operations.updates.value.isEmpty(), "the operations of the cancelled load get no update")
         }
     }
 
     @Test
     fun `a notify that times out fails the load and sends the later updates to the unconnected handler`() {
-        val unconnected = RecordingOperations()
-        withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
+        withScriptedClient { (client, agent, unconnected) ->
             val sessionId = SessionId("timed-out-notify")
             val timedOut = CompletableDeferred<Unit>()
             // A cancellation that is not the caller's own, as from a timeout inside a UI callback.
@@ -374,20 +353,15 @@ class ClientEarlySessionUpdatesTest {
 
             assertTrue(load.await().exceptionOrNull() is IllegalStateException, "the load must fail")
             unconnected.awaitCount(afterTimeout.size)
-            assertEquals(afterTimeout, unconnected.updates.value)
+            assertEquals(afterTimeout, unconnected.updates)
             assertTrue(operations.updates.value.isEmpty(), "the operations of the failed load get no update")
         }
     }
 
     @Test
     fun `a throwing unconnected handler neither replaces the load failure nor stops the drain`() {
-        val unconnected = RecordingOperations()
         val queued = listOf(text("queued-1"), text("queued-2"))
-        val handler = GlobalSessionUpdateHandler { _, update, meta ->
-            unconnected.notify(update, meta)
-            if (update == queued.first()) error("global boom")
-        }
-        withClient(globalSessionUpdateHandler = handler) { client, agent ->
+        withScriptedClient(onUnconnected = { _, update -> if (update == queued.first()) error("global boom") }) { (client, agent, unconnected) ->
             val sessionId = SessionId("throwing-global-handler")
             val entered = CompletableDeferred<Unit>()
             val operations = RecordingOperations(beforeEach = {
@@ -404,14 +378,13 @@ class ClientEarlySessionUpdatesTest {
             agent.fail(request)
             assertEquals("load failed", load.await().exceptionOrNull()?.message)
             unconnected.awaitCount(queued.size)
-            assertEquals(queued, unconnected.updates.value)
+            assertEquals(queued, unconnected.updates)
         }
     }
 
     @Test
     fun `a failed factory hands the queued updates to the unconnected handler at once`() {
-        val unconnected = RecordingOperations()
-        withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
+        withScriptedClient { (client, agent, unconnected) ->
             val sessionId = SessionId("failing-factory")
             // A pending session/new delays the reap, so only the failure itself can drain the queue.
             val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
@@ -423,7 +396,7 @@ class ClientEarlySessionUpdatesTest {
             agent.sendUpdate(sessionId, replay)
             agent.answer(request, AcpMethod.AgentMethods.V1.SessionLoad.responseSerializer, LoadSessionResponse())
             assertTrue(load.await().isFailure)
-            unconnected.awaitUpdate(replay)
+            unconnected.await(sessionId, replay)
 
             agent.answer(newRequest, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(SessionId("new")))
             newSession.await()
@@ -431,7 +404,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `a second load of an open session fails before its request`() = withClient { client, agent ->
+    fun `a second load of an open session fails before its request`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("open-twice")
         val first = RecordingOperations()
         val load = async { client.loadSession(sessionId, parameters, first) }
@@ -452,7 +425,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `a load with operations fails before its request while a factory load is in flight`() = withClient { client, agent ->
+    fun `a load with operations fails before its request while a factory load is in flight`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("factory-and-early")
         val factoryOperations = RecordingOperations()
         val factoryLoad = async { client.loadSession(sessionId, parameters) { _, _ -> factoryOperations } }
@@ -472,7 +445,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `a load with operations after a failed factory load gets only its own updates`() = withClient { client, agent ->
+    fun `a load with operations after a failed factory load gets only its own updates`() = withScriptedClient { (client, agent) ->
         val sessionId = SessionId("early-after-failed-factory")
         // A pending session/new delays the reap of the failed holder.
         val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
@@ -499,7 +472,7 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
-    fun `a retry after a failed load gets the updates while another session initializes`() = withClient { client, agent ->
+    fun `a retry after a failed load gets the updates while another session initializes`() = withScriptedClient { (client, agent) ->
         suspend fun retryAfterFailure(sessionId: SessionId, load: suspend (ClientSessionOperations) -> ClientSession) {
             val newSession = async { client.newSession(parameters) { _, _ -> RecordingOperations() } }
             val newRequest = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
@@ -527,30 +500,6 @@ class ClientEarlySessionUpdatesTest {
         retryAfterFailure(factory) { operations -> client.loadSession(factory, parameters) { _, _ -> operations } }
     }
 
-    private fun withClient(
-        globalSessionUpdateHandler: GlobalSessionUpdateHandler? = null,
-        block: suspend CoroutineScope.(Client, ScriptedAgentTransport) -> Unit,
-    ) {
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        try {
-            val transport = ScriptedAgentTransport()
-            val protocol = Protocol(scope, transport)
-            protocol.start()
-            transport.start()
-            val client = Client(protocol, globalSessionUpdateHandler = globalSessionUpdateHandler)
-            runBlocking {
-                // Real parallelism between the protocol read loop and the load call is part of what is tested.
-                withContext(Dispatchers.Default) {
-                    withTimeout(60.seconds) { block(client, transport) }
-                }
-            }
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    private fun text(value: String) = SessionUpdate.AgentMessageChunk(ContentBlock.Text(value))
-
     private fun modes() = SessionModeState(
         currentModeId = SessionModeId("default"),
         availableModes = listOf(SessionMode(SessionModeId("default"), "Default"), SessionMode(PLAN, "Plan"), SessionMode(REVIEW, "Review")),
@@ -562,110 +511,3 @@ class ClientEarlySessionUpdatesTest {
         private val REVIEW = SessionModeId("review")
     }
 }
-
-private class RecordingOperations(
-    private val beforeEach: suspend (SessionUpdate) -> Unit = {},
-) : ClientSessionOperations {
-    val updates = MutableStateFlow<List<SessionUpdate>>(emptyList())
-
-    override suspend fun requestPermissions(
-        toolCall: SessionUpdate.ToolCallUpdate,
-        permissions: List<PermissionOption>,
-        _meta: JsonElement?,
-    ): RequestPermissionResponse = error("not expected in this test")
-
-    override suspend fun notify(notification: SessionUpdate, _meta: JsonElement?) {
-        beforeEach(notification)
-        updates.update { it + notification }
-    }
-
-    suspend fun awaitCount(count: Int) {
-        withTimeout(TIMEOUT) { updates.first { it.size >= count } }
-    }
-
-    suspend fun awaitUpdate(update: SessionUpdate) {
-        withTimeout(TIMEOUT) { updates.first { update in it } }
-    }
-
-    private companion object {
-        private val TIMEOUT = 5.seconds
-    }
-}
-
-/**
- * The agent side of a connection, driven by the test: it records the requests of the client, and sends the updates
- * and the answers the test asks for, in exactly that order.
- */
-private class ScriptedAgentTransport : BaseTransport() {
-    private val requests = Channel<JsonRpcRequest>(capacity = Channel.UNLIMITED)
-    private val responses = Channel<JsonRpcResponse>(capacity = Channel.UNLIMITED)
-    private val barrierIds = atomic(0)
-
-    override fun start() {
-        _state.value = Transport.State.STARTED
-    }
-
-    override fun close() {
-        _state.value = Transport.State.CLOSING
-        fireClose()
-        _state.value = Transport.State.CLOSED
-    }
-
-    override fun send(frame: TransportFrame) {
-        when (val message = (frame as TransportFrame.Single).message) {
-            is JsonRpcRequest -> requests.trySend(message)
-            is JsonRpcResponse -> responses.trySend(message)
-            else -> {}
-        }
-    }
-
-    suspend fun receiveRequest(method: MethodName): JsonRpcRequest {
-        val request = withTimeout(5.seconds) { requests.receive() }
-        assertEquals(method, request.method)
-        return request
-    }
-
-    fun assertNoRequest() {
-        assertNull(requests.tryReceive().getOrNull(), "the client must not send a request")
-    }
-
-    fun sendUpdate(sessionId: SessionId, update: SessionUpdate) {
-        fireFrame(
-            TransportFrame.Single(
-                JsonRpcNotification(
-                    method = AcpMethod.ClientMethods.V1.SessionUpdate.methodName,
-                    params = ACPJson.encodeToJsonElement(
-                        AcpMethod.ClientMethods.V1.SessionUpdate.serializer,
-                        SessionNotification(sessionId, update),
-                    ),
-                )
-            )
-        )
-    }
-
-    fun <T : AcpCreatedSessionResponse> answer(request: JsonRpcRequest, serializer: KSerializer<T>, response: T) {
-        fireFrame(TransportFrame.Single(JsonRpcSuccessResponse(request.id, ACPJson.encodeToJsonElement(serializer, response))))
-    }
-
-    fun fail(request: JsonRpcRequest) {
-        val error = JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "load failed")
-        fireFrame(TransportFrame.Single(JsonRpcErrorResponse(request.id, error)))
-    }
-
-    /**
-     * Returns after the client has handled every message sent before this call.
-     *
-     * The client reads messages in wire order and lets each notification handler run before it reads on, so its
-     * answer to a later request proves that the earlier notifications have been handled.
-     */
-    suspend fun awaitHandled() {
-        val id = RequestId.create("barrier-${barrierIds.incrementAndGet()}")
-        fireFrame(TransportFrame.Single(JsonRpcRequest(id, MethodName("test/barrier"), null)))
-        withTimeout(5.seconds) {
-            while (responses.receive().id != id) {
-                // An answer to an earlier barrier.
-            }
-        }
-    }
-}
-
