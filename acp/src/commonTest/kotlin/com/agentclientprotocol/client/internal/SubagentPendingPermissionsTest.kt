@@ -118,7 +118,7 @@ class SubagentPendingPermissionsTest {
             first.assertWaitingInApp("before the answer")
             second.assertWaitingInApp("before the answer")
 
-            permissions.onOpened(applyHeld = true)
+            permissions.onSetup(applyHeld = true)
 
             first.assertCancelledInApp("set aside by the first idle")
             second.assertCancelledInApp("set aside by the second idle, before a later held back state")
@@ -134,7 +134,7 @@ class SubagentPendingPermissionsTest {
             permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = false)
             val later = request(permissions)
 
-            permissions.onOpened(applyHeld = false)
+            permissions.onSetup(applyHeld = false)
             pending.assertWaitingInApp("$end: the history's idle answers nothing")
             later.assertWaitingInApp(end)
 
@@ -158,7 +158,7 @@ class SubagentPendingPermissionsTest {
             if (end == "close") permissions.close() else permissions.onClientCancel()
 
             pending.assertCancelledInApp(end)
-            permissions.onOpened(applyHeld = true)
+            permissions.onSetup(applyHeld = true)
             request(permissions).let { if (end == "close") it.assertCancelledWithoutApp(end) else it.assertWaitingInApp(end) }
         }
     }
@@ -180,7 +180,7 @@ class SubagentPendingPermissionsTest {
         request(permissions).assertCancelledWithoutApp("after a live running")
         permissions.onState(StateUpdate.Idle(stopReason = IdleStopReason.Cancelled), live = true)
         request(permissions).assertCancelledWithoutApp("after a live idle with cancelled")
-        permissions.onOpened(applyHeld = false)
+        permissions.onSetup(applyHeld = false)
         permissions.onClientCancel()
         request(permissions).assertCancelledWithoutApp("after a cancel by the client")
     }
