@@ -13,6 +13,22 @@ dependencies {
 }
 
 /*
+ * The tests run scripted samples end to end, so that a change in the SDK that breaks a sample fails `check`.
+ */
+testing {
+    suites {
+        @Suppress("UnstableApiUsage")
+        named<JvmTestSuite>("test") {
+            useJUnitJupiter(libs.versions.junit.get())
+
+            dependencies {
+                implementation("org.jetbrains.kotlin:kotlin-test-junit5")
+            }
+        }
+    }
+}
+
+/*
  * The plain `run` task starts the simple agent by default; override it with
  * `-PmainClass=<fully qualified main class>`.
  */
@@ -68,3 +84,10 @@ registerSampleTask(
     "Queries the unstable auth/status method over v1 and v2 without a session.",
     "com.agentclientprotocol.samples.auth.AuthStatusAppKt"
 )
+registerSampleTask(
+    "runSubagents",
+    "Runs a scripted agent that delegates to subagents, and a client that shows, cancels and closes them (ACP v1).",
+    "com.agentclientprotocol.samples.subagents.SubagentsAppKt"
+).configure {
+    systemProperty("logback.configurationFile", "logback-subagents.xml")
+}
