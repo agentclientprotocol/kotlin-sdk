@@ -10,6 +10,8 @@ programmers on `opus`
 ## Working style (user, final)
 - Test-cleanup slices: commit each slice and push it to `origin/eugenethedev/subagents` (user, 2026-12-01).
   Otherwise never push unless asked. Commits carry no attribution or trailer lines.
+- NEVER put a Claude Code session link or any attribution line in the user's PR descriptions, PR comments or
+  commit messages (user, 2026-12-02).
 - No `.agents/` references in code, tests, samples, docs or build scripts.
 - Don't trade a better design for our own test stability; tests get updated.
 - The orchestrator edits product files only when the user explicitly asks.
