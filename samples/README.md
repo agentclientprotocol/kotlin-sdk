@@ -17,6 +17,9 @@ Each sample has its own README in its package, linked from the first column.
 | [v2][v2] | A v2 client and a v2 agent talking directly | v2 | `runV2SimpleAgent` | nothing |
 | [v2][v2] | `ClientNegotiator` choosing between v1 and v2, then the v2 conversation | negotiated | `runV2Negotiation` | nothing |
 | [auth][auth] | The unstable `auth/status` query, without a session | v1 and v2 | `runAuthStatus` | nothing |
+| [subagents][subagents] | An agent that delegates to subagents, and a client that shows, cancels and closes them | v1 | `runSubagents` | nothing |
+
+The v2, `auth/status` and subagent APIs are unstable (`@UnstableApi`) and need an explicit opt-in.
 
 The package [`support`][support] is not a sample. It has the helpers that several samples share: the interactive
 terminal client, in-memory transports, the transport to an external process, and console rendering of updates.
@@ -46,9 +49,12 @@ has no task of its own yet:
 2. Register a task for it with `registerSampleTask` in `build.gradle.kts`.
 3. Add a `README.md` to the package: what the sample shows, how to run it, and its files.
 4. Add a row to the table above, linking to that README.
+5. If it runs without input or external tools, add a test under `src/test` that runs its entry point, as
+   `SubagentsSampleTest` does. `./gradlew check` runs it.
 
 [simple]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/simple/README.md
 [gemini]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/gemini/README.md
 [v2]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/v2/README.md
 [auth]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/auth/README.md
+[subagents]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/subagents/README.md
 [support]: kotlin-acp-client-sample/src/main/kotlin/com/agentclientprotocol/samples/support
