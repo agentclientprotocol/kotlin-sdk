@@ -1,31 +1,27 @@
 package com.agentclientprotocol.agent
 
+import com.agentclientprotocol.agent.internal.NesSessionWrapper
+import com.agentclientprotocol.agent.internal.RemoteClientSessionOperations
+import com.agentclientprotocol.agent.internal.RootSessionWrapper
+import com.agentclientprotocol.agent.internal.SessionWrapperContextElement
+import com.agentclientprotocol.agent.internal.SubagentSessionWrapper
+import com.agentclientprotocol.agent.internal.sessionWrapper
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.common.ClientSessionOperations
-import com.agentclientprotocol.common.Event
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.*
 import com.agentclientprotocol.util.SequenceToPaginatedResponseAdapter
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.update
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentMapOf
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonElement
-import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 private val logger = KotlinLogging.logger {}
@@ -50,163 +46,25 @@ public class Agent(
     private val agentSupport: AgentSupport,
 ) {
 
-    internal open class BaseSessionWrapper(
-        val agent: Agent,
-        val protocol: Protocol
-    ) {
-        internal suspend fun <T> executeWithSession(block: suspend () -> T): T {
-            return withContext(this.asContextElement()) {
-                return@withContext block()
-            }
-        }
-    }
-
-    internal class SessionWrapper(
-        agent: Agent,
-        val agentSession: AgentSession,
-        val clientOperations: ClientSessionOperations,
-        protocol: Protocol
-    ) : BaseSessionWrapper(agent, protocol) {
-        private class PromptSession(val promptJob: Job) {
-            /**
-             * The number of cancels still running for this turn, or [ANSWERING] once the turn has passed the wait for
-             * them and is about to answer.
-             */
-            private val runningCancels = MutableStateFlow(0)
-
-            private val _isCancelRequested = atomic(false)
-
-            /**
-             * Whether a `session/cancel` targeted this turn before it started answering.
-             */
-            val isCancelRequested: Boolean get() = _isCancelRequested.value
-
-            /**
-             * Registers a cancel for this turn. Returns `false` if the turn is already answering.
-             */
-            fun startCancel(): Boolean {
-                val started = runningCancels.getAndUpdate { if (it == ANSWERING) it else it + 1 } != ANSWERING
-                if (started) _isCancelRequested.value = true
-                return started
-            }
-
-            fun finishCancel() {
-                runningCancels.update { it - 1 }
-            }
-
-            /**
-             * Suspends until no cancel is running for this turn, then marks the turn as answering.
-             */
-            suspend fun awaitCancels() {
-                while (!runningCancels.compareAndSet(0, ANSWERING)) {
-                    runningCancels.first { it == 0 }
-                }
-            }
-
-            private companion object {
-                const val ANSWERING = -1
-            }
-        }
-
-        private val _activePrompt = atomic<PromptSession?>(null)
-
-        @OptIn(UnstableApi::class)
-        suspend fun prompt(content: List<ContentBlock>, _meta: JsonElement? = null): PromptResponse {
-            var response: PromptResponse? = null
-            var failure: Throwable? = null
-            return coroutineScope {
-                val promptJob = launch(start = CoroutineStart.LAZY) {
-                    /*
-                     * Keep a failure inside the turn's job, so a failed turn still waits for running cancels and a
-                     * cancel can still decide its answer.
-                     */
-                    try {
-                        agentSession.prompt(content, _meta).collect { event ->
-                            when (event) {
-                                is Event.PromptResponseEvent -> {
-                                    if (response != null) {
-                                        logger.error { "Received repeated prompt response: ${event.response} (previous: $response). The last is used" }
-                                    }
-                                    response = event.response
-                                }
-
-                                is Event.SessionUpdateEvent -> {
-                                    clientOperations.notify(event.update, event._meta)
-                                }
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        failure = e
-                    }
-                }
-
-                val promptSession = PromptSession(promptJob)
-                if (!_activePrompt.compareAndSet(null, promptSession)) {
-                    error("There is already active prompt execution")
-                }
-                try {
-                    promptJob.join()
-                    /*
-                     * A cancelled turn answers only after the session's cancel() returns: the response must follow
-                     * every aborted operation and every update, including those sent from cancel().
-                     */
-                    promptSession.awaitCancels()
-                    /*
-                     * The session's cancel() may stop the turn cooperatively, so its flow ends normally before the
-                     * SDK cancels the job. The client still cancelled the turn and must get the `cancelled` reason.
-                     */
-                    val isCancelled = promptJob.isCancelled || promptSession.isCancelRequested
-                    failure?.let { e ->
-                        if (!isCancelled) throw e
-                        logger.debug(e) { "Prompt turn failed after a cancel; answering as cancelled" }
-                    }
-                    response ?: PromptResponse(
-                        stopReason = if (isCancelled) StopReason.CANCELLED else StopReason.END_TURN
-                    )
-                } finally {
-                    // Only the turn frees its slot, so the next prompt can start only after this one has answered.
-                    _activePrompt.value = null
-                }
-            }
-        }
-
-        suspend fun cancel() {
-            /*
-             * Take the turn to cancel before notifying the session: the session's cancel() may suspend, and a turn
-             * that has already answered may be followed by the next one meanwhile, which this cancel must not touch.
-             */
-            val promptToCancel = _activePrompt.value?.takeIf { it.startCancel() }
-            try {
-                // notify AgentSession about upcoming cancellation, this way implementations can gracefully stop ongoing requests
-                agentSession.cancel()
-
-                if (promptToCancel != null) {
-                    logger.trace { "Cancelling prompt" }
-                    // we expect that all nested outgoing jobs will be cancelled automatically due to structured concurrency
-                    // -> prompt task
-                    //   <- [request] read file
-                    //   -> [response] read file
-                    //   <- [request] permissions
-                    //   |suspended|
-                    // cancelling the whole prompt should cancel all nested outgoing requests. These requests on CE will propagate cancellation to the other side
-                    promptToCancel.promptJob.cancel()
-                }
-            } finally {
-                promptToCancel?.finishCancel()
-            }
-        }
-    }
-
-    internal class NesSessionWrapper @OptIn(UnstableApi::class) constructor(
-        agent: Agent,
-        val nesSession: NesAgentSession,
-        protocol: Protocol
-    ) : BaseSessionWrapper(agent, protocol)
-
     private val _clientInfo = CompletableDeferred<ClientInfo>()
-    private val _sessions = atomic(persistentMapOf<SessionId, SessionWrapper>())
+
+    /**
+     * The root sessions and subagents of this connection, at every depth, by session id.
+     *
+     * One snapshot, so each rule that spans roots and subagents is checked and applied in one update.
+     */
+    private val _sessions = atomic(SessionTable(persistentMapOf(), persistentMapOf()))
+
+    private class SessionTable(
+        val roots: PersistentMap<SessionId, RootSessionWrapper>,
+        val subagents: PersistentMap<SessionId, SubagentSessionWrapper>,
+    ) {
+        fun subagentsOf(root: RootSessionWrapper): List<SubagentSessionWrapper> =
+            subagents.values.filter { it.root === root }
+
+        fun withoutSubagents(removed: List<SubagentSessionWrapper>): PersistentMap<SessionId, SubagentSessionWrapper> =
+            subagents.mutate { map -> removed.forEach { map.remove(it.sessionId) } }
+    }
 
     private val _nesSessions = atomic(persistentMapOf<SessionId, NesSessionWrapper>())
 
@@ -307,6 +165,7 @@ public class Agent(
         }
 
         protocol.setRequestHandler(AcpMethod.AgentMethods.V1.SessionDelete) { params: DeleteSessionRequest ->
+            checkNotSubagent(params.sessionId)
             return@setRequestHandler agentSupport.deleteSession(params.sessionId, params._meta)
         }
 
@@ -326,10 +185,11 @@ public class Agent(
         }
 
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionLoad) { params: LoadSessionRequest ->
+            checkNotSubagent(params.sessionId)
             val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
             val created = createSession(
                 sessionParameters,
-                beforeResponse = { session -> session.replayHistory() },
+                replayHistory = { session -> session.replayHistory() },
             ) { agentSupport.loadSession(params.sessionId, sessionParameters) }
             @OptIn(UnstableApi::class)
             return@setRequestOutcomeHandler created.mapResponse { session ->
@@ -339,17 +199,6 @@ public class Agent(
                     modes = session.asModeState(),
                     models = session.asModelState(),
                     configOptions = session.asConfigOptionsState()
-                )
-            }
-        }
-
-        protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionResume) { params: ResumeSessionRequest ->
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
-            val created = createSession(sessionParameters) { agentSupport.resumeSession(params.sessionId, sessionParameters) }
-            return@setRequestOutcomeHandler created.mapResponse { session ->
-                ResumeSessionResponse(
-                    modes = session.asModeState(),
-                    models = session.asModelState()
                 )
             }
         }
@@ -376,24 +225,38 @@ public class Agent(
         }
 
         protocol.setNotificationHandler(AcpMethod.AgentMethods.V1.SessionCancel) { params: CancelNotification ->
+            val child = subagentOrNull(params.sessionId)
+            if (child != null) {
+                child.cancel()
+                return@setNotificationHandler
+            }
             val session = getSessionOrThrow(params.sessionId)
             session.executeWithSession {
                 session.cancel()
             }
         }
 
-        @OptIn(UnstableApi::class)
         protocol.setRequestHandler(AcpMethod.AgentMethods.V1.SessionClose) { params: CloseSessionRequest ->
-            val session = getSessionOrThrow(params.sessionId)
+            /*
+             * Closing is idempotent: an unknown or closed id gets the empty result without calling the app
+             * (https://agentclientprotocol.com/protocol/v1/session-setup#closing-active-sessions). A subagent's id is
+             * still rejected.
+             */
+            val session = _sessions.value.roots[params.sessionId] ?: run {
+                checkNotSubagent(params.sessionId)
+                return@setRequestHandler CloseSessionResponse()
+            }
             val response = session.executeWithSession {
                 session.agentSession.close(params._meta)
             }
-            _sessions.update { it.remove(params.sessionId) }
+            // Before the response, so no update of a child follows it.
+            removeRoot(session)
             return@setRequestHandler response
         }
 
         @OptIn(UnstableApi::class)
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionFork) { params: ForkSessionRequest ->
+            checkNotSubagent(params.sessionId)
             val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
             val created = createSession(sessionParameters) { agentSupport.forkSession(params.sessionId, sessionParameters) }
             return@setRequestOutcomeHandler created.mapResponse { session ->
@@ -408,6 +271,7 @@ public class Agent(
 
         @OptIn(UnstableApi::class)
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionResume) { params: ResumeSessionRequest ->
+            checkNotSubagent(params.sessionId)
             val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
             val created = createSession(sessionParameters) { agentSupport.resumeSession(params.sessionId, sessionParameters) }
             return@setRequestOutcomeHandler created.mapResponse { session ->
@@ -515,51 +379,143 @@ public class Agent(
         }
     }
 
+    /**
+     * Opens a root session. [replayHistory] is given only for `session/load`: it runs before the response, in the
+     * replay window of the new session.
+     */
+    @OptIn(UnstableApi::class)
     private suspend fun createSession(
         sessionParameters: SessionCreationParameters,
-        beforeResponse: suspend (AgentSession) -> Unit = {},
+        replayHistory: (suspend (AgentSession) -> Unit)? = null,
         sessionFactory: suspend (SessionCreationParameters) -> AgentSession,
     ): RequestOutcome<AgentSession> {
         val session = sessionFactory(sessionParameters)
         val clientInfo = getClientInfoOrThrow()
 
-        val sessionWrapper = SessionWrapper(
+        val sessionWrapper = RootSessionWrapper(
             this,
             session,
             RemoteClientSessionOperations(protocol, session.sessionId, clientInfo.capabilities),
-            protocol
+            protocol,
+            subagentsSupported = clientInfo.capabilities.subagents != null,
+            replaying = replayHistory != null,
         )
 
-        _sessions.update {
-            it.put(session.sessionId, sessionWrapper)
-        }
-
-        try {
-            sessionWrapper.executeWithSession { beforeResponse(session) }
-        } catch (t: Throwable) {
-            _sessions.update { sessions ->
-                if (sessions[session.sessionId] === sessionWrapper) sessions.remove(session.sessionId) else sessions
+        /*
+         * Re-opening an open id, as `session/load` and `session/resume` may, replaces its root. The old subtree is
+         * cleaned up before the replay, which may announce the same ids again; the old root's turn and AgentSession
+         * are left alone.
+         */
+        val before = _sessions.getAndUpdate { table ->
+            check(sessionWrapper.sessionId !in table.subagents) {
+                "Session ${sessionWrapper.sessionId} is already registered on this connection as a subagent"
             }
-            throw t
+            val removed = table.roots[sessionWrapper.sessionId]?.let { table.subagentsOf(it) }.orEmpty()
+            SessionTable(table.roots.put(sessionWrapper.sessionId, sessionWrapper), table.withoutSubagents(removed))
+        }
+        before.roots[sessionWrapper.sessionId]?.let { cleanUpSubtree(it, before.subagentsOf(it)) }
+
+        if (replayHistory != null) {
+            try {
+                sessionWrapper.executeWithSession { replayHistory(session) }
+                // The response may be sent once this returns, so the history sends still in flight must precede it.
+                sessionWrapper.replayWindow.awaitHistorySends()
+            } catch (t: Throwable) {
+                removeRoot(sessionWrapper)
+                sessionWrapper.replayWindow.close()
+                throw t
+            }
         }
 
         return RequestOutcome(
             response = session,
             afterResponse = { sessionWrapper.executeWithSession { session.postInitialize() } },
+            onCompletion = {
+                // A window still open here means the load response never reached the transport: the load failed.
+                if (sessionWrapper.replayWindow.isOpen) {
+                    removeRoot(sessionWrapper)
+                    sessionWrapper.replayWindow.close()
+                }
+            },
+            /*
+             * The client treats what follows the load response as live, so the window closes once the transport has
+             * the response, not when afterResponse starts, and the replayed subagents' collections start before a
+             * slow postInitialize() could hold them back.
+             */
+            onResponseQueued = if (replayHistory != null) {
+                { sessionWrapper.replayWindow.close() }
+            } else {
+                null
+            },
         )
     }
 
-    private fun getSessionOrThrow(sessionId: SessionId): SessionWrapper = _sessions.value[sessionId] ?: acpFail("Session $sessionId not found")
+    private fun getSessionOrThrow(sessionId: SessionId): RootSessionWrapper {
+        _sessions.value.roots[sessionId]?.let { return it }
+        checkNotSubagent(sessionId)
+        acpFail("Session $sessionId not found")
+    }
+
+    /**
+     * Rejects a session method on a subagent's id: the client may only cancel a subagent.
+     */
+    private fun checkNotSubagent(sessionId: SessionId) {
+        if (sessionId in _sessions.value.subagents) acpFail("Session $sessionId is a subagent")
+    }
+
+    internal fun subagentOrNull(sessionId: SessionId): SubagentSessionWrapper? = _sessions.value.subagents[sessionId]
+
+    /**
+     * Registers [child] under its own id while its root is registered.
+     *
+     * @throws IllegalArgumentException if the id is already registered on this connection, as a root session or a
+     * subagent
+     * @throws IllegalStateException if [child]'s root is no longer registered: it was closed, its `session/load`
+     * failed, or a re-opening of its id replaced it
+     */
+    internal fun registerSubagent(child: SubagentSessionWrapper) {
+        val root = child.root
+        _sessions.update { table ->
+            check(table.roots[root.sessionId] === root) { "Session ${root.sessionId} is closed" }
+            require(child.sessionId !in table.roots && child.sessionId !in table.subagents) {
+                "Session ${child.sessionId} is already registered on this connection"
+            }
+            SessionTable(table.roots, table.subagents.put(child.sessionId, child))
+        }
+    }
+
+    /**
+     * Removes [child] if it is still the subagent registered under its id.
+     */
+    internal fun unregisterSubagent(child: SubagentSessionWrapper) {
+        _sessions.update { table ->
+            if (table.subagents[child.sessionId] !== child) return@update table
+            SessionTable(table.roots, table.subagents.remove(child.sessionId))
+        }
+    }
+
+    /**
+     * Removes [root] with every subagent below it, and cleans its subtree up. A root that replaced [root] stays.
+     */
+    private fun removeRoot(root: RootSessionWrapper) {
+        val before = _sessions.getAndUpdate { table ->
+            val roots = if (table.roots[root.sessionId] === root) table.roots.remove(root.sessionId) else table.roots
+            SessionTable(roots, table.withoutSubagents(table.subagentsOf(root)))
+        }
+        cleanUpSubtree(root, before.subagentsOf(root))
+    }
+
+    /**
+     * Cancels the collections of [root]'s subagents, [removed] from the table already, and makes their operations
+     * fail, without calling app code.
+     */
+    private fun cleanUpSubtree(root: RootSessionWrapper, removed: List<SubagentSessionWrapper>) {
+        root.cancelSubtreeScope()
+        removed.forEach { it.remove() }
+    }
 
     private fun getNesSessionOrThrow(sessionId: SessionId): NesSessionWrapper = _nesSessions.value[sessionId] ?: acpFail("NES session $sessionId not found")
 }
-
-
-internal class SessionWrapperContextElement(val sessionWrapper: Agent.BaseSessionWrapper) : AbstractCoroutineContextElement(Key) {
-    object Key : CoroutineContext.Key<SessionWrapperContextElement>
-}
-
-internal fun Agent.BaseSessionWrapper.asContextElement() = SessionWrapperContextElement(this)
 
 public val CoroutineContext.agent: Agent
     get() = this[SessionWrapperContextElement.Key]?.sessionWrapper?.agent ?: error("No agent data found in context")
@@ -572,13 +528,9 @@ public val CoroutineContext.clientInfo: ClientInfo
 /**
  * Returns a remote client connected to the counterpart via the current protocol.
  * Only available for chat sessions. NES sessions do not have access to client operations.
+ * In a subagent's context, these are the subagent's operations (see [AgentSubagentContext.client]).
  *
  * @throws IllegalStateException if called from a NES session context or outside a session context
  */
 public val CoroutineContext.client: ClientSessionOperations
-    get() {
-        val wrapper = this[SessionWrapperContextElement.Key]?.sessionWrapper
-            ?: error("No session found in context")
-        return (wrapper as? Agent.SessionWrapper)?.clientOperations
-            ?: error("Client operations are not available for NES sessions. Only chat sessions have access to client operations.")
-    }
+    get() = sessionWrapper("Client operations").clientOperations
