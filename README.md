@@ -295,6 +295,11 @@ fun main(): Unit = runBlocking {
 
 The repository has runnable samples. See [samples/README.md](samples/README.md) for the list and how to run them.
 
+In a v2 agent’s `AgentSession.prompt` flow, emit the inserted user message to acknowledge the prompt
+and the final idle update to report how the turn ended. Import `com.agentclientprotocol.agent.v2.emit`
+to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
+The `_meta` argument to `prompt` carries the incoming request’s metadata.
+
 ### Authentication status (unstable)
 
 An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.

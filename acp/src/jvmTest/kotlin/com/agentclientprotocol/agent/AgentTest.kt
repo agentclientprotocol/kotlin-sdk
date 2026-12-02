@@ -21,9 +21,11 @@ import kotlin.time.Duration.Companion.seconds
 import com.agentclientprotocol.agent.v2.Agent as V2Agent
 import com.agentclientprotocol.agent.v2.AgentInfo as V2AgentInfo
 import com.agentclientprotocol.agent.v2.AgentSession as V2AgentSession
+import com.agentclientprotocol.agent.v2.AgentSession.UpdateWithMeta
 import com.agentclientprotocol.agent.v2.AgentSupport as V2AgentSupport
 import com.agentclientprotocol.agent.v2.ClientOperations as V2ClientOperations
 import com.agentclientprotocol.agent.v2.SessionCreationParameters as V2SessionCreationParameters
+import com.agentclientprotocol.agent.v2.emit
 import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
 import com.agentclientprotocol.model.v2.AvailableCommand as V2AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock as V2ContentBlock
@@ -423,7 +425,7 @@ class AgentTest {
         override fun prompt(
             content: List<com.agentclientprotocol.model.v2.ContentBlock>,
             _meta: kotlinx.serialization.json.JsonElement?,
-        ) = flow {
+        ) = flow<UpdateWithMeta> {
             emit(v2UserMessage("v2-user-1"))
             emit(
                 com.agentclientprotocol.model.v2.SessionUpdate.StateUpdate(
@@ -465,7 +467,7 @@ class AgentTest {
         override fun prompt(
             content: List<com.agentclientprotocol.model.v2.ContentBlock>,
             _meta: kotlinx.serialization.json.JsonElement?,
-        ) = flow {
+        ) = flow<UpdateWithMeta> {
             promptSeen = content
             emit(v2UserMessage("v2-user-1"))
             emit(
@@ -556,7 +558,7 @@ class AgentTest {
             override fun prompt(
                 content: List<com.agentclientprotocol.model.v2.ContentBlock>,
                 _meta: kotlinx.serialization.json.JsonElement?,
-            ) = flow {
+            ) = flow<UpdateWithMeta> {
                 emit(v2UserMessage("v2-user-1"))
                 emit(
                     com.agentclientprotocol.model.v2.SessionUpdate.StateUpdate(
@@ -825,7 +827,7 @@ class AgentTest {
                 override val sessionId = SessionId("v2-commands")
                 override val availableCommands = commands
 
-                override fun prompt(content: List<V2ContentBlock>, _meta: JsonElement?) = emptyFlow<V2SessionUpdate>()
+                override fun prompt(content: List<V2ContentBlock>, _meta: JsonElement?) = emptyFlow<UpdateWithMeta>()
             }
         }
         withTestV2Agent(support) { testAgent ->

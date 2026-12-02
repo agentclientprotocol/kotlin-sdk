@@ -40,7 +40,7 @@ internal class ClientSessionImpl(
 ) : ClientSession {
 
     private class PromptSession(
-        val updateChannel: Channel<SessionUpdate>
+        val updateChannel: Channel<Event.SessionUpdateEvent>
     )
     private val activePrompt = atomic<PromptSession?>(null)
 
@@ -72,9 +72,9 @@ internal class ClientSessionImpl(
         holder.permissions.clearCancellation()
         logger.trace { "Starting channel collection for prompt" }
         val channelJob = launch {
-            for (update in promptSession.updateChannel) {
-                logger.trace { "Received update for prompt: $update" }
-                send(Event.SessionUpdateEvent(update))
+            for (event in promptSession.updateChannel) {
+                logger.trace { "Received update for prompt: ${event.update}" }
+                send(event)
             }
         }
         try {
@@ -191,7 +191,8 @@ internal class ClientSessionImpl(
         trackState(notification)
 
         // The channel is unlimited, so this fails only once the turn has closed it to drain its updates.
-        val deliveredToTurn = activePrompt.value?.updateChannel?.trySend(notification)?.isSuccess == true
+        val deliveredToTurn =
+            activePrompt.value?.updateChannel?.trySend(Event.SessionUpdateEvent(notification, _meta))?.isSuccess == true
         if (deliveredToTurn) {
             logger.trace { "Sent update to active prompt: $notification" }
         } else {
