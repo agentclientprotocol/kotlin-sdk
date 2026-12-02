@@ -77,15 +77,20 @@ programmers on `opus`
   the `537da3e` shape even before (mutation check), so no detection lost.
 - Cleanup total `31de2ec..8dc52e6`: +2282 −4691 (−2.4k net), all pushed.
 
+## Done (stack)
+- Stack built in `../acp-kotlin-sdk-stack` on `eb1cde4`, every layer `check`ed, top `11-sample` (`c1f5164`) tree ==
+  `d41c266` minus the excluded paths. Pushed and opened (2026-12-02): #176 01-tooling ← master, #177 02-build,
+  #178 03-samples, #179 04-moves, #180 05-protocol, #181 06-models, #182 07-v2-close, #183 08-agent, #184 09-client,
+  #185 10-client-tests, #186 11-sample (each based on the previous). Bodies from `scratch/stack-pr-notes.md`.
+
 ## Next
-- `master` moved to `eb1cde4` (#168 per-update `_meta`, #174 0.35.0). Merged into the source branch (user chose a
-  merge over a rebase): `d41c266`, 3 conflicts resolved (+ #168's one-line port to `RootSessionWrapper.kt:90`),
-  `check` green, pushed. The stack sits on `eb1cde4`; the top must equal `d41c266`'s product tree.
-- Batch A (01–05) built on `eb45675` in `../acp-kotlin-sdk-stack`: rebase onto `eb1cde4`, re-verify against
-  `d41c266` (AGENTS.md hunks; 03 moved the "Each sample has its own package" paragraph to 11; 04's `@@-41` internal
-  packages paragraph could move to 09). Then batch B 06–08, batch C 09–11 + top-identity check.
-- User authorized (2026-12-02): push the stack branches and open the stacked PRs once the whole stack is verified.
-  PR descriptions: remind to delete `.agents/prompt.md`/`state.md`/`research/` before merge (tooling PR excepted).
+- Review feedback on a stack PR: amend that layer's commit, restack above it (`git rebase --update-refs`), force-push;
+  mirror the change into #158 so the identity holds.
+- After each squash-merge: `git rebase --onto master <merged> <next>`, force-push the next branch.
+- If `master` moves: merge it into #158 again and rebase the stack's bottom onto it.
+- Optional cleanup when the user says: worktrees `../acp-kotlin-sdk-stack` and `../acp-kotlin-sdk-js-ice` (branch
+  `js-ice`).
+- Before #158 is ever merged: delete `.agents/prompt.md`, `.agents/state.md`, `.agents/research/`, keep `docs/` out.
 
 ## Open questions (waiting on the user)
 - None.
