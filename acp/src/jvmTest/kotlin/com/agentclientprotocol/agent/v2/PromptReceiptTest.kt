@@ -54,6 +54,31 @@ class PromptReceiptTest {
     }
 
     @Test
+    fun `a prompt sent on reading the idle update is accepted while the turn is still finishing`() {
+        val finish = CompletableDeferred<Unit>()
+        val session = Session { number ->
+            if (number == 1) {
+                flow {
+                    emit(userMessage())
+                    emit(idle(StopReason.EndTurn))
+                    // The turn has ended for the client, but the implementation is still finishing, as one does
+                    // that saves the turn after reporting it.
+                    finish.await()
+                }
+            } else {
+                acceptedTurn()
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            transport.nextTurn(updates = 2)
+            // A client may send its next prompt the moment it reads the idle update.
+            transport.assertAcceptsPrompt()
+            finish.complete(Unit)
+        }
+    }
+
+    @Test
     fun `a turn that ends before insertion fails the prompt without an idle update`() {
         val failures = listOf(
             IllegalStateException("rejected before the turn"),
