@@ -94,5 +94,25 @@ programmers on `opus`
   `js-ice`).
 - Before #158 is ever merged: delete `.agents/prompt.md`, `.agents/state.md`, `.agents/research/`, keep `docs/` out.
 
+## Current: PR #180 review (2026-12-04)
+- Main checkout is on `eugenethedev/subagents-stack/05-protocol` (= origin, 152924f, rebased on master after
+  #176–#179 merged). `.agents/research/` and `state.md` here are untracked copies from `eugenethedev/subagents`,
+  listed in `.git/info/exclude`; the tracked originals stay on `eugenethedev/subagents`. `../acp-kotlin-sdk-stack`
+  holds the stale pre-rebase stack.
+- Reviewer (slapoguzov) comments: (1) `ReadLoopOrderingTest` would pass with parallelism > 1 — add a deterministic
+  test; (2) `require(additionalContext[ContinuationInterceptor] == null)` in `setRequestOutcomeHandlerRaw` /
+  `setNotificationHandlerRaw`. Assessments: `.agents/research/pr180-review-parallelism-test.md`,
+  `.agents/research/pr180-review-dispatcher-guard.md`.
+
+- Assessments done. (1) holds: `:255` fails only 0–2% under `parallelism = 2`, the rest race; proposed a
+  latch-blocked first handler + bounded negative wait (200 ms), 20/20 fail under mutation, 20/20 pass on the
+  code. (2) doesn't hold as a `require`: `additionalContext` is public stable API, master honored dispatchers, KDoc
+  already states the limit, no runtime passes a context, 2 tests pass a dispatcher on purpose. Optional KDoc
+  sentence. Side finding: a `Job` in `additionalContext` detaches the body from cancellation (also on master).
+- User approved (2026-12-04): add the two blocking tests + KDoc clauses; no `require`; push and reply in each
+  comment's thread (replies, not new comments).
+- Fix `f0d2eaa` squashed into 05 → `d6b3b74`; 06–11 restacked (`2259b86` top), mirrored into
+  `eugenethedev/subagents`, identity holds. Pending: `check` on top, force-push 05–11 + push subagents, replies.
+
 ## Open questions (waiting on the user)
 - None.
