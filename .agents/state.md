@@ -97,8 +97,9 @@ programmers on `opus`
 ## Current: PR #180 review (2026-12-04)
 - Main checkout is on `eugenethedev/subagents-stack/05-protocol` (= origin, 152924f, rebased on master after
   #176–#179 merged). `.agents/research/` and `state.md` here are untracked copies from `eugenethedev/subagents`,
-  listed in `.git/info/exclude`; the tracked originals stay on `eugenethedev/subagents`. `../acp-kotlin-sdk-stack`
-  holds the stale pre-rebase stack.
+  listed in `.git/info/exclude` (new research files there need `git add -f` on `eugenethedev/subagents`); the
+  tracked originals stay on `eugenethedev/subagents`. `../acp-kotlin-sdk-stack` is on `11-sample`, current with
+  origin.
 - Reviewer (slapoguzov) comments: (1) `ReadLoopOrderingTest` would pass with parallelism > 1 — add a deterministic
   test; (2) `require(additionalContext[ContinuationInterceptor] == null)` in `setRequestOutcomeHandlerRaw` /
   `setNotificationHandlerRaw`. Assessments: `.agents/research/pr180-review-parallelism-test.md`,
@@ -112,7 +113,8 @@ programmers on `opus`
 - User approved (2026-12-04): add the two blocking tests + KDoc clauses; no `require`; push and reply in each
   comment's thread (replies, not new comments).
 - Fix `f0d2eaa` squashed into 05 → `d6b3b74`; 06–11 restacked (`2259b86` top), mirrored into
-  `eugenethedev/subagents`, identity holds. Pending: `check` on top, force-push 05–11 + push subagents, replies.
+  `eugenethedev/subagents` (`7b91b13`), identity holds, `check` green on top. Force-pushed 05–11, pushed
+  subagents, replied in both threads (r4801921595, r4801921965). Done; waiting on the reviewer.
 
 ## Open questions (waiting on the user)
 - None.
