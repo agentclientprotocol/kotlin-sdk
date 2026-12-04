@@ -50,3 +50,16 @@ kotlin {
         }
     }
 }
+
+/*
+ * Keep `internal` packages out of the public API, checked against the API dump.
+ */
+pluginManager.withPlugin("org.jetbrains.kotlinx.binary-compatibility-validator") {
+    val checkInternalPackagesNotPublic by tasks.registering(CheckInternalPackagesNotPublic::class) {
+        group = "verification"
+        description = "Fails if an API dump lists a public declaration in an internal package."
+        apiDumps.from(fileTree(layout.projectDirectory.dir("api")) { include("*.api") })
+        marker.set(layout.buildDirectory.file("internal-packages-check/ok"))
+    }
+    tasks.check { dependsOn(checkInternalPackagesNotPublic) }
+}
