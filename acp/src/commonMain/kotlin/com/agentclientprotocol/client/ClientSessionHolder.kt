@@ -2,6 +2,7 @@ package com.agentclientprotocol.client
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.common.ClientSessionOperations
+import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.SessionUpdate
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
