@@ -200,6 +200,31 @@ class ClientEarlySessionUpdatesTest {
     }
 
     @Test
+    fun `load delivers a replayed mode update when the response has no modes`() = withClient { client, agent ->
+        val replay = listOf(SessionUpdate.CurrentModeUpdate(PLAN), text("history"))
+
+        suspend fun load(sessionId: SessionId, open: suspend (ClientSessionOperations) -> ClientSession) {
+            val operations = RecordingOperations()
+            val load = async { open(operations) }
+            val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionLoad.methodName)
+            replay.forEach { agent.sendUpdate(sessionId, it) }
+            agent.answer(request, AcpMethod.AgentMethods.V1.SessionLoad.responseSerializer, LoadSessionResponse())
+
+            val session = load.await()
+            assertEquals(sessionId, session.sessionId)
+            assertFalse(session.modesSupported)
+            operations.awaitCount(replay.size)
+            assertEquals(replay, operations.updates.value)
+        }
+
+        val buffered = SessionId("buffered-without-modes")
+        load(buffered) { operations -> client.loadSession(buffered, parameters) { _, _ -> operations } }
+
+        val early = SessionId("early-without-modes")
+        load(early) { operations -> client.loadSession(early, parameters, operations) }
+    }
+
+    @Test
     fun `failed load releases the session id`() {
         val unconnected = RecordingOperations()
         withClient(globalSessionUpdateHandler = { _, update, meta -> unconnected.notify(update, meta) }) { client, agent ->
