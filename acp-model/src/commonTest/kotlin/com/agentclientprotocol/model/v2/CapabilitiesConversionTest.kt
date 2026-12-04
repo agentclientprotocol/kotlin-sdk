@@ -13,6 +13,7 @@ import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionCloseCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
 import com.agentclientprotocol.model.SessionResumeCapabilities
+import com.agentclientprotocol.model.SubagentCapabilities
 import com.agentclientprotocol.model.v2.conversion.ProtocolConversionException
 import com.agentclientprotocol.model.v2.conversion.fromV1
 import com.agentclientprotocol.model.v2.conversion.toV1
@@ -282,6 +283,25 @@ class CapabilitiesConversionTest {
                 V1ClientCapabilities(planCapabilities = PlanCapabilities()).toV2()
             }.message,
         )
+    }
+
+    @Test
+    fun `the v1 client subagents capability does not convert to v2`() {
+        assertEquals(
+            "v1 ClientCapabilities.subagents cannot be represented in v2",
+            assertFailsWith<ProtocolConversionException> {
+                V1ClientCapabilities(subagents = SubagentCapabilities()).toV2()
+            }.message,
+        )
+        assertFailsWith<ProtocolConversionException> {
+            V1InitializeRequest(
+                protocolVersion = 1,
+                clientCapabilities = V1ClientCapabilities(subagents = SubagentCapabilities()),
+                clientInfo = Implementation(name = "client", version = "1.0.0"),
+            ).toV2()
+        }
+
+        assertEquals(ClientCapabilities(), V1ClientCapabilities(subagents = null).toV2())
     }
 
     @Test
