@@ -27,7 +27,7 @@ public interface RpcMethodsOperations {
      * any later request or notification starts, and so before any message that follows such a notification. The read
      * loop doesn't wait for the handler otherwise: a response that arrives right after the request may be handled
      * before the request's handler starts. As for notifications, this holds only if [additionalContext] contains no
-     * dispatcher.
+     * dispatcher, and a dispatcher costs only this handler its ordering.
      */
     @UnstableApi
     public fun setRequestOutcomeHandlerRaw(
@@ -65,7 +65,8 @@ public interface RpcMethodsOperations {
      *
      * This holds only if [additionalContext] contains no dispatcher. The handler is entered through
      * `withContext(additionalContext)`, which dispatches before the handler runs when the dispatcher changes, so
-     * later messages may be handled before the handler starts.
+     * later messages may be handled before the handler starts. Only this handler loses its ordering: other handlers
+     * keep theirs.
      */
     public fun setNotificationHandlerRaw(
         method: AcpMethod.AcpNotificationMethod<*>,

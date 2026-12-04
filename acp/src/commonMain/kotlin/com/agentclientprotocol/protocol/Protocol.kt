@@ -65,7 +65,8 @@ public class Protocol(
      * a message proves that message's handler has already run. That is the only way to order a test
      * against a handler with no observable effect, such as a `$/cancel_request` that is correctly
      * ignored. Raising this parallelism would not fail those tests — it would quietly turn them into
-     * races that pass most of the time. See the notes in `BatchProtocolTest` and `AgentTest`.
+     * races that pass most of the time. See the notes in `BatchProtocolTest` and `AgentTest`. The tests in
+     * `ReadLoopOrderingTest` that block a handler before it suspends do fail then.
      */
     private val handlerDispatcher = Dispatchers.Default.limitedParallelism(parallelism = 1)
     // a scope and dispatcher that executes handlers to avoid blocking of message processing

@@ -280,6 +280,74 @@ class ReadLoopOrderingTest {
     }
 
     @Test
+    fun aNotificationHandlerBlockedBeforeItSuspendsKeepsTheNextNotificationHandlerFromStarting() = test { protocol, transport ->
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CountDownLatch(1)
+        val secondEntered = CompletableDeferred<Unit>()
+        protocol.setNotificationHandlerRaw(rawNotification) { notification ->
+            when (notification.params!!.jsonPrimitive.content) {
+                "first" -> {
+                    firstEntered.complete(Unit)
+                    releaseFirst.await()
+                }
+                "second" -> secondEntered.complete(Unit)
+            }
+        }
+
+        transport.receive(rawNotification("first"))
+        transport.receive(rawNotification("second"))
+        firstEntered.await()
+
+        try {
+            assertSecondHandlerDoesNotStart(secondEntered)
+        } finally {
+            releaseFirst.countDown()
+        }
+        secondEntered.await()
+    }
+
+    @Test
+    fun aRequestHandlerBlockedBeforeItSuspendsKeepsAFollowingNotificationHandlerFromStarting() = test { protocol, transport ->
+        val requestEntered = CompletableDeferred<Unit>()
+        val releaseRequest = CountDownLatch(1)
+        val notificationEntered = CompletableDeferred<Unit>()
+        protocol.setRequestHandlerRaw(method) {
+            requestEntered.complete(Unit)
+            releaseRequest.await()
+            JsonNull
+        }
+        protocol.setNotificationHandlerRaw(rawNotification) { notificationEntered.complete(Unit) }
+
+        transport.receive(TransportFrame.Single(JsonRpcRequest(RequestId.create(1), method.methodName)))
+        transport.receive(rawNotification("after"))
+        requestEntered.await()
+
+        /*
+         * The read loop doesn't wait for a request handler, so only the single handler thread keeps the notification
+         * handler from starting.
+         */
+        try {
+            assertSecondHandlerDoesNotStart(notificationEntered)
+        } finally {
+            releaseRequest.countDown()
+        }
+        notificationEntered.await()
+        transport.sent.receive()
+    }
+
+    /**
+     * Asserts that [secondEntered] stays incomplete while the first handler blocks its thread without suspending.
+     */
+    private suspend fun assertSecondHandlerDoesNotStart(secondEntered: CompletableDeferred<Unit>) {
+        /*
+         * This proves that something did not happen, so no event can end the wait and it needs a bound. A handler that
+         * could overlap starts within microseconds, so a bound that is too short can only let a broken build pass,
+         * never fail a correct one.
+         */
+        assertNull(withTimeoutOrNull(200.milliseconds) { secondEntered.await() })
+    }
+
+    @Test
     fun notificationHandlerRunsUntilItSuspendsBeforeAFollowingResponseIsHandled() = test { protocol, transport ->
         val events = ConcurrentLinkedQueue<String>()
         val gate = CompletableDeferred<Unit>()
