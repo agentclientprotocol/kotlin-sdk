@@ -191,6 +191,9 @@ internal class ClientSessionImpl(
     @UnstableApi
     override suspend fun setConfigOption(configId: SessionConfigId, value: SessionConfigOptionValue, _meta: JsonElement?): SetSessionConfigOptionResponse {
         checkNotForgotten()
+        if (value is SessionConfigOptionValue.BoolValue) {
+            client.requireBooleanConfigOptionSupport()
+        }
         val response = AcpMethod.AgentMethods.V1.SessionSetConfigOption(protocol, SetSessionConfigOptionRequest(sessionId, configId, value, _meta))
         // TODO remove together with the deprecated ClientSession.configOptions.
         _configOptions.value = response.configOptions

@@ -43,17 +43,23 @@ import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
 import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.ToolCallId
 import com.agentclientprotocol.model.v2.AuthMethod
+import com.agentclientprotocol.model.v2.AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock
 import com.agentclientprotocol.model.v2.CloseSessionResponse
 import com.agentclientprotocol.model.v2.ContentChunk
 import com.agentclientprotocol.model.v2.DisableProviderResponse
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.ListProvidersResponse
 import com.agentclientprotocol.model.v2.LlmProtocol
 import com.agentclientprotocol.model.v2.ProviderCurrentConfig
 import com.agentclientprotocol.model.v2.ProviderId
 import com.agentclientprotocol.model.v2.ProviderInfo
+import com.agentclientprotocol.model.v2.SessionCapabilities
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetProviderResponse
 import com.agentclientprotocol.model.v2.CreateElicitationRequest
 import com.agentclientprotocol.model.v2.CreateElicitationResponse
@@ -108,6 +114,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -1505,5 +1512,73 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
                 "unexpected failure: ${failure.message}",
             )
         }
+    }
+
+    @Test
+    fun `v2 sessionOptions and setup configOptions round trip`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val seenSetup = mutableListOf<Pair<String, List<InitialSessionConfigOption>>>()
+        val support = object : V2AgentSupport {
+            override suspend fun initialize(clientInfo: V2ClientInfo) = V2AgentInfo(
+                implementation = Implementation(name = "test-agent", version = "1.0.0"),
+                capabilities = com.agentclientprotocol.model.v2.AgentCapabilities(
+                    session = SessionCapabilities(
+                        options = SessionOptionsCapabilities(),
+                        fork = com.agentclientprotocol.model.SessionForkCapabilities(),
+                    ),
+                ),
+            )
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse {
+                return SessionOptionsResponse(
+                    configOptions = listOf(
+                        SessionConfigOption(SessionConfigId("verbose"), "Verbose", kind = SessionConfigKind.Boolean(false)),
+                    ),
+                    availableCommands = listOf(AvailableCommand("review", "Review changes")),
+                )
+            }
+
+            override suspend fun createSession(
+                parameters: V2SessionCreationParameters,
+                client: V2ClientOperations,
+            ): V2AgentSession {
+                seenSetup += "new" to parameters.configOptions
+                return ConfigurableV2Session(SessionId("s-new"))
+            }
+
+            override suspend fun resumeSession(
+                sessionId: SessionId,
+                parameters: V2SessionCreationParameters,
+                replayFrom: ReplayFrom?,
+                client: V2ClientOperations,
+            ): V2AgentSession {
+                seenSetup += "resume" to parameters.configOptions
+                return ConfigurableV2Session(sessionId)
+            }
+
+            override suspend fun forkSession(
+                sessionId: SessionId,
+                parameters: V2SessionCreationParameters,
+                client: V2ClientOperations,
+            ): V2AgentSession {
+                seenSetup += "fork" to parameters.configOptions
+                return ConfigurableV2Session(SessionId("${sessionId.value}-fork"))
+            }
+        }
+        V2Agent(agentProtocol, support)
+        val client = V2Client(clientProtocol)
+        client.initialize(v2ClientInfo())
+
+        val optionsResp = client.sessionOptions("/work", listOf("/lib"))
+        assertEquals(1, optionsResp.configOptions.size)
+        assertEquals(listOf(AvailableCommand("review", "Review changes")), optionsResp.availableCommands)
+
+        val initial = listOf(
+            InitialSessionConfigOption(SessionConfigId("mode"), SessionConfigOptionValue.Id(SessionConfigValueId("code"))),
+            InitialSessionConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.Boolean(true)),
+        )
+        client.newSession("/work", configOptions = initial)
+        client.resumeSession(SessionId("s-new"), "/work", configOptions = initial)
+        client.forkSession(SessionId("s-new"), "/work", configOptions = initial)
+        assertEquals(listOf("new" to initial, "resume" to initial, "fork" to initial), seenSetup)
     }
 }

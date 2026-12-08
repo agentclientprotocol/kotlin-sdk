@@ -169,8 +169,12 @@ public class Agent(
             return@setRequestHandler agentSupport.deleteSession(params.sessionId, params._meta)
         }
 
+        protocol.setRequestHandler(AcpMethod.AgentMethods.V1.SessionOptions) { params: SessionOptionsRequest ->
+            return@setRequestHandler agentSupport.sessionOptions(params)
+        }
+
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionNew) { params: NewSessionRequest ->
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
+            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta, params.configOptions)
             val created = createSession(sessionParameters) { agentSupport.createSession(it) }
 
             @OptIn(UnstableApi::class)
@@ -186,7 +190,7 @@ public class Agent(
 
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionLoad) { params: LoadSessionRequest ->
             checkNotSubagent(params.sessionId)
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
+            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta, params.configOptions)
             val created = createSession(
                 sessionParameters,
                 replayHistory = { session -> session.replayHistory() },
@@ -257,7 +261,7 @@ public class Agent(
         @OptIn(UnstableApi::class)
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionFork) { params: ForkSessionRequest ->
             checkNotSubagent(params.sessionId)
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
+            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta, params.configOptions)
             val created = createSession(sessionParameters) { agentSupport.forkSession(params.sessionId, sessionParameters) }
             return@setRequestOutcomeHandler created.mapResponse { session ->
                 ForkSessionResponse(
@@ -272,7 +276,7 @@ public class Agent(
         @OptIn(UnstableApi::class)
         protocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.SessionResume) { params: ResumeSessionRequest ->
             checkNotSubagent(params.sessionId)
-            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta)
+            val sessionParameters = SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta, params.configOptions)
             val created = createSession(sessionParameters) { agentSupport.resumeSession(params.sessionId, sessionParameters) }
             return@setRequestOutcomeHandler created.mapResponse { session ->
                 ResumeSessionResponse(

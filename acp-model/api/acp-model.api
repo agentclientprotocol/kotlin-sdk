@@ -203,6 +203,10 @@ public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$Sessi
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionNew;
 }
 
+public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionOptions : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionOptions;
+}
+
 public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionPrompt : com/agentclientprotocol/model/AcpMethod$AcpSessionRequestResponseMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionPrompt;
 }
@@ -277,6 +281,10 @@ public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$Sessi
 
 public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionNew : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionNew;
+}
+
+public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionOptions : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionOptions;
 }
 
 public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionPrompt : com/agentclientprotocol/model/AcpMethod$AcpSessionRequestResponseMethod {
@@ -980,6 +988,24 @@ public final class com/agentclientprotocol/model/AvailableCommandInput$Unstructu
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/agentclientprotocol/model/BooleanConfigOptionCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/BooleanConfigOptionCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/agentclientprotocol/model/BooleanPropertySchema {
 	public static final field Companion Lcom/agentclientprotocol/model/BooleanPropertySchema$Companion;
 	public fun <init> ()V
@@ -1069,9 +1095,10 @@ public final class com/agentclientprotocol/model/CancelRequestNotification$Compa
 public final class com/agentclientprotocol/model/ClientCapabilities : com/agentclientprotocol/model/AcpCapabilities, com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/ClientCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;)V
-	public synthetic fun <init> (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;Lcom/agentclientprotocol/model/ClientSessionCapabilities;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;Lcom/agentclientprotocol/model/ClientSessionCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/FileSystemCapability;
+	public final fun component10 ()Lcom/agentclientprotocol/model/ClientSessionCapabilities;
 	public final fun component2 ()Z
 	public final fun component3 ()Lcom/agentclientprotocol/model/PlanCapabilities;
 	public final fun component4 ()Lcom/agentclientprotocol/model/AuthCapabilities;
@@ -1080,8 +1107,8 @@ public final class com/agentclientprotocol/model/ClientCapabilities : com/agentc
 	public final fun component7 ()Lcom/agentclientprotocol/model/ElicitationCapabilities;
 	public final fun component8 ()Lkotlinx/serialization/json/JsonElement;
 	public final fun component9 ()Lcom/agentclientprotocol/model/SubagentCapabilities;
-	public final fun copy (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;)Lcom/agentclientprotocol/model/ClientCapabilities;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/ClientCapabilities;Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ClientCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;Lcom/agentclientprotocol/model/ClientSessionCapabilities;)Lcom/agentclientprotocol/model/ClientCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/ClientCapabilities;Lcom/agentclientprotocol/model/FileSystemCapability;ZLcom/agentclientprotocol/model/PlanCapabilities;Lcom/agentclientprotocol/model/AuthCapabilities;Lcom/agentclientprotocol/model/ClientNesCapabilities;Ljava/util/List;Lcom/agentclientprotocol/model/ElicitationCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SubagentCapabilities;Lcom/agentclientprotocol/model/ClientSessionCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ClientCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuth ()Lcom/agentclientprotocol/model/AuthCapabilities;
 	public final fun getElicitation ()Lcom/agentclientprotocol/model/ElicitationCapabilities;
@@ -1089,6 +1116,7 @@ public final class com/agentclientprotocol/model/ClientCapabilities : com/agentc
 	public final fun getNes ()Lcom/agentclientprotocol/model/ClientNesCapabilities;
 	public final fun getPlanCapabilities ()Lcom/agentclientprotocol/model/PlanCapabilities;
 	public final fun getPositionEncodings ()Ljava/util/List;
+	public final fun getSession ()Lcom/agentclientprotocol/model/ClientSessionCapabilities;
 	public final fun getSubagents ()Lcom/agentclientprotocol/model/SubagentCapabilities;
 	public final fun getTerminal ()Z
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
@@ -1143,6 +1171,26 @@ public final synthetic class com/agentclientprotocol/model/ClientNesCapabilities
 }
 
 public final class com/agentclientprotocol/model/ClientNesCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/ClientSessionCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/ClientSessionCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/ClientSessionCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/ClientSessionCapabilities;Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ClientSessionCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfigOptions ()Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/ClientSessionCapabilities$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -2755,17 +2803,19 @@ public final class com/agentclientprotocol/model/FileSystemCapability$Companion 
 
 public final class com/agentclientprotocol/model/ForkSessionRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/ForkSessionRequest$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-7EW-EgU ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy-8WrnS2s (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/ForkSessionRequest;
-	public static synthetic fun copy-8WrnS2s$default (Lcom/agentclientprotocol/model/ForkSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ForkSessionRequest;
+	public final fun component6 ()Ljava/util/List;
+	public final fun copy-PBEKwEQ (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/ForkSessionRequest;
+	public static synthetic fun copy-PBEKwEQ$default (Lcom/agentclientprotocol/model/ForkSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ForkSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun getSessionId-7EW-EgU ()Ljava/lang/String;
@@ -2953,6 +3003,27 @@ public final synthetic class com/agentclientprotocol/model/Implementation$$seria
 }
 
 public final class com/agentclientprotocol/model/Implementation$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/InitialSessionConfigOption : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/InitialSessionConfigOption$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lcom/agentclientprotocol/model/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/agentclientprotocol/model/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-2Q23AbI ()Ljava/lang/String;
+	public final fun component2 ()Lcom/agentclientprotocol/model/SessionConfigOptionValue;
+	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-_PcvHlI (Ljava/lang/String;Lcom/agentclientprotocol/model/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/InitialSessionConfigOption;
+	public static synthetic fun copy-_PcvHlI$default (Lcom/agentclientprotocol/model/InitialSessionConfigOption;Ljava/lang/String;Lcom/agentclientprotocol/model/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/InitialSessionConfigOption;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfigId-2Q23AbI ()Ljava/lang/String;
+	public final fun getValue ()Lcom/agentclientprotocol/model/SessionConfigOptionValue;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/InitialSessionConfigOption$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -3288,17 +3359,19 @@ public final class com/agentclientprotocol/model/LlmProtocol$Companion {
 
 public final class com/agentclientprotocol/model/LoadSessionRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/LoadSessionRequest$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-7EW-EgU ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy-8WrnS2s (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/LoadSessionRequest;
-	public static synthetic fun copy-8WrnS2s$default (Lcom/agentclientprotocol/model/LoadSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/LoadSessionRequest;
+	public final fun component6 ()Ljava/util/List;
+	public final fun copy-PBEKwEQ (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/LoadSessionRequest;
+	public static synthetic fun copy-PBEKwEQ$default (Lcom/agentclientprotocol/model/LoadSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/LoadSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun getSessionId-7EW-EgU ()Ljava/lang/String;
@@ -4907,16 +4980,18 @@ public final class com/agentclientprotocol/model/NesUserActionsCapabilities$Comp
 
 public final class com/agentclientprotocol/model/NewSessionRequest : com/agentclientprotocol/model/AcpRequest {
 	public static final field Companion Lcom/agentclientprotocol/model/NewSessionRequest$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/NewSessionRequest;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/NewSessionRequest;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/NewSessionRequest;
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/NewSessionRequest;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/NewSessionRequest;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/NewSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
@@ -5842,17 +5917,19 @@ public final class com/agentclientprotocol/model/ResourceLink$Companion {
 
 public final class com/agentclientprotocol/model/ResumeSessionRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/ResumeSessionRequest$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-7EW-EgU ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy-8WrnS2s (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/ResumeSessionRequest;
-	public static synthetic fun copy-8WrnS2s$default (Lcom/agentclientprotocol/model/ResumeSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ResumeSessionRequest;
+	public final fun component6 ()Ljava/util/List;
+	public final fun copy-PBEKwEQ (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/ResumeSessionRequest;
+	public static synthetic fun copy-PBEKwEQ$default (Lcom/agentclientprotocol/model/ResumeSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/ResumeSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun getSessionId-7EW-EgU ()Ljava/lang/String;
@@ -5974,8 +6051,8 @@ public final class com/agentclientprotocol/model/SessionCancelCapabilities$Compa
 public final class com/agentclientprotocol/model/SessionCapabilities : com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/SessionCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/SessionForkCapabilities;
 	public final fun component2 ()Lcom/agentclientprotocol/model/SessionListCapabilities;
 	public final fun component3 ()Lcom/agentclientprotocol/model/SessionResumeCapabilities;
@@ -5983,14 +6060,16 @@ public final class com/agentclientprotocol/model/SessionCapabilities : com/agent
 	public final fun component5 ()Lcom/agentclientprotocol/model/SessionCloseCapabilities;
 	public final fun component6 ()Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;
 	public final fun component7 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/SessionCapabilities;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionCapabilities;
+	public final fun component8 ()Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;)Lcom/agentclientprotocol/model/SessionCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lcom/agentclientprotocol/model/SessionListCapabilities;Lcom/agentclientprotocol/model/SessionResumeCapabilities;Lcom/agentclientprotocol/model/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionCloseCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;
 	public final fun getClose ()Lcom/agentclientprotocol/model/SessionCloseCapabilities;
 	public final fun getDelete ()Lcom/agentclientprotocol/model/SessionDeleteCapabilities;
 	public final fun getFork ()Lcom/agentclientprotocol/model/SessionForkCapabilities;
 	public final fun getList ()Lcom/agentclientprotocol/model/SessionListCapabilities;
+	public final fun getOptions ()Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
 	public final fun getResume ()Lcom/agentclientprotocol/model/SessionResumeCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
@@ -6271,6 +6350,26 @@ public final class com/agentclientprotocol/model/SessionConfigOptionValue$Unknow
 	public final fun getRawElement ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/SessionConfigOptionsCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionConfigOptionsCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBoolean ()Lcom/agentclientprotocol/model/BooleanConfigOptionCapabilities;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/SessionConfigOptionsCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public final class com/agentclientprotocol/model/SessionConfigSelectGroup : com/agentclientprotocol/model/AcpWithMeta {
@@ -6745,6 +6844,102 @@ public final synthetic class com/agentclientprotocol/model/SessionNotification$$
 }
 
 public final class com/agentclientprotocol/model/SessionNotification$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/SessionOptionsCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/SessionOptionsCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/SessionOptionsCapabilities$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/SessionOptionsCapabilities$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsRequest : com/agentclientprotocol/model/AcpRequest {
+	public static final field Companion Lcom/agentclientprotocol/model/SessionOptionsRequest$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3-pkjOuz8 ()Ljava/lang/String;
+	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-Ltr-ixE (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/SessionOptionsRequest;
+	public static synthetic fun copy-Ltr-ixE$default (Lcom/agentclientprotocol/model/SessionOptionsRequest;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionOptionsRequest;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getCwd ()Ljava/lang/String;
+	public final fun getSessionId-pkjOuz8 ()Ljava/lang/String;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/SessionOptionsRequest$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/SessionOptionsRequest$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/SessionOptionsRequest;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/SessionOptionsRequest;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsRequest$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsResponse : com/agentclientprotocol/model/AcpResponse {
+	public static final field Companion Lcom/agentclientprotocol/model/SessionOptionsResponse$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/agentclientprotocol/model/SessionModeState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/SessionModeState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/SessionModeState;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lcom/agentclientprotocol/model/SessionModeState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/SessionOptionsResponse;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/SessionOptionsResponse;Lcom/agentclientprotocol/model/SessionModeState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/SessionOptionsResponse;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfigOptions ()Ljava/util/List;
+	public final fun getModes ()Lcom/agentclientprotocol/model/SessionModeState;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/SessionOptionsResponse$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/SessionOptionsResponse$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/SessionOptionsResponse;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/SessionOptionsResponse;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/SessionOptionsResponse$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -10355,17 +10550,19 @@ public final class com/agentclientprotocol/model/v2/EmbeddedResourceResource$Tex
 
 public final class com/agentclientprotocol/model/v2/ForkSessionRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/ForkSessionRequest$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-7EW-EgU ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy-8WrnS2s (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/ForkSessionRequest;
-	public static synthetic fun copy-8WrnS2s$default (Lcom/agentclientprotocol/model/v2/ForkSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/ForkSessionRequest;
+	public final fun component6 ()Ljava/util/List;
+	public final fun copy-PBEKwEQ (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/v2/ForkSessionRequest;
+	public static synthetic fun copy-PBEKwEQ$default (Lcom/agentclientprotocol/model/v2/ForkSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/ForkSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun getSessionId-7EW-EgU ()Ljava/lang/String;
@@ -10492,6 +10689,27 @@ public final class com/agentclientprotocol/model/v2/IconTheme$Unknown : com/agen
 	public fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/v2/InitialSessionConfigOption : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-2Q23AbI ()Ljava/lang/String;
+	public final fun component2 ()Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;
+	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-_PcvHlI (Ljava/lang/String;Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption;
+	public static synthetic fun copy-_PcvHlI$default (Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption;Ljava/lang/String;Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConfigId-2Q23AbI ()Ljava/lang/String;
+	public final fun getValue ()Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/v2/InitialSessionConfigOption$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public final class com/agentclientprotocol/model/v2/InitializeRequest : com/agentclientprotocol/model/AcpRequest {
@@ -11465,16 +11683,18 @@ public final class com/agentclientprotocol/model/v2/NesTriggerKind$Unknown : com
 
 public final class com/agentclientprotocol/model/v2/NewSessionRequest : com/agentclientprotocol/model/AcpRequest {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/NewSessionRequest$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/NewSessionRequest;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/NewSessionRequest;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/NewSessionRequest;
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/v2/NewSessionRequest;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/NewSessionRequest;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/NewSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
@@ -12579,18 +12799,20 @@ public final class com/agentclientprotocol/model/v2/RequestPermissionSubject$Unk
 
 public final class com/agentclientprotocol/model/v2/ResumeSessionRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/ResumeSessionRequest$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-7EW-EgU ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Lcom/agentclientprotocol/model/v2/ReplayFrom;
 	public final fun component6 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy-PBEKwEQ (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;
-	public static synthetic fun copy-PBEKwEQ$default (Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;
+	public final fun component7 ()Ljava/util/List;
+	public final fun copy-DviXOH0 (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;)Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;
+	public static synthetic fun copy-DviXOH0$default (Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lkotlinx/serialization/json/JsonElement;Ljava/util/List;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/ResumeSessionRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
 	public final fun getCwd ()Ljava/lang/String;
 	public final fun getMcpServers ()Ljava/util/List;
 	public final fun getReplayFrom ()Lcom/agentclientprotocol/model/v2/ReplayFrom;
@@ -12688,21 +12910,23 @@ public final class com/agentclientprotocol/model/v2/Role$User : com/agentclientp
 public final class com/agentclientprotocol/model/v2/SessionCapabilities : com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/SessionCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/v2/PromptCapabilities;
 	public final fun component2 ()Lcom/agentclientprotocol/model/v2/McpCapabilities;
 	public final fun component3 ()Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;
 	public final fun component4 ()Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;
 	public final fun component5 ()Lcom/agentclientprotocol/model/SessionForkCapabilities;
 	public final fun component6 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/SessionCapabilities;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/SessionCapabilities;
+	public final fun component7 ()Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;)Lcom/agentclientprotocol/model/v2/SessionCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/PromptCapabilities;Lcom/agentclientprotocol/model/v2/McpCapabilities;Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;Lcom/agentclientprotocol/model/SessionForkCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/SessionOptionsCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/SessionCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAdditionalDirectories ()Lcom/agentclientprotocol/model/SessionAdditionalDirectoriesCapabilities;
 	public final fun getDelete ()Lcom/agentclientprotocol/model/v2/SessionDeleteCapabilities;
 	public final fun getFork ()Lcom/agentclientprotocol/model/SessionForkCapabilities;
 	public final fun getMcp ()Lcom/agentclientprotocol/model/v2/McpCapabilities;
+	public final fun getOptions ()Lcom/agentclientprotocol/model/SessionOptionsCapabilities;
 	public final fun getPrompt ()Lcom/agentclientprotocol/model/v2/PromptCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
@@ -13071,6 +13295,73 @@ public final class com/agentclientprotocol/model/v2/SessionInfoUpdate {
 }
 
 public final class com/agentclientprotocol/model/v2/SessionInfoUpdate$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/v2/SessionOptionsRequest : com/agentclientprotocol/model/AcpRequest {
+	public static final field Companion Lcom/agentclientprotocol/model/v2/SessionOptionsRequest$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3-pkjOuz8 ()Ljava/lang/String;
+	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-Ltr-ixE (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;
+	public static synthetic fun copy-Ltr-ixE$default (Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAdditionalDirectories ()Ljava/util/List;
+	public final fun getCwd ()Ljava/lang/String;
+	public final fun getSessionId-pkjOuz8 ()Ljava/lang/String;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/v2/SessionOptionsRequest$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/SessionOptionsRequest$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/v2/SessionOptionsRequest$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/v2/SessionOptionsResponse : com/agentclientprotocol/model/AcpResponse {
+	public static final field Companion Lcom/agentclientprotocol/model/v2/SessionOptionsResponse$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/SessionOptionsResponse;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/SessionOptionsResponse;Ljava/util/List;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/SessionOptionsResponse;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvailableCommands ()Ljava/util/List;
+	public final fun getConfigOptions ()Ljava/util/List;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/v2/SessionOptionsResponse$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/SessionOptionsResponse$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/v2/SessionOptionsResponse;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/v2/SessionOptionsResponse;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/v2/SessionOptionsResponse$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -14420,11 +14711,13 @@ public final class com/agentclientprotocol/model/v2/conversion/RequestsConversio
 }
 
 public final class com/agentclientprotocol/model/v2/conversion/SessionConfigConversionsKt {
+	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption;)Lcom/agentclientprotocol/model/InitialSessionConfigOption;
 	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/SessionConfigOption;)Lcom/agentclientprotocol/model/SessionConfigOption;
 	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/SessionConfigOptionCategory;)Ljava/lang/String;
 	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;)Lcom/agentclientprotocol/model/SessionConfigOptionValue;
 	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/SessionConfigSelectGroup;)Lcom/agentclientprotocol/model/SessionConfigSelectGroup;
 	public static final fun toV1 (Lcom/agentclientprotocol/model/v2/SessionConfigSelectOptions;)Lcom/agentclientprotocol/model/SessionConfigSelectOptions;
+	public static final fun toV2 (Lcom/agentclientprotocol/model/InitialSessionConfigOption;)Lcom/agentclientprotocol/model/v2/InitialSessionConfigOption;
 	public static final fun toV2 (Lcom/agentclientprotocol/model/SessionConfigOption;)Lcom/agentclientprotocol/model/v2/SessionConfigOption;
 	public static final fun toV2 (Lcom/agentclientprotocol/model/SessionConfigOptionValue;)Lcom/agentclientprotocol/model/v2/SessionConfigOptionValue;
 	public static final fun toV2 (Lcom/agentclientprotocol/model/SessionConfigSelectGroup;)Lcom/agentclientprotocol/model/v2/SessionConfigSelectGroup;

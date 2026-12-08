@@ -183,6 +183,8 @@ public interface AgentSession {
      * This capability is not part of the spec yet, and may be removed or changed at any point.
      *
      * Called when a client asks to change a configuration option. If the option is changed [SessionUpdate.ConfigOptionUpdate] must be sent to the client.
+     * Omit [SessionConfigOption.BooleanOption] from the response and update unless the client opted in
+     * through `session.configOptions.boolean`.
      */
     @UnstableApi
     public suspend fun setConfigOption(configId: SessionConfigId, value: SessionConfigOptionValue, _meta: JsonElement?): SetSessionConfigOptionResponse {
@@ -217,8 +219,5 @@ public suspend fun AgentSession.setConfigOption(configId: SessionConfigId, value
     setConfigOption(configId, SessionConfigOptionValue.StringValue(value.value), _meta)
 
 @UnstableApi
-internal fun AgentSession.asConfigOptionsState(): List<SessionConfigOption>? {
-    val options = configOptions
-    if (options.isEmpty()) return null
-    return options
-}
+internal fun AgentSession.asConfigOptionsState(): List<SessionConfigOption>? =
+    configOptions.takeIf { it.isNotEmpty() }

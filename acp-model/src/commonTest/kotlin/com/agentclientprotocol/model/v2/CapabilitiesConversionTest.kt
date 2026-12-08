@@ -4,6 +4,8 @@ package com.agentclientprotocol.model.v2
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.BooleanConfigOptionCapabilities
+import com.agentclientprotocol.model.ClientSessionCapabilities
 import com.agentclientprotocol.model.ElicitationCapabilities
 import com.agentclientprotocol.model.FileSystemCapability
 import com.agentclientprotocol.model.Implementation
@@ -11,7 +13,9 @@ import com.agentclientprotocol.model.LogoutCapabilities
 import com.agentclientprotocol.model.PlanCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionCloseCapabilities
+import com.agentclientprotocol.model.SessionConfigOptionsCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.SessionResumeCapabilities
 import com.agentclientprotocol.model.SubagentCapabilities
 import com.agentclientprotocol.model.v2.conversion.ProtocolConversionException
@@ -148,6 +152,27 @@ class CapabilitiesConversionTest {
     }
 
     @Test
+    fun `session options capability round trips between v1 and v2 with meta`() {
+        val meta = buildJsonObject { put("k", JsonPrimitive("v")) }
+        val v2 = baselineV2AgentCapabilities().session!!.copy(
+            options = SessionOptionsCapabilities(_meta = meta),
+        )
+
+        val parts = v2.toV1Parts()
+        val roundTripped = SessionCapabilities.fromV1(
+            sessionCapabilities = parts.sessionCapabilities,
+            promptCapabilities = parts.promptCapabilities,
+            loadSession = parts.loadSession,
+            mcpCapabilities = parts.mcpCapabilities,
+        )
+
+        assertEquals(SessionOptionsCapabilities(_meta = meta), parts.sessionCapabilities.options)
+        assertEquals(v2, roundTripped)
+        assertNull(baselineV2AgentCapabilities().toV1().sessionCapabilities.options)
+        assertNull(baselineV1AgentCapabilities().toV2().session!!.options)
+    }
+
+    @Test
     fun `v1 capabilities below the v2 session baseline have no v2 form`() {
         val baseline = baselineV1SessionCapabilities()
 
@@ -252,12 +277,16 @@ class CapabilitiesConversionTest {
 
     // Client capabilities
 
+    private val v1BooleanSession = ClientSessionCapabilities(
+        configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+    )
+
     @Test
-    fun `the v2 client surface drops everything but elicitation`() {
+    fun `the v2 client preserves elicitation and advertises v1 boolean options`() {
         val v2 = ClientCapabilities(elicitation = ElicitationCapabilities())
 
         assertEquals(
-            V1ClientCapabilities(fs = null, terminal = false, elicitation = ElicitationCapabilities()),
+            V1ClientCapabilities(fs = null, terminal = false, elicitation = ElicitationCapabilities(), session = v1BooleanSession),
             v2.toV1(),
         )
         assertEquals(v2, v2.toV1().toV2())
@@ -330,7 +359,11 @@ class CapabilitiesConversionTest {
     fun `initialize request renames capabilities and requires info`() {
         val info = Implementation(name = "zed", version = "1.0.0")
         val v2 = InitializeRequest(protocolVersion = 1, info = info)
-        val v1 = V1InitializeRequest(protocolVersion = 1, clientCapabilities = V1ClientCapabilities(), clientInfo = info)
+        val v1 = V1InitializeRequest(
+            protocolVersion = 1,
+            clientCapabilities = V1ClientCapabilities(session = v1BooleanSession),
+            clientInfo = info,
+        )
 
         assertEquals(v1, v2.toV1())
         assertEquals(v2, v1.toV2())

@@ -88,7 +88,10 @@ public data class ResumeSessionRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val additionalDirectories: List<String> = emptyList(),
     val mcpServers: List<McpServer> = emptyList(),
     val replayFrom: ReplayFrom? = null,
-    override val _meta: JsonElement? = null
+    override val _meta: JsonElement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
 ) : AcpRequest, AcpWithSessionId
 
 /**
@@ -140,14 +143,10 @@ internal object SetSessionConfigOptionRequestSerializer : KSerializer<SetSession
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("com.agentclientprotocol.model.v2.SetSessionConfigOptionRequest")
 
-    private val OWN_KEYS = setOf("sessionId", "configId", "_meta")
-
     override fun serialize(encoder: Encoder, value: SetSessionConfigOptionRequest) {
         val jsonEncoder = encoder as? JsonEncoder
             ?: throw SerializationException("${descriptor.serialName} supports only JSON")
-        val flattenedValue = jsonEncoder.json
-            .encodeToJsonElement(SessionConfigOptionValue.serializer(), value.value)
-            .jsonObject
+        val flattenedValue = jsonEncoder.json.encodeFlattenedConfigOptionValue(value.value, setOf("sessionId", "configId", "_meta"))
         jsonEncoder.encodeJsonElement(
             buildJsonObject {
                 put("sessionId", value.sessionId.value)
@@ -165,10 +164,7 @@ internal object SetSessionConfigOptionRequestSerializer : KSerializer<SetSession
         fun string(key: String): String = (jsonObject[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: throw SerializationException("Missing '$key' in ${descriptor.serialName}")
 
-        val value = jsonDecoder.json.decodeFromJsonElement(
-            SessionConfigOptionValue.serializer(),
-            JsonObject(jsonObject.filterKeys { it !in OWN_KEYS }),
-        )
+        val value = jsonDecoder.json.decodeFlattenedConfigOptionValue(jsonObject, setOf("sessionId", "configId", "_meta"))
         return SetSessionConfigOptionRequest(
             sessionId = SessionId(string("sessionId")),
             configId = SessionConfigId(string("configId")),
@@ -192,7 +188,10 @@ public data class ForkSessionRequest(
     val cwd: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val additionalDirectories: List<String> = emptyList(),
     val mcpServers: List<McpServer> = emptyList(),
-    override val _meta: JsonElement? = null
+    override val _meta: JsonElement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
 ) : AcpRequest, AcpWithSessionId
 
 /**

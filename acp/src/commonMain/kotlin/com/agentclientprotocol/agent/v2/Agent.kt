@@ -17,6 +17,7 @@ import com.agentclientprotocol.model.v2.DeleteSessionRequest
 import com.agentclientprotocol.model.v2.DisableProviderRequest
 import com.agentclientprotocol.model.v2.ForkSessionRequest
 import com.agentclientprotocol.model.v2.ForkSessionResponse
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeResponse
 import com.agentclientprotocol.model.v2.ListProvidersRequest
 import com.agentclientprotocol.model.v2.ListSessionsRequest
@@ -30,6 +31,7 @@ import com.agentclientprotocol.model.v2.ResumeSessionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionResponse
 import com.agentclientprotocol.model.v2.SessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigOptionValue
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.StateUpdate
 import com.agentclientprotocol.model.v2.StopReason
@@ -435,7 +437,13 @@ public class Agent(
             // Bound to the session below, so an implementation cannot ask on behalf of another one.
             val clientOperations = RemoteClientOperations(protocol)
             val session = agentSupport.createSession(
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    params.cwd,
+                    params.mcpServers,
+                    params.additionalDirectories,
+                    params._meta,
+                    params.configOptions,
+                ),
                 clientOperations,
             )
             clientOperations.bindTo(session.sessionId)
@@ -458,7 +466,13 @@ public class Agent(
             val clientOperations = RemoteClientOperations(protocol, params.sessionId)
             val session = agentSupport.resumeSession(
                 params.sessionId,
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    params.cwd,
+                    params.mcpServers,
+                    params.additionalDirectories,
+                    params._meta,
+                    params.configOptions,
+                ),
                 params.replayFrom,
                 clientOperations,
             )
@@ -474,7 +488,13 @@ public class Agent(
             val clientOperations = RemoteClientOperations(protocol)
             val session = agentSupport.forkSession(
                 params.sessionId,
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    params.cwd,
+                    params.mcpServers,
+                    params.additionalDirectories,
+                    params._meta,
+                    params.configOptions,
+                ),
                 clientOperations,
             )
             clientOperations.bindTo(session.sessionId)
@@ -485,6 +505,10 @@ public class Agent(
                 configOptions = session.configOptions,
                 availableCommands = session.availableCommands,
             )
+        }
+
+        onRequest(AcpMethod.AgentMethods.V2.SessionOptions) { params: SessionOptionsRequest ->
+            return@onRequest agentSupport.sessionOptions(params)
         }
 
         onRequest(AcpMethod.AgentMethods.V2.SessionSetConfigOption) { params: SetSessionConfigOptionRequest ->

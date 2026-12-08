@@ -15,17 +15,18 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlin.jvm.JvmInline
@@ -316,25 +317,8 @@ internal object SetSessionConfigOptionRequestSerializer : KSerializer<SetSession
         val jsonElement = buildJsonObject {
             put("sessionId", value.sessionId.value)
             put("configId", value.configId.value)
-            when (val v = value.value) {
-                is SessionConfigOptionValue.BoolValue -> {
-                    put("type", "boolean")
-                    put("value", v.value)
-                }
-                is SessionConfigOptionValue.StringValue -> {
-                    put("value", v.value)
-                }
-                is SessionConfigOptionValue.UnknownValue -> {
-                    // Preserve unknown fields - if it was an object with type+value, re-flatten them
-                    val raw = v.rawElement
-                    if (raw is JsonObject) {
-                        for ((key, element) in raw) {
-                            put(key, element)
-                        }
-                    } else {
-                        put("value", raw)
-                    }
-                }
+            for ((key, element) in encodeFlattenedConfigOptionValue(value.value, setOf("sessionId", "configId", "_meta"))) {
+                put(key, element)
             }
             if (value._meta != null) {
                 put("_meta", value._meta)
@@ -356,45 +340,7 @@ internal object SetSessionConfigOptionRequestSerializer : KSerializer<SetSession
             (it as? JsonPrimitive)?.content
         } ?: throw SerializationException("Missing 'configId'"))
 
-        val type = (jsonObject["type"] as? JsonPrimitive)?.content
-        val rawValue = jsonObject["value"]
-            ?: throw SerializationException("Missing 'value'")
-
-        val value: SessionConfigOptionValue = when (type) {
-            "boolean" -> {
-                val primitive = rawValue as? JsonPrimitive
-                    ?: throw SerializationException("Expected boolean primitive for type 'boolean'")
-                if (primitive.booleanOrNull != null) {
-                    SessionConfigOptionValue.BoolValue(primitive.boolean)
-                } else {
-                    SessionConfigOptionValue.UnknownValue(rawValue)
-                }
-            }
-            null -> {
-                // No type field = backward-compatible primitive value
-                val primitive = rawValue as? JsonPrimitive
-                if (primitive != null) {
-                    when {
-                        primitive.isString ->
-                            SessionConfigOptionValue.StringValue(primitive.content)
-                        primitive.booleanOrNull != null ->
-                            SessionConfigOptionValue.BoolValue(primitive.boolean)
-                        else ->
-                            SessionConfigOptionValue.UnknownValue(rawValue)
-                    }
-                } else {
-                    SessionConfigOptionValue.UnknownValue(rawValue)
-                }
-            }
-            else -> {
-                // Unknown type - forward compatibility: preserve both type and value
-                val unknownWrapper = buildJsonObject {
-                    put("type", JsonPrimitive(type))
-                    put("value", rawValue)
-                }
-                SessionConfigOptionValue.UnknownValue(unknownWrapper)
-            }
-        }
+        val value = decodeFlattenedConfigOptionValue(jsonObject, descriptor.serialName)
 
         val meta = jsonObject["_meta"]
 
@@ -406,3 +352,99 @@ internal object SetSessionConfigOptionRequestSerializer : KSerializer<SetSession
         )
     }
 }
+
+internal fun decodeFlattenedConfigOptionValue(
+    obj: JsonObject,
+    serialName: String,
+): SessionConfigOptionValue {
+    val rawValue = obj["value"] ?: throw SerializationException("Missing 'value' in $serialName")
+    return when (val type = obj["type"].stringOrNull()) {
+        "boolean" -> SessionConfigOptionValue.BoolValue(
+            rawValue.booleanOrNullStrict()
+                ?: throw SerializationException("Expected boolean 'value' for type 'boolean' in $serialName")
+        )
+        "id" -> SessionConfigOptionValue.StringValue(
+            rawValue.stringOrNull()
+                ?: throw SerializationException("Expected string 'value' for type 'id' in $serialName")
+        )
+        null -> when {
+            rawValue is JsonPrimitive && rawValue.isString -> SessionConfigOptionValue.StringValue(rawValue.content)
+            rawValue is JsonPrimitive && rawValue.booleanOrNull != null -> SessionConfigOptionValue.BoolValue(rawValue.boolean)
+            else -> SessionConfigOptionValue.UnknownValue(rawValue)
+        }
+        else -> SessionConfigOptionValue.UnknownValue(buildJsonObject {
+            put("type", JsonPrimitive(type))
+            put("value", rawValue)
+        })
+    }
+}
+
+internal fun encodeFlattenedConfigOptionValue(
+    value: SessionConfigOptionValue,
+    omittedKeys: Set<String> = emptySet(),
+): JsonObject = buildJsonObject {
+    when (value) {
+        is SessionConfigOptionValue.BoolValue -> {
+            put("type", "boolean")
+            put("value", value.value)
+        }
+        is SessionConfigOptionValue.StringValue -> put("value", value.value)
+        is SessionConfigOptionValue.UnknownValue -> {
+            val raw = value.rawElement
+            if (raw is JsonObject) {
+                for ((key, element) in raw) if (key !in omittedKeys) put(key, element)
+            } else {
+                put("value", raw)
+            }
+        }
+    }
+}
+
+/**
+ * **UNSTABLE**
+ *
+ * This capability is not part of the spec yet, and may be removed or changed at any point.
+ *
+ * An initial value for a configuration option sent on session setup requests.
+ *
+ * Uses the same flattened wire shape as [SetSessionConfigOptionRequest] without `sessionId`.
+ */
+@UnstableApi
+@Serializable(with = InitialSessionConfigOptionSerializer::class)
+public data class InitialSessionConfigOption(
+    val configId: SessionConfigId,
+    val value: SessionConfigOptionValue,
+    override val _meta: JsonElement? = null,
+) : AcpWithMeta
+
+@OptIn(UnstableApi::class)
+internal object InitialSessionConfigOptionSerializer : JsonObjectSerializer<InitialSessionConfigOption>(
+    "com.agentclientprotocol.model.InitialSessionConfigOption",
+) {
+    override fun decode(json: Json, obj: JsonObject): InitialSessionConfigOption {
+        val configId = SessionConfigId(
+            obj["configId"].stringOrNull()
+                ?: throw SerializationException("Missing or non-string 'configId' in ${descriptor.serialName}")
+        )
+        val value = decodeFlattenedConfigOptionValue(obj, descriptor.serialName)
+        return InitialSessionConfigOption(
+            configId = configId,
+            value = value,
+            _meta = obj.lenientMeta(),
+        )
+    }
+
+    override fun encode(json: Json, value: InitialSessionConfigOption): JsonObject = buildJsonObject {
+        put("configId", value.configId.value)
+        for ((key, element) in encodeFlattenedConfigOptionValue(value.value, setOf("configId", "_meta"))) {
+            put(key, element)
+        }
+        value._meta?.let { put("_meta", it) }
+    }
+}
+
+@OptIn(UnstableApi::class)
+internal object InitialSessionConfigOptionListSerializer : InitialConfigOptionListSerializer<InitialSessionConfigOption>(
+    itemSerializer = InitialSessionConfigOption.serializer(),
+    configIdOf = InitialSessionConfigOption::configId,
+)

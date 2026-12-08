@@ -17,10 +17,12 @@ import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
 import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
+import com.agentclientprotocol.model.v2.AgentCapabilities
 import com.agentclientprotocol.model.v2.ConfigOptionUpdate
 import com.agentclientprotocol.model.v2.ContentBlock
 import com.agentclientprotocol.model.v2.ListSessionsResponse
 import com.agentclientprotocol.model.v2.ReplayFrom
+import com.agentclientprotocol.model.v2.SessionCapabilities
 import com.agentclientprotocol.model.v2.SessionConfigKind
 import com.agentclientprotocol.model.v2.SessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigOptionCategory
@@ -55,6 +57,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class SessionConfigOptionsTest {
@@ -176,6 +179,7 @@ class SessionConfigOptionsTest {
         agentWire.failure = IllegalStateException("writer closed")
         assertFailsWith<IllegalStateException> { support.sessions.getValue(session.sessionId).client.notify(update) }
     }
+
 }
 
 private fun json(value: String): JsonElement = ACPJson.parseToJsonElement(value)
@@ -223,24 +227,41 @@ private class ConfigSupport : AgentSupport {
     private val ids = AtomicInteger()
     val sessions = ConcurrentHashMap<SessionId, ConfigSession>()
     var onResume: (ConfigSession) -> Unit = {}
-    override suspend fun initialize(clientInfo: ClientInfo) = AgentInfo(Implementation("config-agent", "1"))
-    override suspend fun createSession(parameters: SessionCreationParameters, client: ClientOperations): AgentSession =
-        add(SessionId("session-${ids.incrementAndGet()}"), client, initialOptions)
+
+    override suspend fun initialize(clientInfo: ClientInfo) = AgentInfo(
+        implementation = Implementation("config-agent", "1"),
+        capabilities = AgentCapabilities(
+            session = SessionCapabilities(
+                fork = com.agentclientprotocol.model.SessionForkCapabilities(),
+            ),
+        ),
+    )
+
+    override suspend fun createSession(parameters: SessionCreationParameters, client: ClientOperations): AgentSession {
+        return add(SessionId("session-${ids.incrementAndGet()}"), client, initialOptions)
+    }
 
     override suspend fun resumeSession(
         sessionId: SessionId,
         parameters: SessionCreationParameters,
         replayFrom: ReplayFrom?,
         client: ClientOperations,
-    ): AgentSession = add(sessionId, client, sessions[sessionId]?.configOptions ?: initialOptions).also(onResume)
+    ): AgentSession {
+        val base = sessions[sessionId]?.configOptions ?: initialOptions
+        return add(sessionId, client, base).also(onResume)
+    }
 
     override suspend fun forkSession(
         sessionId: SessionId,
         parameters: SessionCreationParameters,
         client: ClientOperations,
-    ): AgentSession = add(SessionId("session-${ids.incrementAndGet()}"), client, sessions.getValue(sessionId).configOptions)
+    ): AgentSession {
+        val base = sessions.getValue(sessionId).configOptions
+        return add(SessionId("session-${ids.incrementAndGet()}"), client, base)
+    }
 
     override suspend fun listSessions(cwd: String?, cursor: String?, _meta: JsonElement?) = ListSessionsResponse(emptyList())
+
 
     private fun add(id: SessionId, client: ClientOperations, options: List<SessionConfigOption>) =
         ConfigSession(id, client, options).also { sessions[id] = it }

@@ -30,6 +30,8 @@ import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
 import com.agentclientprotocol.model.v2.AvailableCommand as V2AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock as V2ContentBlock
 import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
+import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate as V2SessionUpdate
 import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
 import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
@@ -1276,6 +1278,309 @@ class AgentTest {
             assertEquals("second", withTimeout(5.seconds) { started.receive() })
             releaseCancel.complete(Unit)
             assertEquals(StopReason.END_TURN, testAgent.receivePromptResponse(RequestId.create(312)).stopReason)
+        }
+    }
+
+    @Test
+    fun `v1 session options returns method not found when unimplemented`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionOptions.methodName,
+                buildJsonObject { put("cwd", "/work") },
+            )
+            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
+        }
+    }
+
+    @Test
+    fun `v1 setup configOptions reach support for all methods`() = runBlocking {
+        val seenSetupParams = mutableListOf<Pair<String, List<InitialSessionConfigOption>>>()
+        val support = object : AgentSupport {
+            override suspend fun initialize(clientInfo: com.agentclientprotocol.client.ClientInfo) = AgentInfo(
+                capabilities = AgentCapabilities(
+                    loadSession = true,
+                    sessionCapabilities = SessionCapabilities(
+                        fork = SessionForkCapabilities(),
+                        resume = SessionResumeCapabilities(),
+                        options = SessionOptionsCapabilities(),
+                    ),
+                ),
+            )
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetupParams += "new" to sessionParameters.configOptions
+                return TestAgentSession(SessionId("s-new"), echoPromptHandler)
+            }
+
+            override suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetupParams += "load" to sessionParameters.configOptions
+                return TestAgentSession(sessionId, echoPromptHandler)
+            }
+
+            override suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetupParams += "fork" to sessionParameters.configOptions
+                return TestAgentSession(SessionId("s-fork"), echoPromptHandler)
+            }
+
+            override suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetupParams += "resume" to sessionParameters.configOptions
+                return TestAgentSession(sessionId, echoPromptHandler)
+            }
+        }
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, support)
+        protocol.start()
+        try {
+            transport.testRequest(
+                AcpMethod.AgentMethods.V1.Initialize,
+                InitializeRequest(
+                    LATEST_PROTOCOL_VERSION,
+                    clientCapabilities = ClientCapabilities(
+                        session = ClientSessionCapabilities(
+                            configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+                        ),
+                    ),
+                ),
+            )
+            val explicitWireConfig = ACPJson.parseToJsonElement(
+                """[{"configId":"model","type":"id","value":"model-2"},{"configId":"verbose","type":"boolean","value":false}]""",
+            )
+            val expectedFromWire = listOf(
+                InitialSessionConfigOption(SessionConfigId("model"), SessionConfigOptionValue.StringValue("model-2")),
+                InitialSessionConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.BoolValue(false)),
+            )
+            val wireNewResp = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionNew.methodName,
+                buildJsonObject {
+                    put("cwd", "/work")
+                    put("mcpServers", JsonArray(emptyList()))
+                    put("configOptions", explicitWireConfig)
+                },
+            )
+            assertIs<JsonRpcSuccessResponse>(wireNewResp.last())
+            val wireLoadResp = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionLoad.methodName,
+                buildJsonObject {
+                    put("sessionId", "s-wire")
+                    put("cwd", "/work")
+                    put("mcpServers", JsonArray(emptyList()))
+                    put("configOptions", explicitWireConfig)
+                },
+            )
+            assertIs<JsonRpcSuccessResponse>(wireLoadResp.last())
+            val wireForkResp = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionFork.methodName,
+                buildJsonObject {
+                    put("sessionId", "s-wire")
+                    put("cwd", "/work")
+                    put("mcpServers", JsonArray(emptyList()))
+                    put("configOptions", explicitWireConfig)
+                },
+            )
+            assertIs<JsonRpcSuccessResponse>(wireForkResp.last())
+            val wireResumeResp = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionResume.methodName,
+                buildJsonObject {
+                    put("sessionId", "s-wire")
+                    put("cwd", "/work")
+                    put("mcpServers", JsonArray(emptyList()))
+                    put("configOptions", explicitWireConfig)
+                },
+            )
+            assertIs<JsonRpcSuccessResponse>(wireResumeResp.last())
+
+            assertEquals(
+                listOf(
+                    "new" to expectedFromWire,
+                    "load" to expectedFromWire,
+                    "fork" to expectedFromWire,
+                    "resume" to expectedFromWire,
+                ),
+                seenSetupParams,
+            )
+        } finally {
+            protocol.close()
+        }
+    }
+
+    @Test
+    fun `v1 setup decoding rejects duplicate configIds`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionNew.methodName,
+                ACPJson.parseToJsonElement(
+                    """{"cwd":"/work","mcpServers":[],"configOptions":[{"configId":"mode","value":"a"},{"configId":"mode","value":"b"}]}""",
+                ),
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
+        }
+    }
+
+    @Test
+    fun `v1 runtime forwards agent config options unchanged`() = runBlocking {
+        val select = SessionConfigOption.select(
+            id = "model",
+            name = "Model",
+            currentValue = "model-1",
+            options = SessionConfigSelectOptions.Flat(
+                listOf(SessionConfigSelectOption(SessionConfigValueId("model-1"), "Model 1")),
+            ),
+        )
+        val boolean = SessionConfigOption.boolean("verbose", "Verbose", true)
+        val options = listOf(select, boolean)
+        val sessionId = SessionId("s-1")
+        val support = object : AgentSupport {
+            override suspend fun initialize(clientInfo: com.agentclientprotocol.client.ClientInfo) = AgentInfo(
+                capabilities = AgentCapabilities(
+                    loadSession = true,
+                    sessionCapabilities = SessionCapabilities(
+                        fork = SessionForkCapabilities(),
+                        resume = SessionResumeCapabilities(),
+                        options = SessionOptionsCapabilities(),
+                    ),
+                ),
+            )
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest) = SessionOptionsResponse(configOptions = options)
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession =
+                object : AgentSession by TestAgentSession(sessionId, echoPromptHandler) {
+                    override val configOptions = if (sessionParameters.cwd == "/boolean-only") listOf(boolean) else options
+
+                    override suspend fun setConfigOption(
+                        configId: SessionConfigId, value: SessionConfigOptionValue, _meta: JsonElement?,
+                    ): SetSessionConfigOptionResponse {
+                        currentCoroutineContext().client.notify(SessionUpdate.ConfigOptionUpdate(configOptions))
+                        return SetSessionConfigOptionResponse(configOptions)
+                    }
+                }
+
+            override suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters) = createSession(sessionParameters)
+            override suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters) = createSession(sessionParameters)
+            override suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters) = createSession(sessionParameters)
+        }
+
+        for (optedIn in listOf(false, true)) {
+            val transport = TestTransport(5.seconds)
+            val protocol = Protocol(this, transport)
+            Agent(protocol, support)
+            protocol.start()
+            try {
+                val (preinitialized) = transport.testRequest(
+                    AcpMethod.AgentMethods.V1.SessionOptions,
+                    SessionOptionsRequest("/work"),
+                )
+                assertEquals(options, assertNotNull(preinitialized).configOptions)
+
+                val capabilities = ClientCapabilities(
+                    session = if (optedIn) ClientSessionCapabilities(
+                        configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+                    ) else null,
+                )
+                val (initialize) = transport.testRequest(
+                    AcpMethod.AgentMethods.V1.Initialize,
+                    InitializeRequest(LATEST_PROTOCOL_VERSION, capabilities),
+                )
+                assertNotNull(initialize)
+
+                val (preflight) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionOptions, SessionOptionsRequest("/work"))
+                assertEquals(options, assertNotNull(preflight).configOptions)
+                val (created) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionNew, NewSessionRequest("/work", emptyList()))
+                assertEquals(options, assertNotNull(created).configOptions, "session/new")
+                val (loaded) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionLoad, LoadSessionRequest(sessionId, "/work", emptyList()))
+                assertEquals(options, assertNotNull(loaded).configOptions, "session/load")
+                val (forked) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionFork, ForkSessionRequest(sessionId, "/work", emptyList()))
+                assertEquals(options, assertNotNull(forked).configOptions, "session/fork")
+                val (resumed) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionResume, ResumeSessionRequest(sessionId, "/work"))
+                assertEquals(options, assertNotNull(resumed).configOptions, "session/resume")
+
+                val (set, notifications) = transport.testRequest(
+                    AcpMethod.AgentMethods.V1.SessionSetConfigOption,
+                    SetSessionConfigOptionRequest(sessionId, select.id, SessionConfigOptionValue.StringValue("model-1")),
+                )
+                assertEquals(options, assertNotNull(set).configOptions, "session/set_config_option")
+                val updateMethod = AcpMethod.ClientMethods.V1.SessionUpdate
+                val notification = notifications.single()
+                assertEquals(updateMethod.methodName, notification.method)
+                val update = ACPJson.decodeFromJsonElement(updateMethod.serializer, assertNotNull(notification.params)).update
+                assertEquals(options, assertIs<SessionUpdate.ConfigOptionUpdate>(update).configOptions)
+
+                val (booleanOnly) = transport.testRequest(AcpMethod.AgentMethods.V1.SessionNew, NewSessionRequest("/boolean-only", emptyList()))
+                assertEquals(listOf(boolean), assertNotNull(booleanOnly).configOptions)
+            } finally {
+                protocol.close()
+            }
+        }
+    }
+
+    @Test
+    fun `v2 session options requires initialization and returns implemented options`() {
+        val support = object : TestV2Support() {
+            override suspend fun sessionOptions(request: V2SessionOptionsRequest): V2SessionOptionsResponse {
+                return V2SessionOptionsResponse(
+                    configOptions = listOf(
+                        com.agentclientprotocol.model.v2.SessionConfigOption(
+                            configId = SessionConfigId("verbose"),
+                            name = "Verbose",
+                            kind = com.agentclientprotocol.model.v2.SessionConfigKind.Boolean(true),
+                        ),
+                    ),
+                    availableCommands = listOf(V2AvailableCommand("review", "Review")),
+                )
+            }
+        }
+        withTestV2Agent(support) { testAgent ->
+            val beforeInit = testAgent.transport.fireTestRequest(
+                AcpMethod.AgentMethods.V2.SessionOptions.methodName,
+                buildJsonObject { put("cwd", "/work") },
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_REQUEST.code, assertIs<JsonRpcErrorResponse>(beforeInit.last()).error.code)
+
+            testAgent.testInitialize(v2InitializeRequest())
+            val (ok) = testAgent.testRequest(AcpMethod.AgentMethods.V2.SessionOptions, V2SessionOptionsRequest("/work"))
+            assertEquals(1, assertNotNull(ok).configOptions.size)
+            assertEquals(listOf(V2AvailableCommand("review", "Review")), ok.availableCommands)
+        }
+    }
+
+    @Test
+    fun `v2 setup rejects duplicate configIds`() {
+        withTestV2Agent(TestV2Support()) { testAgent ->
+            testAgent.testInitialize(v2InitializeRequest())
+            val duplicateConfig = testAgent.transport.fireTestRequest(
+                AcpMethod.AgentMethods.V2.SessionNew.methodName,
+                ACPJson.parseToJsonElement(
+                    """{"cwd":"/work","configOptions":[{"configId":"mode","type":"id","value":"a"},{"configId":"mode","type":"id","value":"b"}]}""",
+                ),
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, assertIs<JsonRpcErrorResponse>(duplicateConfig.last()).error.code)
+        }
+    }
+
+    @Test
+    fun `v2 session options uses invalid params when unimplemented`() {
+        withTestV2Agent(TestV2Support()) { testAgent ->
+            testAgent.testInitialize(v2InitializeRequest())
+            val unimpl = testAgent.transport.fireTestRequest(
+                AcpMethod.AgentMethods.V2.SessionOptions.methodName,
+                buildJsonObject { put("cwd", "/work") },
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, assertIs<JsonRpcErrorResponse>(unimpl.last()).error.code)
         }
     }
 

@@ -7,7 +7,10 @@ import com.agentclientprotocol.annotations.UnstableApi
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 
 /**
  * File system capabilities that a client may support.
@@ -72,6 +75,81 @@ public data class PlanCapabilities(
 ) : AcpWithMeta
 
 /**
+ * Capabilities for boolean session configuration options.
+ *
+ * Supplying `{}` means the client supports boolean session configuration options.
+ */
+@Serializable(with = BooleanConfigOptionCapabilitiesSerializer::class)
+public data class BooleanConfigOptionCapabilities(
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+/**
+ * Session configuration option capabilities supported by the client.
+ */
+@Serializable(with = SessionConfigOptionsCapabilitiesSerializer::class)
+public data class SessionConfigOptionsCapabilities(
+    val boolean: BooleanConfigOptionCapabilities? = null,
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+/**
+ * Session-related capabilities supported by the client.
+ */
+@Serializable(with = ClientSessionCapabilitiesSerializer::class)
+public data class ClientSessionCapabilities(
+    val configOptions: SessionConfigOptionsCapabilities? = null,
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+internal object BooleanConfigOptionCapabilitiesSerializer : JsonObjectSerializer<BooleanConfigOptionCapabilities>(
+    "com.agentclientprotocol.model.BooleanConfigOptionCapabilities",
+) {
+    override fun decode(json: Json, obj: JsonObject): BooleanConfigOptionCapabilities =
+        BooleanConfigOptionCapabilities(_meta = obj.lenientMeta())
+
+    override fun encode(json: Json, value: BooleanConfigOptionCapabilities): JsonObject = buildJsonObject {
+        value._meta?.let { put("_meta", it) }
+    }
+}
+
+internal object SessionConfigOptionsCapabilitiesSerializer : JsonObjectSerializer<SessionConfigOptionsCapabilities>(
+    "com.agentclientprotocol.model.SessionConfigOptionsCapabilities",
+) {
+    override fun decode(json: Json, obj: JsonObject): SessionConfigOptionsCapabilities =
+        SessionConfigOptionsCapabilities(
+            boolean = obj.decodeOrNull(json, "boolean", BooleanConfigOptionCapabilities.serializer()),
+            _meta = obj.lenientMeta(),
+        )
+
+    override fun encode(json: Json, value: SessionConfigOptionsCapabilities): JsonObject = buildJsonObject {
+        value.boolean?.let { put("boolean", json.encodeToJsonElement(BooleanConfigOptionCapabilities.serializer(), it)) }
+        value._meta?.let { put("_meta", it) }
+    }
+}
+
+internal object ClientSessionCapabilitiesSerializer : JsonObjectSerializer<ClientSessionCapabilities>(
+    "com.agentclientprotocol.model.ClientSessionCapabilities",
+) {
+    override fun decode(json: Json, obj: JsonObject): ClientSessionCapabilities =
+        ClientSessionCapabilities(
+            configOptions = obj.decodeOrNull(json, "configOptions", SessionConfigOptionsCapabilities.serializer()),
+            _meta = obj.lenientMeta(),
+        )
+
+    override fun encode(json: Json, value: ClientSessionCapabilities): JsonObject = buildJsonObject {
+        value.configOptions?.let {
+            put("configOptions", json.encodeToJsonElement(SessionConfigOptionsCapabilities.serializer(), it))
+        }
+        value._meta?.let { put("_meta", it) }
+    }
+}
+
+internal object LenientClientSessionCapabilitiesSerializer : LenientObjectSerializer<ClientSessionCapabilities>(
+    ClientSessionCapabilities.serializer(),
+)
+
+/**
  * Capabilities supported by the client.
  *
  * Advertised during initialization to inform the agent about
@@ -97,6 +175,8 @@ public data class ClientCapabilities(
     override val _meta: JsonElement? = null,
     @Serializable(with = LenientSubagentCapabilitiesSerializer::class)
     val subagents: SubagentCapabilities? = null,
+    @Serializable(with = LenientClientSessionCapabilitiesSerializer::class)
+    val session: ClientSessionCapabilities? = null,
 ) : AcpCapabilities, AcpWithMeta
 
 /**
@@ -185,6 +265,22 @@ public data class SessionAdditionalDirectoriesCapabilities(
 ) : AcpWithMeta
 
 /**
+ * **UNSTABLE**
+ *
+ * This capability is not part of the spec yet, and may be removed or changed at any point.
+ *
+ * Capabilities for the `session/options` method and initial `configOptions` on session setup.
+ *
+ * Supplying `{}` means the agent supports `session/options` and accepts initial config option
+ * values on session setup requests.
+ */
+@UnstableApi
+@Serializable
+public data class SessionOptionsCapabilities(
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+/**
  * Session capabilities supported by the agent.
  */
 @OptIn(UnstableApi::class)
@@ -197,7 +293,9 @@ public data class SessionCapabilities(
     val close: SessionCloseCapabilities? = null,
     @property:UnstableApi
     val additionalDirectories: SessionAdditionalDirectoriesCapabilities? = null,
-    override val _meta: JsonElement? = null
+    override val _meta: JsonElement? = null,
+    @property:UnstableApi
+    val options: SessionOptionsCapabilities? = null,
 ) : AcpWithMeta
 
 /**

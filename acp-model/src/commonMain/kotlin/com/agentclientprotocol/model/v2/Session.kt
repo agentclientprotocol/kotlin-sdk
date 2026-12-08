@@ -9,8 +9,12 @@ import com.agentclientprotocol.model.AcpRequest
 import com.agentclientprotocol.model.AcpResponse
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.AcpWithSessionId
+import com.agentclientprotocol.model.LenientMetaSerializer
+import com.agentclientprotocol.model.NullableSessionIdSerializer
+import com.agentclientprotocol.model.NullToEmptyStringListSerializer
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.SessionId
+import com.agentclientprotocol.model.StrictStringSerializer
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -33,8 +37,54 @@ public data class NewSessionRequest(
     val cwd: String,
     val mcpServers: List<McpServer> = emptyList(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val additionalDirectories: List<String> = emptyList(),
-    override val _meta: JsonElement? = null
+    override val _meta: JsonElement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
 ) : AcpRequest
+
+/**
+ * Request parameters for the v2 `session/options` method, which returns the config options and
+ * advisory commands a session would start with without creating or resuming a session.
+ *
+ * @property cwd the working directory to resolve options for; must be an absolute path
+ * @property additionalDirectories additional workspace roots to resolve options for
+ * @property sessionId optional session to resolve options for; omitted and `null` mean a new session
+ * @property _meta request-scoped metadata; non-object values decode as `null`
+ */
+@UnstableApi
+@Serializable
+public data class SessionOptionsRequest(
+    @Serializable(with = StrictStringSerializer::class)
+    val cwd: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = NullToEmptyStringListSerializer::class)
+    val additionalDirectories: List<String> = emptyList(),
+    @Serializable(with = NullableSessionIdSerializer::class)
+    val sessionId: SessionId? = null,
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null,
+) : AcpRequest
+
+/**
+ * Response to the v2 `session/options` method.
+ *
+ * @property configOptions config options the session would start with; invalid items are skipped and malformed non-array values decode as empty
+ * @property availableCommands advisory commands the agent knows the session would have
+ * @property _meta response-scoped metadata; non-object values decode as `null`
+ */
+@UnstableApi
+@Serializable
+public data class SessionOptionsResponse(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = SessionConfigOptionListSerializer::class)
+    val configOptions: List<SessionConfigOption> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = AvailableCommandListSerializer::class)
+    val availableCommands: List<AvailableCommand> = emptyList(),
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null,
+) : AcpResponse
 
 /**
  * Response to the v2 `session/new` method.

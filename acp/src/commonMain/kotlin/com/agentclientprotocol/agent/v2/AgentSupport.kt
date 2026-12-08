@@ -13,6 +13,8 @@ import com.agentclientprotocol.model.v2.LoginAuthResponse
 import com.agentclientprotocol.model.v2.LogoutAuthResponse
 import com.agentclientprotocol.model.v2.ProviderId
 import com.agentclientprotocol.model.v2.ReplayFrom
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.SetProviderResponse
 import com.agentclientprotocol.model.v2.StatusAuthResponse
@@ -50,6 +52,10 @@ public interface AgentSupport {
      *
      * The returned session owns its [AgentSession.sessionId]; the SDK only registers it. [client] is how
      * the session talks back to the client mid-turn — asking for permission, and later eliciting input.
+     *
+     * Apply [SessionCreationParameters.configOptions] in list order before the setup response. Ignore unknown ids,
+     * invalid or disallowed values, and reject unsupported value types with `-32602` (`jsonRpcInvalidParams`).
+     * Do not send `config_option_update` for these initial values.
      */
     public suspend fun createSession(
         parameters: SessionCreationParameters,
@@ -108,6 +114,7 @@ public interface AgentSupport {
      * ([current-state synchronization](https://agentclientprotocol.com/protocol/v2/session-setup#current-state-synchronization)).
      * Only the implementation knows whether the session is idle, running, or waiting for the user, so the SDK
      * does not send it.
+     * Apply [SessionCreationParameters.configOptions] before replaying history.
      *
      * For [ReplayFrom.Start], replay all retained history. What
      * [session setup](https://agentclientprotocol.com/protocol/v2/session-setup#resuming-sessions) requires
@@ -129,6 +136,7 @@ public interface AgentSupport {
      * Handles `session/fork`: start a new session from an existing one's history.
      *
      * The returned session owns the **new** id; the one in the request is what is being forked from.
+     * Apply [SessionCreationParameters.configOptions] before returning the new session.
      */
     public suspend fun forkSession(
         sessionId: SessionId,
@@ -173,6 +181,18 @@ public interface AgentSupport {
      */
     public suspend fun closeSession(sessionId: SessionId, _meta: JsonElement? = null): CloseSessionResponse =
         notAdvertised("session/close", "AgentCapabilities.session")
+
+    /**
+     * Handles `session/options`: reports the config options and advisory commands a session would
+     * start with, without creating, resuming, or modifying a session, sending `session/update`
+     * notifications, or adding an entry to `session/list`.
+     *
+     * When [SessionOptionsRequest.sessionId] is non-null and unknown, throw
+     * `JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, ...)` (`-32002`).
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse =
+        notAdvertised("session/options", "SessionCapabilities.options")
 
     /**
      * Handles `session/delete`: drop the session from what [listSessions] reports.
