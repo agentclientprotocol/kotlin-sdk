@@ -101,11 +101,11 @@ suspend fun runSubagentsClient(
          * The close freed the id, so the client can load the session on the same connection. This overload of
          * `loadSession` takes the operations object up front and delivers the replayed history as it arrives, instead
          * of buffering it until the answer. Every stream of the tree, the root's and each replayed subagent's, gets its
-         * history, then `Opened`, then live updates (section 8 in `TreeClientSessionOperations`).
+         * history, then `Setup`, then live updates (section 8 in `TreeClientSessionOperations`).
          *
          * The loaded session is a new object with a new tree of subagents, rebuilt from the replayed announcements.
          * After a load, a replayed subagent starts with no confirmed state and no cancel grant: what the history said
-         * about its state and grant is dropped at its parent's `Opened`, where the client shows the parent's
+         * about its state and grant is dropped at its parent's `Setup`, where the client shows the parent's
          * subagents.
          */
         view.show(session.sessionId, LOADING)
@@ -168,11 +168,11 @@ internal val scriptedSubagents: List<SessionId> =
     listOf("reviewer", "cleaner", "tester", "tester-probe", "relay-planner", "relay-notes").map(::SessionId)
 
 /**
- * Waits until the [expected] subagents are listed below [root], every listed subagent has delivered its `Opened`, and
+ * Waits until the [expected] subagents are listed below [root], every listed subagent has delivered its `Setup`, and
  * none reports foreground work.
  *
  * Each stream is delivered on its own, so a subagent that has opened and gone idle may still be delivering the live
- * announcements of its own subagents: [expected] covers those. A replayed subagent's `Opened` follows the
+ * announcements of its own subagents: [expected] covers those. A replayed subagent's `Setup` follows the
  * announcements in its history, so after a load the wait needs no [expected]. Either way, it doesn't ensure that each
  * stream has delivered its last update.
  */
@@ -180,7 +180,7 @@ internal suspend fun ClientTranscript.awaitSettled(root: ClientSession, expected
     awaitUntil {
         val all = root.subagents.descendants()
         val listed = all.map { it.sessionId }
-        listed.containsAll(expected) && all.all(::hasOpened) && all.none { it.state.isActive() }
+        listed.containsAll(expected) && all.all(::isSetUp) && all.none { it.state.isActive() }
     }
 
 /**

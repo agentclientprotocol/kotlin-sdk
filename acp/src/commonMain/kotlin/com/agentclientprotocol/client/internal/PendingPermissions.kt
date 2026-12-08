@@ -91,22 +91,22 @@ internal class RootPendingPermissions : PendingPermissions() {
  * A subagent has no prompt, so its work is known only from the `state` its parent's stream reports, and ACP asks the
  * client to answer its requests once it reports `idle` with `cancelled`. States are followed at arrival, because the
  * parent's stream can lag behind the requests, and a state that arrives before the root's answer is held back until
- * [onOpened].
+ * [onSetup].
  */
 internal class SubagentPendingPermissions : PendingPermissions() {
     /*
-     * Plain fields: only [onState] and [onOpened] use them, called from the read loop or from the first, non-suspending
+     * Plain fields: only [onState] and [onSetup] use them, called from the read loop or from the first, non-suspending
      * part of a `session/update` handler, and the read loop runs those one at a time. Before the root's answer,
      * [setAside] holds the requests set aside by a held `idle(cancelled)`.
      */
-    private var opened = false
+    private var afterSetup = false
     private var setAside: CompletableDeferred<Unit>? = null
 
     /**
      * Follows the `state` of a patch of this subagent when it arrives. A patch without `state` doesn't call it.
      *
      * A live `idle` with `cancelled` answers the pending requests. A state that isn't live only holds its effect back
-     * for [onOpened].
+     * for [onSetup].
      *
      * @param state the patch's `state`, `null` for an unconfirmed state
      * @param live whether the root's answer had arrived before this patch
@@ -118,8 +118,8 @@ internal class SubagentPendingPermissions : PendingPermissions() {
             return
         }
 
-        // The root's answer never goes back, so a state that isn't live arrives before [onOpened].
-        if (opened) return
+        // The root's answer never goes back, so a state that isn't live arrives before [onSetup].
+        if (afterSetup) return
         // Completing the signal set aside here also completes any set aside before it, so only the latest is kept.
         if (cancelsWork) setAside = setPendingAside() ?: setAside
     }
@@ -131,9 +131,9 @@ internal class SubagentPendingPermissions : PendingPermissions() {
      * @param applyHeld `true` after a call that replayed no history, so the held states were current and take effect;
      * `false` after a load, so they were history and nothing applies
      */
-    fun onOpened(applyHeld: Boolean) {
-        if (opened) return
-        opened = true
+    fun onSetup(applyHeld: Boolean) {
+        if (afterSetup) return
+        afterSetup = true
         if (applyHeld) setAside?.complete(Unit)
         setAside = null
     }

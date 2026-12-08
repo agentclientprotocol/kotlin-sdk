@@ -47,7 +47,7 @@ internal class RootSessionHolder(
     private var earlyConfigOptions: SessionUpdate.ConfigOptionUpdate? = null
 
     /**
-     * Whether the subagent values held back until the opened marker take effect at the marker. After a call that
+     * Whether the subagent values held back until the setup marker take effect at the marker. After a call that
      * replayed the history they are history too, and are dropped.
      */
     val appliesHeldState: Boolean get() = _opening.value?.replayRequested != true
@@ -71,41 +71,41 @@ internal class RootSessionHolder(
     }
 
     /**
-     * Puts the opened marker with [response] after every update queued so far. It runs in the response hook, so it
+     * Puts the setup marker with [response] after every update queued so far. It runs in the response hook, so it
      * doesn't suspend or block.
      *
      * @return `false` if the holder failed, so its queue is closed and the marker dropped
      */
-    fun queueOpened(response: AcpCreatedSessionResponse): Boolean = queue.trySend(QueuedItem.Opened(response)).isSuccess
+    fun queueSetup(response: AcpCreatedSessionResponse): Boolean = queue.trySend(QueuedItem.Setup(response)).isSuccess
 
     /**
-     * Hands the updates queued before the opened marker to [session] and returns the marker undelivered, for
+     * Hands the updates queued before the setup marker to [session] and returns the marker undelivered, for
      * [completeOpening]. It runs after the answer, which queued the marker.
      *
      * If the operations fail, the remaining items stay queued for [failAndDrainQueue].
      */
-    suspend fun drainHistory(session: ClientSessionImpl): QueuedItem.Opened {
+    suspend fun drainHistory(session: ClientSessionImpl): QueuedItem.Setup {
         while (true) {
             when (val item = queue.receive()) {
-                is QueuedItem.Opened -> return item
-                else -> deliverDuringOpening(session) { deliverItem(item, session, streamOpened = false) }
+                is QueuedItem.Setup -> return item
+                else -> deliverDuringOpening(session) { deliverItem(item, session, setupDelivered = false) }
             }
         }
     }
 
     /**
-     * Hands the queued and arriving updates to [operations] until the opened marker, and returns the marker
+     * Hands the queued and arriving updates to [operations] until the setup marker, and returns the marker
      * undelivered, because only the opening call knows whether it succeeded.
      *
      * If [operations] throws, the remaining items stay queued for [failAndDrainQueue].
      *
-     * @return `null` if the queue was closed before the opened marker
+     * @return `null` if the queue was closed before the setup marker
      */
-    suspend fun deliverEarly(operations: ClientSessionOperations): QueuedItem.Opened? {
+    suspend fun deliverEarly(operations: ClientSessionOperations): QueuedItem.Setup? {
         while (true) {
             when (val item = queue.receiveCatching().getOrNull() ?: return null) {
-                is QueuedItem.Opened -> return item
-                else -> deliverItem(item, operations, streamOpened = false) { update, meta ->
+                is QueuedItem.Setup -> return item
+                else -> deliverItem(item, operations, setupDelivered = false) { update, meta ->
                     @OptIn(UnstableApi::class)
                     when (update) {
                         // TODO remove together with the deprecated ClientSession.currentMode.
@@ -132,22 +132,22 @@ internal class RootSessionHolder(
     }
 
     /**
-     * Delivers [opened] and the updates queued after it to [session], then makes [session] the receiver of later
+     * Delivers [setup] and the updates queued after it to [session], then makes [session] the receiver of later
      * updates. It runs after the opening call's request and the queue's consumer have returned.
      *
      * It runs app code in the caller's coroutine, so the caller's cancellation or a failure of the operations makes it
      * throw. The caller must then fail the holder, which hands the rest of the queue on.
      */
-    suspend fun completeOpening(session: ClientSessionImpl, opened: QueuedItem.Opened) {
-        val response = checkNotNull(opened.response) { "The opened marker of root session ${session.sessionId} has no answer" }
+    suspend fun completeOpening(session: ClientSessionImpl, setup: QueuedItem.Setup) {
+        val response = checkNotNull(setup.response) { "The setup marker of root session ${session.sessionId} has no answer" }
         deliverDuringOpening(session) {
             resolveHeldSubagentState()
-            // No prompt can be active yet, so the opened marker goes to `notify`.
-            session.operations.notify(SessionEvent.Opened(response))
+            // No prompt can be active yet, so the setup marker goes to `notify`.
+            session.operations.notify(SessionEvent.Setup(response))
         }
         queue.close()
         for (item in queue) {
-            deliverDuringOpening(session) { deliverItem(item, session, streamOpened = true) }
+            deliverDuringOpening(session) { deliverItem(item, session, setupDelivered = true) }
         }
 
         // A cancellation after the last delivery still fails the opening.

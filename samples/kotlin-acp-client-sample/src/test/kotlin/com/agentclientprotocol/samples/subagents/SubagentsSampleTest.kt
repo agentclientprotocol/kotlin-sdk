@@ -256,11 +256,11 @@ class SubagentsSampleTest {
         }
         assertTrue(replayedGrant.isHistory, "the history carries the reviewer's first grant")
 
-        // Each one is shown at its own parent's Opened, where the getters are exact.
-        val atOpen = run.load.lines.filter { it.side == Side.CLIENT && it.text.startsWith("at open: ") }
-        assertEquals(allSubagents.toSet(), atOpen.map { it.sessionId }.toSet())
-        assertEquals(allSubagents.size, atOpen.size)
-        assertTrue(atOpen.all { "no confirmed state, can't cancel" in it.text }, "replayed states and grants are dropped")
+        // Each one is shown at its own parent's Setup, where the getters are exact.
+        val atSetup = run.load.lines.filter { it.side == Side.CLIENT && it.text.startsWith("at setup: ") }
+        assertEquals(allSubagents.toSet(), atSetup.map { it.sessionId }.toSet())
+        assertEquals(allSubagents.size, atSetup.size)
+        assertTrue(atSetup.all { "no confirmed state, can't cancel" in it.text }, "replayed states and grants are dropped")
 
         // After the load, the agent reports each finished child's current state, and nothing else but the reviewer.
         val livePatches = run.load.lines.filter { !it.isHistory }.mapNotNull { it.update as? SessionUpdate.SubagentUpdate }

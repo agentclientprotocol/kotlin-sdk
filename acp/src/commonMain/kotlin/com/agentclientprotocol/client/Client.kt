@@ -393,7 +393,7 @@ public class Client(
     /**
      * Creates a new session with specified [sessionParameters].
      *
-     * The operations get [SessionEvent.Opened] and the buffered updates as [ClientOperationsFactory] describes, which
+     * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
      *
      * @param sessionParameters parameters for creating a new session
@@ -423,7 +423,7 @@ public class Client(
     /**
      * Load an existing session with specified [sessionId] and [sessionParameters].
      *
-     * The operations get [SessionEvent.Opened] and the buffered updates as [ClientOperationsFactory] describes, which
+     * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
      *
      * @param sessionId the id of the existing session to load
@@ -448,8 +448,8 @@ public class Client(
      * [ClientOperationsFactory] overload does.
      *
      * Each update reaches [ClientSessionOperations.notify] exactly once and in arrival order, before and after the
-     * answer, and [SessionEvent.Opened], the opened marker, marks where the answer fell among them. Before the
-     * opened marker, [kotlin.coroutines.CoroutineContext.clientSession] is not available in `notify`, and `notify`
+     * answer, and [SessionEvent.Setup], the setup marker, marks where the answer fell among them. Before the
+     * setup marker, [kotlin.coroutines.CoroutineContext.clientSession] is not available in `notify`, and `notify`
      * must not wait for this call to return. The mode and config options of the returned session are the same as with
      * the [ClientOperationsFactory] overload.
      *
@@ -457,8 +457,8 @@ public class Client(
      * - the agent answers with an error;
      * - the caller is cancelled, or `notify` throws, before this call returns.
      *
-     * A load that fails before the answer arrives delivers no opened marker to [operations]. Once the answer has
-     * arrived, the opened marker may have been delivered even though the load then fails, so treat a failed call as a
+     * A load that fails before the answer arrives delivers no setup marker to [operations]. Once the answer has
+     * arrived, the setup marker may have been delivered even though the load then fails, so treat a failed call as a
      * failed load. The updates that [operations] did not receive yet, and all later updates for [sessionId], then go to
      * [globalSessionUpdateHandler], and [sessionId] can be loaded again. After this call has returned, a failure of
      * `notify` is logged, as for any live update.
@@ -526,7 +526,7 @@ public class Client(
      *
      * Forks an existing session, creating a new session based on the existing session's context.
      *
-     * The operations get [SessionEvent.Opened] and the buffered updates as [ClientOperationsFactory] describes, which
+     * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
      *
      * @param sessionId the id of the session to fork
@@ -563,7 +563,7 @@ public class Client(
      *
      * Resumes an existing session without replaying message history.
      *
-     * The operations get [SessionEvent.Opened] and the buffered updates as [ClientOperationsFactory] describes, which
+     * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
      *
      * This method is only available if the agent advertises the `session.resume` capability.
@@ -656,7 +656,7 @@ public class Client(
     }
 
     /**
-     * Opens a root session: claims its holder, sends [request], and delivers the queued updates and the opened marker
+     * Opens a root session: claims its holder, sends [request], and delivers the queued updates and the setup marker
      * to the operations. [request] must pass `onResponse` to the call's response hook, which queues the marker.
      *
      * With [knownId], for `session/load` and `session/resume`, the holder is claimed before the request, so another
@@ -684,7 +684,7 @@ public class Client(
 
             val sessionResponse = request { response ->
                 val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
-                sessionHolder?.let { sessions.markOpened(it, response) }
+                sessionHolder?.let { sessions.markSetUp(it, response) }
             }
             val sessionId = sessionIdOf(sessionResponse)
             // A normal return means the hook has run.
@@ -694,14 +694,14 @@ public class Client(
                 checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
             }
             val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
-            val opened = if (earlyDelivery != null) {
-                val opened = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
+            val setup = if (earlyDelivery != null) {
+                val setup = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
                 sessionHolder.applyEarlyState(session)
-                opened
+                setup
             } else {
                 sessionHolder.drainHistory(session)
             }
-            sessionHolder.completeOpening(session, opened)
+            sessionHolder.completeOpening(session, setup)
             session
         }
     }

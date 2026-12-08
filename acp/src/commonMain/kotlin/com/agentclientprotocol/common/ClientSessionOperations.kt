@@ -37,9 +37,9 @@ public interface ClientSessionOperations : FileSystemOperations, TerminalOperati
     /**
      * Handles an event of the session's stream that is not bound to any prompt.
      *
-     * On the client, this receives the session's updates as [SessionEvent.Update], and once the [SessionEvent.Opened]
+     * On the client, this receives the session's updates as [SessionEvent.Update], and once the [SessionEvent.Setup]
      * marker, which separates the updates that came before the answer of the opening call, such as the history that
-     * `session/load` replays, from the live ones. [SessionEvent.Opened] says when it is and isn't delivered.
+     * `session/load` replays, from the live ones. [SessionEvent.Setup] says when it is and isn't delivered.
      *
      * Until the opening call returns, the call delivers these events itself: cancelling the caller cancels `notify`,
      * and a cancellation of the caller or a failure of `notify` fails the opening. After the call has returned, a
@@ -52,7 +52,7 @@ public interface ClientSessionOperations : FileSystemOperations, TerminalOperati
      * collecting its flow there never returns.
      *
      * On the agent, this sends a [SessionEvent.Update] to the client, and throws [IllegalStateException] for
-     * [SessionEvent.Opened], which only the client runtime delivers. Agent code usually calls the `notify` extension
+     * [SessionEvent.Setup], which only the client runtime delivers. Agent code usually calls the `notify` extension
      * that takes a [SessionUpdate].
      */
     public suspend fun notify(event: SessionEvent)
@@ -62,7 +62,7 @@ public interface ClientSessionOperations : FileSystemOperations, TerminalOperati
  * Sends [notification] as a [SessionEvent.Update] through [ClientSessionOperations.notify].
  *
  * This is an extension rather than an overridable member, so a client implementation can't override it instead of
- * the member and miss [SessionEvent.Opened].
+ * the member and miss [SessionEvent.Setup].
  */
 public suspend fun ClientSessionOperations.notify(notification: SessionUpdate, _meta: JsonElement? = null) {
     notify(SessionEvent.Update(notification, _meta))

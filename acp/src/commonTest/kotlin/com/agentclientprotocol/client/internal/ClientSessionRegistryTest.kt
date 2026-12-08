@@ -112,7 +112,7 @@ class ClientSessionRegistryTest {
             assertNull(registry.childOrNull(childHolder, SessionId("under-failed")))
 
             val delivered = Recorder()
-            assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
+            assertTrue(registry.markSetUp(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(delivered))
             assertEquals(listOf<SessionUpdate>(announce(child), announce(child)), delivered.updates)
         }
@@ -130,8 +130,8 @@ class ClientSessionRegistryTest {
             assertEquals("Session $child is already open or being opened", refused.message)
             assertNull(registry.claimOnAnswer(call, child, parameters), "an opening of a subagent's id")
 
-            assertTrue(registry.markOpened(load, LoadSessionResponse()))
-            assertFalse(registry.markOpened(load, LoadSessionResponse()), "a second answer queues no marker")
+            assertTrue(registry.markSetUp(load, LoadSessionResponse()))
+            assertFalse(registry.markSetUp(load, LoadSessionResponse()), "a second answer queues no marker")
             assertNotNull(registry.claimOnAnswer(call, SessionId("created"), parameters), "a free id")
         }
     }
@@ -272,7 +272,7 @@ class ClientSessionRegistryTest {
             val request = async { runCatching { gated.registry.awaitSession(child) } }
             runCurrent()
             openingScheduler.runCurrent()
-            assertTrue(notifyEntered.isCompleted, "the opening is in notify before the opened marker")
+            assertTrue(notifyEntered.isCompleted, "the opening is in notify before the setup marker")
 
             /*
              * The close cancels the opening and fails the holder, and its drain waits in the handler. The opening then
@@ -317,7 +317,7 @@ class ClientSessionRegistryTest {
             drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
             val grandchildHolder = assertNotNull(drainingRegistry.childOrNull(childHolder, grandchild))
             drainingRegistry.deliverSessionUpdate(child, text("child-queued"), null)
-            assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
+            assertTrue(drainingRegistry.markSetUp(rootHolder, LoadSessionResponse()))
             assertNotNull(rootHolder.deliverEarly(parentOf(childOperations)))
             openingScheduler.runCurrent()
             assertTrue(factoryEntered.isCompleted, "the child's opening sets the grandchild up")
@@ -447,7 +447,7 @@ class ClientSessionRegistryTest {
                 val rootHolder = drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters)
                 drainingRegistry.deliverSessionUpdate(root, announce(child), null)
                 for (name in listOf("first", "second", "third")) drainingRegistry.deliverSessionUpdate(child, text(name), null)
-                assertTrue(drainingRegistry.markOpened(rootHolder, LoadSessionResponse()))
+                assertTrue(drainingRegistry.markSetUp(rootHolder, LoadSessionResponse()))
                 assertNotNull(rootHolder.deliverEarly(parentOf(childOperations)))
                 val opening = notifyEntered.await()
 
@@ -469,7 +469,7 @@ class ClientSessionRegistryTest {
 
     /**
      * Opens [root] in [registry] without a replay, with the subagent [child] announced before the answer and set up
-     * with [childOperations], [history] queued for [child] before its opened marker and [liveUpdate], if any, after
+     * with [childOperations], [history] queued for [child] before its setup marker and [liveUpdate], if any, after
      * it. Returns the holders of both; the root's has completed, the child's opening is started but hasn't run.
      */
     private suspend fun openRootWithChild(
@@ -483,7 +483,7 @@ class ClientSessionRegistryTest {
         registry.deliverSessionUpdate(root, announce(child), null)
         val childHolder = assertNotNull(registry.childOrNull(rootHolder, child))
         for (update in history) registry.deliverSessionUpdate(child, update, null)
-        assertTrue(registry.markOpened(rootHolder, LoadSessionResponse()))
+        assertTrue(registry.markSetUp(rootHolder, LoadSessionResponse()))
         if (liveUpdate != null) registry.deliverSessionUpdate(child, liveUpdate, null)
 
         val rootSession = rootSession(protocol, rootHolder, parameters, parentOf(childOperations))

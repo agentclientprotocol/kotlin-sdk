@@ -51,10 +51,10 @@ class TerminalClientSessionOperations : ClientSessionOperations, FileSystemOpera
                 event.update.render()
             }
             /*
-             * Updates before Opened arrived before the opening call's answer, like the history that session/load
+             * Updates before Setup arrived before the opening call's answer, like the history that session/load
              * replays.
              */
-            is SessionEvent.Opened -> println("Session opened, later updates are live")
+            is SessionEvent.Setup -> println("Session set up, later updates are live")
         }
     }
 

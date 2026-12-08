@@ -62,7 +62,7 @@ class ClientEarlySessionRequestsTest {
                 opening.answer(agent, request, id)
                 open.await()
                 val operations = world.awaitOperations(id)
-                assertEquals(listOf(text("early"), TreeOperations.OPENED), operations.awaitEvents(2), "$opening: the early update is kept")
+                assertEquals(listOf(text("early"), TreeOperations.SETUP), operations.awaitEvents(2), "$opening: the early update is kept")
 
                 val later = agent.sendRequest(PERMISSION, permissionRequest(id, "after-answer"))
                 assertEquals(TreeOperations.ALLOWED, decode(agent.awaitResponse(later), PERMISSION.responseSerializer), "$opening")
@@ -78,10 +78,10 @@ class ClientEarlySessionRequestsTest {
             for (opening in listOf(loadWithFactory, loadWithOperations, resumeWithFactory, resumeWithOperations)) {
                 val world = SubagentWorld()
                 val id = SessionId("restored-$opening")
-                val openedBeforeRequest = MutableStateFlow<List<Boolean>>(emptyList())
+                val setupBeforeRequest = MutableStateFlow<List<Boolean>>(emptyList())
                 world.configure = { operations ->
                     operations.answerPermission = {
-                        openedBeforeRequest.update { it + (TreeOperations.OPENED in operations.events.value) }
+                        setupBeforeRequest.update { it + (TreeOperations.SETUP in operations.events.value) }
                         TreeOperations.ALLOWED
                     }
                 }
@@ -98,7 +98,7 @@ class ClientEarlySessionRequestsTest {
                 open.await()
                 assertEquals(TreeOperations.ALLOWED, decode(agent.awaitResponse(permission), PERMISSION.responseSerializer), "$opening")
                 assertEquals("$id in $id", decode(agent.awaitResponse(read), READ.responseSerializer).content, "$opening")
-                assertEquals(listOf(true), openedBeforeRequest.value, "$opening: the app sees the request after its Opened")
+                assertEquals(listOf(true), setupBeforeRequest.value, "$opening: the app sees the request after its Setup")
             }
         }
 
@@ -112,7 +112,7 @@ class ClientEarlySessionRequestsTest {
                     val release = CompletableDeferred<Unit>()
                     world.configure = { operations ->
                         operations.onNotify = { event, session ->
-                            if (event is SessionEvent.Opened) {
+                            if (event is SessionEvent.Setup) {
                                 val root = session as ClientSession
                                 if (close) root.close() else root.cancel()
                                 release.await()
@@ -153,7 +153,7 @@ class ClientEarlySessionRequestsTest {
                 val id = SessionId("failed-$notifyFails")
                 world.configure = { operations ->
                     operations.onNotify = { event, _ ->
-                        if (notifyFails && event is SessionEvent.Opened) throw IllegalStateException("notify failed")
+                        if (notifyFails && event is SessionEvent.Setup) throw IllegalStateException("notify failed")
                     }
                 }
                 val open = async { runCatching { loadWithFactory.open(client, id, parameters, world) } }

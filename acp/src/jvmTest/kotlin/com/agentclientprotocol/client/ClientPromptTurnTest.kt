@@ -136,7 +136,7 @@ class ClientPromptTurnTest {
                 }
             }
             assertEquals(listOf(announcement, text("last"), StopReason.END_TURN), events)
-            assertEquals(listOf<Any>(TreeOperations.OPENED), world.awaitOperations(root).events.value, "the turn's updates go to its flow only")
+            assertEquals(listOf<Any>(TreeOperations.SETUP), world.awaitOperations(root).events.value, "the turn's updates go to its flow only")
         } finally {
             releaseFactory.complete(Unit)
         }

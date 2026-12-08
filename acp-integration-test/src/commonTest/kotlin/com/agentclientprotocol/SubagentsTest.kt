@@ -177,7 +177,7 @@ abstract class SubagentsTest(protocolDriver: ProtocolDriver) : ProtocolDriver by
             val childOps = world[childId]
             childOps.awaitUpdate { it == childToolCall }
             val grandchildOps = world.await(grandchildId)
-            grandchildOps.awaitOpened()
+            grandchildOps.awaitSetup()
 
             assertEquals(
                 listOf<SessionUpdate>(
@@ -199,15 +199,15 @@ abstract class SubagentsTest(protocolDriver: ProtocolDriver) : ProtocolDriver by
                 childOps.updates,
                 "the child's own stream carries its child's announcement, its message and its updates",
             )
-            val opened = childOps.events.first()
-            assertIs<SessionEvent.Opened>(opened)
-            assertNull(opened.response)
-            assertEquals(1, childOps.events.count { it is SessionEvent.Opened })
+            val setup = childOps.events.first()
+            assertIs<SessionEvent.Setup>(setup)
+            assertNull(setup.response)
+            assertEquals(1, childOps.events.count { it is SessionEvent.Setup })
 
             val grandchild = session.subagents.single().subagents.single()
             assertEquals(grandchildId, grandchild.sessionId)
             assertEquals(childId, grandchild.parentSessionId)
-            assertIs<SessionEvent.Opened>(grandchildOps.events.single(), "the grandchild gets exactly one Opened")
+            assertIs<SessionEvent.Setup>(grandchildOps.events.single(), "the grandchild gets exactly one Setup")
         }
 
     // 3. Child requests
@@ -337,48 +337,48 @@ abstract class SubagentsTest(protocolDriver: ProtocolDriver) : ProtocolDriver by
             rootOps.awaitUpdate { it == fresh }
             childOps.awaitUpdate { it == agentTextChunk("child live") }
             // The grandchild's marker is the last thing it gets, after its replayed history.
-            grandchildOps.awaitOpened()
+            grandchildOps.awaitSetup()
 
             // The root's stream: history, the response, then the fresh snapshot.
             val rootEvents = rootOps.events
-            val opened = rootEvents.indexOfFirst { it is SessionEvent.Opened }
-            assertEquals(1, rootEvents.count { it is SessionEvent.Opened })
-            assertNotNull((rootEvents[opened] as SessionEvent.Opened).response, "a root's marker carries the response")
+            val setup = rootEvents.indexOfFirst { it is SessionEvent.Setup }
+            assertEquals(1, rootEvents.count { it is SessionEvent.Setup })
+            assertNotNull((rootEvents[setup] as SessionEvent.Setup).response, "a root's marker carries the response")
             assertEquals(
                 listOf<SessionUpdate>(
                     agentTextChunk("root history"),
                     announcement(childId, title = "Recorded", description = "Was reviewing", capabilities = cancelGrant, state = idle(IdleStopReason.EndTurn)),
                     agentTextChunk("root history end"),
                 ),
-                rootOps.delivered.value.take(opened).map { it.update!! },
+                rootOps.delivered.value.take(setup).map { it.update!! },
                 "everything replayed comes before the response",
             )
-            assertEquals(listOf<SessionUpdate>(fresh), rootOps.delivered.value.drop(opened + 1).map { it.update!! })
+            assertEquals(listOf<SessionUpdate>(fresh), rootOps.delivered.value.drop(setup + 1).map { it.update!! })
 
-            // Held-back grant and state are not in effect at Opened, and the fresh snapshot applies after it.
-            val atOpened = rootOps.delivered.value[opened].children!!.single()
-            assertFalse(atOpened.canCancel)
-            assertNull(atOpened.state)
-            assertEquals("Recorded", atOpened.title, "history titles are visible")
+            // Held-back grant and state are not in effect at Setup, and the fresh snapshot applies after it.
+            val atSetup = rootOps.delivered.value[setup].children!!.single()
+            assertFalse(atSetup.canCancel)
+            assertNull(atSetup.state)
+            assertEquals("Recorded", atSetup.title, "history titles are visible")
             val afterResponse = rootOps.delivered.value.last().children!!.single()
             assertTrue(afterResponse.canCancel)
             assertEquals(StateUpdate.Running(), afterResponse.state)
 
-            // Each child gets its history, one Opened(null), then its live updates.
+            // Each child gets its history, one Setup(null), then its live updates.
             val childEvents = childOps.events
-            assertEquals(1, childEvents.count { it is SessionEvent.Opened })
-            val childOpened = childEvents.indexOfFirst { it is SessionEvent.Opened }
-            assertNull((childEvents[childOpened] as SessionEvent.Opened).response)
+            assertEquals(1, childEvents.count { it is SessionEvent.Setup })
+            val childSetup = childEvents.indexOfFirst { it is SessionEvent.Setup }
+            assertNull((childEvents[childSetup] as SessionEvent.Setup).response)
             assertEquals(
                 setOf<SessionUpdate>(agentTextChunk("child history"), announcement(grandchildId, title = "Recorded grandchild", capabilities = cancelGrant, state = idle(IdleStopReason.EndTurn))),
-                childOps.delivered.value.take(childOpened).map { it.update!! }.toSet(),
+                childOps.delivered.value.take(childSetup).map { it.update!! }.toSet(),
             )
-            assertEquals(listOf<SessionUpdate>(agentTextChunk("child live")), childOps.delivered.value.drop(childOpened + 1).map { it.update!! })
+            assertEquals(listOf<SessionUpdate>(agentTextChunk("child live")), childOps.delivered.value.drop(childSetup + 1).map { it.update!! })
 
             val grandchildEvents = grandchildOps.events
-            assertEquals(1, grandchildEvents.count { it is SessionEvent.Opened })
+            assertEquals(1, grandchildEvents.count { it is SessionEvent.Setup })
             assertEquals(agentTextChunk("grandchild history"), (grandchildEvents[0] as SessionEvent.Update).update)
-            assertIs<SessionEvent.Opened>(grandchildEvents[1])
+            assertIs<SessionEvent.Setup>(grandchildEvents[1])
             assertEquals("Recorded grandchild", grandchildOps.delivered.value[0].self!!.title)
             assertFalse(grandchildOps.delivered.value[0].self!!.canCancel)
 

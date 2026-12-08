@@ -31,16 +31,16 @@ internal class ClientTranscript(private val transcript: Transcript) {
     /**
      * Compared by identity: a loaded session's subagents are new objects with the same ids.
      */
-    private val openedSubagents: MutableSet<ClientSubagentSession> = ConcurrentHashMap.newKeySet()
+    private val setUpSubagents: MutableSet<ClientSubagentSession> = ConcurrentHashMap.newKeySet()
 
     /**
-     * Records that [subagent] delivered its `Opened`. Called before its line is shown, so [awaitUntil] sees it.
+     * Records that [subagent] delivered its `Setup`. Called before its line is shown, so [awaitUntil] sees it.
      */
-    fun markOpened(subagent: ClientSubagentSession) {
-        openedSubagents += subagent
+    fun markSetUp(subagent: ClientSubagentSession) {
+        setUpSubagents += subagent
     }
 
-    fun hasOpened(subagent: ClientSubagentSession): Boolean = subagent in openedSubagents
+    fun isSetUp(subagent: ClientSubagentSession): Boolean = subagent in setUpSubagents
 
     fun show(sessionId: SessionId?, text: String, update: SessionUpdate? = null) {
         transcript.add(TranscriptLine(Side.CLIENT, sessionId, text, update))

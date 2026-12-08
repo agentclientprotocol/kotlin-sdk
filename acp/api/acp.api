@@ -724,7 +724,7 @@ public final class com/agentclientprotocol/common/SessionCreationParameters {
 public abstract class com/agentclientprotocol/common/SessionEvent {
 }
 
-public final class com/agentclientprotocol/common/SessionEvent$Opened : com/agentclientprotocol/common/SessionEvent {
+public final class com/agentclientprotocol/common/SessionEvent$Setup : com/agentclientprotocol/common/SessionEvent {
 	public final fun getResponse ()Lcom/agentclientprotocol/model/AcpCreatedSessionResponse;
 }
 

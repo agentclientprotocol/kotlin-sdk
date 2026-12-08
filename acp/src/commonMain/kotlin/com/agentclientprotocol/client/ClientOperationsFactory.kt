@@ -17,7 +17,7 @@ public typealias ClientSupport = ClientOperationsFactory
  *
  * The client calls the factory only after the answer. Until then, it buffers every `session/update` of the session
  * and delivers the buffer to the new operations after the factory returns: the updates that came before the answer,
- * then [com.agentclientprotocol.common.SessionEvent.Opened] with the answer, then the updates that came after it.
+ * then [com.agentclientprotocol.common.SessionEvent.Setup] with the answer, then the updates that came after it.
  * This is necessary for `session/new` and `session/fork`, because the client learns the session id only from the
  * answer.
  *
@@ -29,7 +29,7 @@ public typealias ClientSupport = ClientOperationsFactory
  * - the caller is cancelled, or `notify` throws, before the call returns.
  *
  * A call that fails before the answer arrives doesn't call the factory, so nothing gets
- * [com.agentclientprotocol.common.SessionEvent.Opened]. Once the answer has arrived, `Opened` may have been delivered
+ * [com.agentclientprotocol.common.SessionEvent.Setup]. Once the answer has arrived, `Setup` may have been delivered
  * even though the call then fails, so treat a failed call as a failed opening. The session's updates that the
  * operations did not receive yet, and its later ones, then go to the client's [GlobalSessionUpdateHandler], and the
  * session id can be opened again. After the call has returned, a failure of `notify` is logged, as for any live update.

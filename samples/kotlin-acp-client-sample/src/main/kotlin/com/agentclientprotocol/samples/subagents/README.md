@@ -20,7 +20,7 @@ A scripted run with no input. The client opens a session and sends two prompts, 
 Then the client loads the closed session again.
 
 - The agent tells the session's history again from its own record of each turn, subagents included. Each stream gets
-  its history, then `Opened`, then live updates.
+  its history, then `Setup`, then live updates.
 - The replayed subagents start with no confirmed state and no cancel grant. The agent grants cancel again to the
   reviewer, which works on a new task, and the user cancels it.
 - The client then closes the session again.
@@ -99,7 +99,7 @@ The numbers are those of the section comments in each side's files.
 | A child's requests, such as a permission request | `DelegatedTask` (3) | `SubagentClientSessionOperations`, `ScriptedUser` (5) |
 | Links from the parent: `session_message`, session tool call content | `DelegatingAgentSession` (4) | `TreeClientSessionOperations`, `SubagentsClient` (3) |
 | Patches to a child | `DelegatedTask` (5) | `TreeClientSessionOperations` (3) |
-| A child's own stream: history, `Opened`, live updates | | `SubagentClientSessionOperations` (4) |
+| A child's own stream: history, `Setup`, live updates | | `SubagentClientSessionOperations` (4) |
 | Cancel | `DelegatedSubagentSession` (6) | `ScriptedUser` (5, 6) |
 | Failure, and the SDK's `unknown` | `DelegatedSubagentSession`, `RemoteProbeSubagentSession` (7) | |
 | A grandchild | `RemoteProbeSubagentSession` (8) | `TreeClientSessionOperations` (3) |
@@ -107,7 +107,7 @@ The numbers are those of the section comments in each side's files.
 | Relay of a native agent, `announce(…, parent = …)` | `NativeRelayedSubagentSession` (10) | |
 | `session/load`: the root tells each turn again from its record | `DelegatingAgentSession` (11) | `SubagentsClient` (9), `TreeClientSessionOperations` (8) |
 | A replayed child's own history, its children included | `DelegatingAgentSession` (12) | |
-| The replayed tree, at each parent's `Opened` | | `TreeClientSessionOperations` (11) |
+| The replayed tree, at each parent's `Setup` | | `TreeClientSessionOperations` (11) |
 | A fresh cancel grant after the load | `DelegatingAgentSession` (13) | `SubagentsClient` (10) |
 | The current state of a finished child after the load | `DelegatingAgentSession` (14) | |
 

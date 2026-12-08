@@ -90,7 +90,7 @@ internal class TreeOperations(
     private val world: SubagentWorld,
 ) : ClientSessionOperations, SubagentOperations, FileSystemOperations, TerminalOperations, ElicitationOperations {
     /**
-     * Every event in delivery order: the update, or [OPENED] for the marker.
+     * Every event in delivery order: the update, or [SETUP] for the marker.
      */
     val events = MutableStateFlow<List<Any>>(emptyList())
 
@@ -132,7 +132,7 @@ internal class TreeOperations(
         events.update {
             it + when (event) {
                 is SessionEvent.Update -> event.update
-                is SessionEvent.Opened -> OPENED
+                is SessionEvent.Setup -> SETUP
             }
         }
     }
@@ -174,7 +174,7 @@ internal class TreeOperations(
     }
 
     companion object {
-        const val OPENED = "Opened"
+        const val SETUP = "Setup"
         val ALLOWED = RequestPermissionResponse(RequestPermissionOutcome.Selected(PermissionOptionId("allow")))
 
         private suspend fun contextSession(): BaseClientSession? =
@@ -236,7 +236,7 @@ internal suspend fun CoroutineScope.assertReloadRegisters(
     val session = retry.await()
 
     for ((parent, subagent) in edges) {
-        world.awaitOperations(subagent).awaitEvent(TreeOperations.OPENED)
+        world.awaitOperations(subagent).awaitEvent(TreeOperations.SETUP)
         assertTrue("$parent -> $subagent" in world.log.value, "$subagent is set up again: ${world.log.value}")
     }
     assertEquals(edges.filter { it.first == root }.map { it.second }, session.subagents.map { it.sessionId })

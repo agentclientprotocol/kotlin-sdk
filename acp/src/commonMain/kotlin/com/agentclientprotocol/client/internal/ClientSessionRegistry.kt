@@ -71,7 +71,7 @@ internal class ClientSessionRegistry(
         data class Claimed(val call: OpeningCall) : RootState
 
         /**
-         * Answered while [call] still runs, so its opened marker is queued.
+         * Answered while [call] still runs, so its setup marker is queued.
          */
         data class Answered(val call: OpeningCall, val closing: Boolean) : RootState
 
@@ -472,7 +472,7 @@ internal class ClientSessionRegistry(
          * no permission request of the child reaches the app first. The answer's walk queues the marker of a child
          * registered before it, so each child gets one.
          */
-        if (before.isAnswered(root)) child.markOpened(applyHeld = root.appliesHeldState)
+        if (before.isAnswered(root)) child.markSetUp(applyHeld = root.appliesHeldState)
         if (before.isClosing(root)) child.permissions.close()
         return child
     }
@@ -533,14 +533,14 @@ internal class ClientSessionRegistry(
     }
 
     /**
-     * Marks the claimed [root] answered, puts its opened marker with [response] after every update queued so far, and
+     * Marks the claimed [root] answered, puts its setup marker with [response] after every update queued so far, and
      * puts a marker into the queue of every subagent below it.
      *
      * It runs in the opening call's response hook, so it must not suspend, block or throw.
      *
      * @return `false` if no marker was queued: the root has no claim, was already answered, or its holder failed
      */
-    fun markOpened(root: RootSessionHolder, response: AcpCreatedSessionResponse): Boolean {
+    fun markSetUp(root: RootSessionHolder, response: AcpCreatedSessionResponse): Boolean {
         fun SessionsStorage.claim(): RootState.Claimed? = stateOf(root) as? RootState.Claimed
 
         val before = _sessions.getAndUpdate { storage ->
@@ -549,11 +549,11 @@ internal class ClientSessionRegistry(
         }
         if (before.claim() == null) return false
         // A failed holder's queue is closed, and its tree is on its way out of the map.
-        if (!root.queueOpened(response)) return false
+        if (!root.queueSetup(response)) return false
 
         // A subagent's opening closes its queue only after this marker; a failed one's is closed and skipped.
         val applyHeld = root.appliesHeldState
-        for (child in before.descendantsOf(root)) child.markOpened(applyHeld)
+        for (child in before.descendantsOf(root)) child.markSetUp(applyHeld)
         return true
     }
 

@@ -16,7 +16,7 @@ internal class RootClientSessionOperations(sessionId: SessionId, view: ClientTra
     TreeClientSessionOperations<ClientSession>(sessionId, view, user) {
     override suspend fun session(): ClientSession = currentCoroutineContext().clientSession
 
-    override fun showOpened(session: ClientSession) {
-        view.show(session.sessionId, "session opened")
+    override fun showSetup(session: ClientSession) {
+        view.show(session.sessionId, "session set up")
     }
 }

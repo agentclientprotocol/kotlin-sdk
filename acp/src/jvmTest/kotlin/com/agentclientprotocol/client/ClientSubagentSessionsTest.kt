@@ -52,14 +52,14 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * The v1 client registers the subagents that the agent announces, sets each one up through
  * [SubagentOperations.createSubagentOperations] when the parent's stream reaches its announcement, and delivers each
- * session's own stream: its history, exactly one [SessionEvent.Opened], then its live updates. The tests play the agent
+ * session's own stream: its history, exactly one [SessionEvent.Setup], then its live updates. The tests play the agent
  * on a scripted transport, so they control the exact wire order.
  */
 class ClientSubagentSessionsTest {
     private val parameters = SessionCreationParameters(cwd = "/root", mcpServers = emptyList(), additionalDirectories = listOf("/extra"))
 
     @Test
-    fun `each stream gets its history then exactly one Opened then its live updates`() = withScriptedClient { (client, agent) ->
+    fun `each stream gets its history then exactly one Setup then its live updates`() = withScriptedClient { (client, agent) ->
         for (opening in allOpenings) {
             val world = SubagentWorld()
             val root = SessionId("root-$opening")
@@ -85,15 +85,15 @@ class ClientSubagentSessionsTest {
             agent.sendUpdate(lateGrandchild, text("late-grandchild-live"))
             val session = open.await()
 
-            val opened = TreeOperations.OPENED
+            val setup = TreeOperations.SETUP
             assertEquals(
-                listOf(text("root-history"), announce(child), opened, text("root-live"), announce(late)),
+                listOf(text("root-history"), announce(child), setup, text("root-live"), announce(late)),
                 world.awaitOperations(root).awaitEvents(5), "$opening: root",
             )
-            assertEquals(listOf(text("child-history"), announce(grandchild), opened, text("child-live")), world.awaitOperations(child).awaitEvents(4), "$opening: child")
-            assertEquals(listOf(text("grandchild-history"), opened, text("grandchild-live")), world.awaitOperations(grandchild).awaitEvents(3), "$opening: grandchild")
-            assertEquals(listOf(opened, text("late-live"), announce(lateGrandchild)), world.awaitOperations(late).awaitEvents(3), "$opening: late child")
-            assertEquals(listOf(opened, text("late-grandchild-live")), world.awaitOperations(lateGrandchild).awaitEvents(2), "$opening: late grandchild")
+            assertEquals(listOf(text("child-history"), announce(grandchild), setup, text("child-live")), world.awaitOperations(child).awaitEvents(4), "$opening: child")
+            assertEquals(listOf(text("grandchild-history"), setup, text("grandchild-live")), world.awaitOperations(grandchild).awaitEvents(3), "$opening: grandchild")
+            assertEquals(listOf(setup, text("late-live"), announce(lateGrandchild)), world.awaitOperations(late).awaitEvents(3), "$opening: late child")
+            assertEquals(listOf(setup, text("late-grandchild-live")), world.awaitOperations(lateGrandchild).awaitEvents(2), "$opening: late grandchild")
 
             assertEquals(listOf(child, late), session.subagents.map { it.sessionId }, "$opening")
             assertEquals(listOf(grandchild), session.subagents[0].subagents.map { it.sessionId }, "$opening")
@@ -207,16 +207,16 @@ class ClientSubagentSessionsTest {
                 loadWithOperations.answer(agent, request, root)
                 open.await()
             }
-            val opened = TreeOperations.OPENED
+            val setup = TreeOperations.SETUP
             val expected = if (parentOpen) {
-                listOf(opened, announce(child, title = "first"), announce(child, title = "second"), text("after"))
+                listOf(setup, announce(child, title = "first"), announce(child, title = "second"), text("after"))
             } else {
-                listOf(announce(child, title = "first"), announce(child, title = "second"), text("after"), opened)
+                listOf(announce(child, title = "first"), announce(child, title = "second"), text("after"), setup)
             }
             assertEquals(expected, rootOperations.awaitEvents(4), "parent open: $parentOpen")
-            assertEquals(if (parentOpen) listOf<Any>(opened) else emptyList(), beforeRelease, "parent open: $parentOpen")
+            assertEquals(if (parentOpen) listOf<Any>(setup) else emptyList(), beforeRelease, "parent open: $parentOpen")
             if (parentOpen) assertEquals(listOf<String?>("first", "second"), titles.value)
-            val childEvents = if (parentOpen) listOf(opened, text("child-update")) else listOf(text("child-update"), opened)
+            val childEvents = if (parentOpen) listOf(setup, text("child-update")) else listOf(text("child-update"), setup)
             assertEquals(childEvents, world.awaitOperations(child).awaitEvents(2), "parent open: $parentOpen")
             assertEquals("second", open.await().subagents.single().title, "parent open: $parentOpen")
         }
@@ -253,12 +253,12 @@ class ClientSubagentSessionsTest {
                 val world = SubagentWorld()
                 val root = SessionId("root-$opening")
                 val child = SessionId("child-$opening")
-                val atOpened = CompletableDeferred<Triple<String?, Boolean, StateUpdate?>>()
+                val atSetup = CompletableDeferred<Triple<String?, Boolean, StateUpdate?>>()
                 val atLivePatch = CompletableDeferred<Pair<Boolean, StateUpdate?>>()
                 world.configure = { operations ->
                     if (operations.id == root) operations.onNotify = { event, session ->
                         val subagent = session?.subagents?.singleOrNull()
-                        if (event is SessionEvent.Opened) atOpened.complete(Triple(subagent?.title, subagent!!.canCancel, subagent.state))
+                        if (event is SessionEvent.Setup) atSetup.complete(Triple(subagent?.title, subagent!!.canCancel, subagent.state))
                         if (event is SessionEvent.Update && event.update == livePatch(child)) {
                             atLivePatch.complete(subagent!!.canCancel to subagent.state)
                         }
@@ -279,13 +279,13 @@ class ClientSubagentSessionsTest {
                 agent.sendUpdate(root, livePatch(child))
                 open.await()
 
-                val (title, canCancel, state) = withTimeout(5.seconds) { atOpened.await() }
+                val (title, canCancel, state) = withTimeout(5.seconds) { atSetup.await() }
                 assertEquals("title", title, "$opening: the history's title stays visible")
                 if (opening.replayRequested) {
                     assertFalse(canCancel, "$opening: a grant from the history never takes effect")
                     assertNull(state, "$opening: a state from the history is not current")
                 } else {
-                    assertTrue(canCancel, "$opening: a grant before the answer takes effect at Opened")
+                    assertTrue(canCancel, "$opening: a grant before the answer takes effect at Setup")
                     assertEquals(StateUpdate.Idle(IdleStopReason.Cancelled), state, "$opening: the last held state")
                 }
                 assertEquals(true to StateUpdate.Idle(IdleStopReason.EndTurn), withTimeout(5.seconds) { atLivePatch.await() }, "$opening: a live patch applies at once")
@@ -398,14 +398,14 @@ class ClientSubagentSessionsTest {
     }
 
     @Test
-    fun `a permission request that waits for its subagent's holder is answered cancelled by a cancel in the root's Opened`() =
+    fun `a permission request that waits for its subagent's holder is answered cancelled by a cancel in the root's Setup`() =
         withScriptedClient { (client, agent) ->
             val world = SubagentWorld()
             val root = SessionId("root")
             val child = SessionId("child")
             world.configure = { operations ->
                 if (operations.id == root) operations.onNotify = { event, session ->
-                    if (event is SessionEvent.Opened) session!!.subagents.single().cancel()
+                    if (event is SessionEvent.Setup) session!!.subagents.single().cancel()
                 }
             }
             val open = async { resumeWithOperations.open(client, root, parameters, world) }
@@ -520,7 +520,7 @@ class ClientSubagentSessionsTest {
         }
 
     @Test
-    fun `a failed opening delivers no Opened to its subagents and their ids register again on a retry`() =
+    fun `a failed opening delivers no Setup to its subagents and their ids register again on a retry`() =
         withScriptedClient { (client, agent, unconnected) ->
             for (opening in allOpenings) {
                 val world = SubagentWorld()
@@ -539,7 +539,7 @@ class ClientSubagentSessionsTest {
 
                 for (id in listOf(child, grandchild)) {
                     val events = world.operationsOrNull(id)?.events?.value.orEmpty()
-                    assertFalse(TreeOperations.OPENED in events, "$opening: $id gets no Opened")
+                    assertFalse(TreeOperations.SETUP in events, "$opening: $id gets no Setup")
                 }
                 // On the early path the history may have reached the operations already; otherwise it goes to the handler.
                 if (world.operationsOrNull(grandchild) == null) unconnected.await(grandchild, text("grandchild-history"))
@@ -552,23 +552,23 @@ class ClientSubagentSessionsTest {
         }
 
     @Test
-    fun `an opening that fails while it delivers its Opened fails every subagent below`() =
+    fun `an opening that fails while it delivers its Setup fails every subagent below`() =
         withScriptedClient { (client, agent, unconnected) ->
             for (opening in allOpenings) {
                 val world = SubagentWorld()
                 val root = SessionId("root-$opening")
                 val child = SessionId("child-$opening")
                 val grandchild = SessionId("grandchild-$opening")
-                val childOpened = CompletableDeferred<Unit>()
+                val childSetup = CompletableDeferred<Unit>()
                 world.configure = { operations ->
                     if (operations.id == root) operations.onNotify = { event, _ ->
-                        if (event is SessionEvent.Opened) {
+                        if (event is SessionEvent.Setup) {
                             // Fail only after the subagents got their own marker, to show that it doesn't save them.
-                            childOpened.await()
+                            childSetup.await()
                             error("notify failed for the marker")
                         }
                     }
-                    if (operations.id == grandchild) operations.onNotify = { event, _ -> if (event is SessionEvent.Opened) childOpened.complete(Unit) }
+                    if (operations.id == grandchild) operations.onNotify = { event, _ -> if (event is SessionEvent.Setup) childSetup.complete(Unit) }
                 }
 
                 val open = async { runCatching { opening.open(client, root, parameters, world) } }
@@ -643,7 +643,7 @@ class ClientSubagentSessionsTest {
                     else -> (operations as RecordingOperations).also { it.awaitEvents(4) }.events.value
                 }
                 assertEquals(
-                    listOf(TreeOperations.OPENED, announce(failed, title = "first"), announce(sibling), announce(failed, title = "second")),
+                    listOf(TreeOperations.SETUP, announce(failed, title = "first"), announce(sibling), announce(failed, title = "second")),
                     parentEvents,
                     failure,
                 )
@@ -704,7 +704,7 @@ class ClientSubagentSessionsTest {
             agent.sendUpdate(pending, history)
             loadWithOperations.answer(agent, pendingRequest, pending)
             pendingOpen.await()
-            assertEquals(listOf(text("pending-history"), TreeOperations.OPENED), world.awaitOperations(pending).awaitEvents(2))
+            assertEquals(listOf(text("pending-history"), TreeOperations.SETUP), world.awaitOperations(pending).awaitEvents(2))
             unconnected.await(speculative, text("speculative-update"))
         }
 
@@ -801,7 +801,7 @@ class ClientSubagentSessionsTest {
 
         releaseFactory.complete(Unit)
         agent.sendUpdate(child, text("after"))
-        assertEquals(listOf(TreeOperations.OPENED, text("queued"), text("after")), world.awaitOperations(child).awaitEvents(3))
+        assertEquals(listOf(TreeOperations.SETUP, text("queued"), text("after")), world.awaitOperations(child).awaitEvents(3))
     }
 
     @Test
@@ -825,7 +825,7 @@ class ClientSubagentSessionsTest {
         val config = SessionUpdate.ConfigOptionUpdate(emptyList())
         agent.sendUpdate(child, config)
 
-        assertEquals(listOf(childMode, historyConfig, TreeOperations.OPENED, liveMode, config), world.awaitOperations(child).awaitEvents(5))
+        assertEquals(listOf(childMode, historyConfig, TreeOperations.SETUP, liveMode, config), world.awaitOperations(child).awaitEvents(5))
         @Suppress("DEPRECATION")
         assertEquals(SessionModeId("root-mode"), session.currentMode.value)
         @Suppress("DEPRECATION")
@@ -833,7 +833,7 @@ class ClientSubagentSessionsTest {
     }
 
     @Test
-    fun `a subagent's notify that throws before its Opened fails it, and after its Opened fails nothing`() =
+    fun `a subagent's notify that throws before its Setup fails it, and after its Setup fails nothing`() =
         withScriptedClient { (client, agent, unconnected) ->
             val world = SubagentWorld()
             val root = SessionId("root")
@@ -855,7 +855,7 @@ class ClientSubagentSessionsTest {
             loadWithOperations.answer(agent, request, root)
             val session = open.await()
             unconnected.await(early, text("queued"))
-            assertFalse(TreeOperations.OPENED in world.awaitOperations(early).events.value)
+            assertFalse(TreeOperations.SETUP in world.awaitOperations(early).events.value)
 
             // The failed subagent stays listed but is closed: a later patch reaches the root and changes nothing.
             val patch = announce(early, title = "patched", capabilities = CANCEL_GRANT, state = StateUpdate.Running())
@@ -871,7 +871,7 @@ class ClientSubagentSessionsTest {
             agent.sendUpdate(root, announce(live))
             agent.sendUpdate(live, text("first"))
             agent.sendUpdate(live, text("second"))
-            assertEquals(listOf(TreeOperations.OPENED, text("second")), world.awaitOperations(live).awaitEvents(2))
+            assertEquals(listOf(TreeOperations.SETUP, text("second")), world.awaitOperations(live).awaitEvents(2))
             agent.sendUpdate(root, text("root-update"))
             world.awaitOperations(root).awaitEvent(text("root-update"))
             assertTrue(unconnected.value.none { it.first == live }, "nothing of the live subagent is unconnected")
@@ -933,7 +933,7 @@ class ClientSubagentSessionsTest {
         val started = MutableStateFlow<List<Any>>(emptyList())
         world.configure = { operations ->
             if (operations.id == child) operations.onNotify = { event, _ ->
-                started.update { it + if (event is SessionEvent.Update) event.update else TreeOperations.OPENED }
+                started.update { it + if (event is SessionEvent.Update) event.update else TreeOperations.SETUP }
                 if (event is SessionEvent.Update && event.update == text("1")) {
                     entered.complete(Unit)
                     release.await()
@@ -950,7 +950,7 @@ class ClientSubagentSessionsTest {
         release.complete(Unit)
 
         world.awaitOperations(child).awaitEvents(2 + later.size)
-        assertEquals(listOf(TreeOperations.OPENED, text("1")) + later, started.value)
+        assertEquals(listOf(TreeOperations.SETUP, text("1")) + later, started.value)
     }
 
     private companion object {

@@ -774,8 +774,8 @@ class AgentSubagentsTest {
     fun `the opening marker can't be sent through the root's or a child's operations`() = withSubagents { f ->
         val child = announceChild(f, childId)
 
-        assertFailsWith<IllegalStateException> { f.rootClient.notify(SessionEvent.Opened(LoadSessionResponse())) }
-        assertFailsWith<IllegalStateException> { child.client.notify(SessionEvent.Opened(null)) }
+        assertFailsWith<IllegalStateException> { f.rootClient.notify(SessionEvent.Setup(LoadSessionResponse())) }
+        assertFailsWith<IllegalStateException> { child.client.notify(SessionEvent.Setup(null)) }
         f.assertNothingMoreSent()
     }
 

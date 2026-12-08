@@ -94,7 +94,7 @@ class ClientSubagentCloseTest {
             c.agent.sendUpdate(root, announce(late))
             c.agent.sendUpdate(child, announce(lateGrandchild))
             for (id in listOf(late, lateGrandchild)) {
-                world.awaitOperations(id).awaitEvent(TreeOperations.OPENED)
+                world.awaitOperations(id).awaitEvent(TreeOperations.SETUP)
                 val permission = c.agent.sendRequest(PERMISSION, permissionRequest(id, "late-$id"))
                 assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(permission)), "$id")
                 assertTrue(world.awaitOperations(id).permissionRequests.value.isEmpty(), "$id: the request doesn't reach the app")
@@ -200,7 +200,7 @@ class ClientSubagentCloseTest {
         loadResponse(c.agent, load)
         val session = open.await()
         notifyEntered.await()
-        world.awaitOperations(beforeSwitch).awaitEvent(TreeOperations.OPENED)
+        world.awaitOperations(beforeSwitch).awaitEvent(TreeOperations.SETUP)
 
         c.agent.sendUpdate(inNotify, announce(notSetUp))
         c.agent.sendUpdate(notSetUp, text("not-set-up-queued"))
@@ -231,7 +231,7 @@ class ClientSubagentCloseTest {
         releaseNotify.complete(Unit)
         val inNotifyOperations = world.awaitOperations(inNotify)
         inNotifyOperations.awaitEvent(blocking)
-        assertFalse(TreeOperations.OPENED in inNotifyOperations.events.value, "the stopped opening takes no item after its notify returns")
+        assertFalse(TreeOperations.SETUP in inNotifyOperations.events.value, "the stopped opening takes no item after its notify returns")
 
         // The factory returns after the close: the subagent is dropped and its id stays free.
         releaseFactory.complete(Unit)
@@ -258,7 +258,7 @@ class ClientSubagentCloseTest {
             val appScope: CoroutineScope = this
             world.configure = { operations ->
                 if (operations.id == child) operations.onNotify = { event, _ ->
-                    if (event is SessionEvent.Opened) {
+                    if (event is SessionEvent.Setup) {
                         val context = if (copiesContext) currentCoroutineContext().minusKey(Job) else EmptyCoroutineContext
                         val close = appScope.async(context) { rootSession.await().close() }
                         closing.complete(close)
@@ -306,7 +306,7 @@ class ClientSubagentCloseTest {
                      * A subagent's marker is delivered by its opening, before the subagent has finished opening. Under
                      * a replaced job, the opening waits for the close without reacting to the cancellation of its own.
                      */
-                    if (event is SessionEvent.Opened) {
+                    if (event is SessionEvent.Setup) {
                         closed.complete(runCatching { closeIn(appScope) { rootSession.await().close() } })
                     }
                 }
@@ -335,7 +335,7 @@ class ClientSubagentCloseTest {
         world.configure = { operations ->
             val target = closedBy[operations.id]
             if (target != null) operations.onNotify = { event, _ ->
-                if (event is SessionEvent.Opened) {
+                if (event is SessionEvent.Setup) {
                     closes.getValue(operations.id).complete(
                         runCatching { withContext(NonCancellable) { sessions.getValue(target).await().close() } },
                     )
@@ -478,7 +478,7 @@ class ClientSubagentCloseTest {
             val closed = CompletableDeferred<Result<CloseSessionResponse>>()
             world.configure = { operations ->
                 if (operations.id == child) operations.onNotify = { event, _ ->
-                    if (event is SessionEvent.Opened) {
+                    if (event is SessionEvent.Setup) {
                         startClose.await()
                         closed.complete(runCatching { rootSession.await().close() })
                     }
@@ -531,7 +531,7 @@ class ClientSubagentCloseTest {
         // The root stays closing, so a subagent announced after the failed close is cancelled too.
         val late = SessionId("late")
         c.agent.sendUpdate(root, announce(late))
-        world.awaitOperations(late).awaitEvent(TreeOperations.OPENED)
+        world.awaitOperations(late).awaitEvent(TreeOperations.SETUP)
         assertEquals(CANCELLED, decodePermission(c.agent.awaitResponse(c.agent.sendRequest(PERMISSION, permissionRequest(late, "late")))))
         assertTrue(world.awaitOperations(late).permissionRequests.value.isEmpty())
 
@@ -549,7 +549,7 @@ class ClientSubagentCloseTest {
             val world = SubagentWorld()
             val session = openLive(c, root, world)
             c.agent.sendUpdate(root, announce(child))
-            world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
+            world.awaitOperations(child).awaitEvent(TreeOperations.SETUP)
 
             val closing = async { runCatching { session.close() } }
             c.agent.fail(c.agent.receiveRequest(CLOSE.methodName), code)
@@ -584,7 +584,7 @@ class ClientSubagentCloseTest {
         val world = SubagentWorld()
         val second = openLive(c, root, world)
         c.agent.sendUpdate(root, announce(child))
-        world.awaitOperations(child).awaitEvent(TreeOperations.OPENED)
+        world.awaitOperations(child).awaitEvent(TreeOperations.SETUP)
 
         assertEquals(CloseSessionResponse(), withTimeout(5.seconds) { first.close() })
         c.agent.assertNoRequest()
@@ -640,7 +640,7 @@ class ClientSubagentCloseTest {
             val queuedBehindMarker = CompletableDeferred<Unit>()
             world.configure = { operations ->
                 operations.onNotify = { event, _ ->
-                    if (event is SessionEvent.Opened) {
+                    if (event is SessionEvent.Setup) {
                         captured.complete(currentCoroutineContext().clientSession)
                         queuedBehindMarker.await()
                         error("the opening fails")
@@ -708,7 +708,7 @@ class ClientSubagentCloseTest {
             world.configure = { operations ->
                 if (inOpening && operations.id == child) {
                     // Holds the child's opening at its marker, so the grandchild's announcement is set up by that opening.
-                    operations.onNotify = { event, _ -> if (event is SessionEvent.Opened) releaseChild.await() }
+                    operations.onNotify = { event, _ -> if (event is SessionEvent.Setup) releaseChild.await() }
                 }
                 operations.createChild = { id ->
                     if (id == target) {

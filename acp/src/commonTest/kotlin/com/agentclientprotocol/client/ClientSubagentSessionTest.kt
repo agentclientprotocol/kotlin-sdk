@@ -121,7 +121,7 @@ class ClientSubagentSessionTest {
 
     /**
      * A subagent holder under [parent] that stores its session, as the setup leaves it, and that session. Its opening
-     * waits for the opened marker, which only [openChild] puts into its queue.
+     * waits for the setup marker, which only [openChild] puts into its queue.
      */
     private fun setUpChild(
         id: String = "child",
@@ -182,19 +182,19 @@ class ClientSubagentSessionTest {
     fun `title and description keep omitted clear on null and replace on a value`() {
         val child = child()
 
-        child.applyPatch(patch(title = MaybeUndefined.Value("title"), description = MaybeUndefined.Value("description")), streamOpened = true)
+        child.applyPatch(patch(title = MaybeUndefined.Value("title"), description = MaybeUndefined.Value("description")), setupDelivered = true)
         assertEquals("title", child.title)
         assertEquals("description", child.description)
 
-        child.applyPatch(patch(), streamOpened = true)
+        child.applyPatch(patch(), setupDelivered = true)
         assertEquals("title", child.title, "an omitted title is unchanged")
         assertEquals("description", child.description, "an omitted description is unchanged")
 
-        child.applyPatch(patch(title = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(title = MaybeUndefined.Null), setupDelivered = true)
         assertNull(child.title, "a null title is cleared")
         assertEquals("description", child.description, "the description is patched on its own")
 
-        child.applyPatch(patch(title = MaybeUndefined.Value("other"), description = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(title = MaybeUndefined.Value("other"), description = MaybeUndefined.Null), setupDelivered = true)
         assertEquals("other", child.title)
         assertNull(child.description)
     }
@@ -203,22 +203,22 @@ class ClientSubagentSessionTest {
     fun `own directories replace the inherited ones and clear back to them each on its own`() {
         val child = child()
 
-        child.applyPatch(patch(cwd = MaybeUndefined.Value("/child")), streamOpened = true)
+        child.applyPatch(patch(cwd = MaybeUndefined.Value("/child")), setupDelivered = true)
         assertEquals("/child", child.cwd)
         assertEquals(rootDirectories, child.additionalDirectories, "a cwd patch leaves the directories inherited")
 
-        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(listOf("/child/extra"))), streamOpened = true)
+        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(listOf("/child/extra"))), setupDelivered = true)
         assertEquals("/child", child.cwd, "an omitted cwd is unchanged")
         assertEquals(listOf("/child/extra"), child.additionalDirectories)
 
-        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(emptyList())), streamOpened = true)
+        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(emptyList())), setupDelivered = true)
         assertEquals(emptyList(), child.additionalDirectories, "an empty list is a value, not a clear")
 
-        child.applyPatch(patch(cwd = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(cwd = MaybeUndefined.Null), setupDelivered = true)
         assertEquals(rootCwd, child.cwd, "a null cwd inherits again")
         assertEquals(emptyList(), child.additionalDirectories, "the directories stay as they were")
 
-        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(additionalDirectories = MaybeUndefined.Null), setupDelivered = true)
         assertEquals(rootDirectories, child.additionalDirectories, "null directories inherit again")
     }
 
@@ -230,20 +230,20 @@ class ClientSubagentSessionTest {
         assertEquals(rootCwd, leaf.cwd)
         assertEquals(rootDirectories, leaf.additionalDirectories)
 
-        middle.applyPatch(patch(cwd = MaybeUndefined.Value("/middle")), streamOpened = true)
+        middle.applyPatch(patch(cwd = MaybeUndefined.Value("/middle")), setupDelivered = true)
         assertEquals("/middle", leaf.cwd, "a grandchild follows a later patch of its parent")
         assertEquals(rootDirectories, leaf.additionalDirectories, "the directories are inherited independently")
 
-        leaf.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(listOf("/leaf/extra"))), streamOpened = true)
+        leaf.applyPatch(patch(additionalDirectories = MaybeUndefined.Value(listOf("/leaf/extra"))), setupDelivered = true)
         assertEquals("/middle", leaf.cwd)
         assertEquals(listOf("/leaf/extra"), leaf.additionalDirectories)
         assertEquals(rootDirectories, middle.additionalDirectories, "a child's value does not reach its parent")
 
-        middle.applyPatch(patch(cwd = MaybeUndefined.Null), streamOpened = true)
+        middle.applyPatch(patch(cwd = MaybeUndefined.Null), setupDelivered = true)
         assertEquals(rootCwd, leaf.cwd, "clearing the parent's cwd changes what the grandchild inherits")
 
-        leaf.applyPatch(patch(cwd = MaybeUndefined.Value("/leaf")), streamOpened = true)
-        middle.applyPatch(patch(cwd = MaybeUndefined.Value("/middle again")), streamOpened = true)
+        leaf.applyPatch(patch(cwd = MaybeUndefined.Value("/leaf")), setupDelivered = true)
+        middle.applyPatch(patch(cwd = MaybeUndefined.Value("/middle again")), setupDelivered = true)
         assertEquals("/leaf", leaf.cwd, "an own value wins over the parent's")
     }
 
@@ -260,7 +260,7 @@ class ClientSubagentSessionTest {
                 cwd = MaybeUndefined.Value("/child"),
                 additionalDirectories = MaybeUndefined.Value(listOf("/d")),
             ),
-            streamOpened = false,
+            setupDelivered = false,
         )
 
         assertEquals("title", child.title)
@@ -274,15 +274,15 @@ class ClientSubagentSessionTest {
     @Test
     fun `the latest held back patch of each field wins at the parent's answer and a held null state is unconfirmed`() {
         val child = child()
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = true)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Running())), setupDelivered = true)
 
-        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = false)
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.RequiresAction())), streamOpened = false)
-        child.applyPatch(patch(state = MaybeUndefined.Null), streamOpened = false)
+        child.applyPatch(patch(capabilities = cancelGrant, state = MaybeUndefined.Value(StateUpdate.Running())), setupDelivered = false)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.RequiresAction())), setupDelivered = false)
+        child.applyPatch(patch(state = MaybeUndefined.Null), setupDelivered = false)
         assertFalse(child.canCancel, "nothing is applied before the answer")
         assertEquals(StateUpdate.Running(), child.state, "nothing is applied before the answer")
 
-        child.onParentOpened(applyHeld = true)
+        child.onParentSetup(applyHeld = true)
 
         assertTrue(child.canCancel, "the later patches omitted the capabilities")
         assertNull(child.state, "the latest held state wins, and null means unconfirmed")
@@ -292,48 +292,48 @@ class ClientSubagentSessionTest {
     fun `a live state keeps omitted clears on null and replaces on a value`() {
         val child = child()
 
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Running())), streamOpened = true)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Running())), setupDelivered = true)
         assertEquals(StateUpdate.Running(), child.state)
 
-        child.applyPatch(patch(title = MaybeUndefined.Value("title")), streamOpened = true)
+        child.applyPatch(patch(title = MaybeUndefined.Value("title")), setupDelivered = true)
         assertEquals(StateUpdate.Running(), child.state, "an omitted state is unchanged")
 
-        child.applyPatch(patch(state = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(state = MaybeUndefined.Null), setupDelivered = true)
         assertNull(child.state, "null means unconfirmed")
 
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Unknown())), streamOpened = true)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Unknown())), setupDelivered = true)
         assertEquals(StateUpdate.Unknown(), child.state, "unknown is a confirmed state")
     }
 
     @Test
     fun `canCancel follows the cancel control of the latest capabilities and an omitted patch keeps it`() {
         val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+        child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = true)
         assertTrue(child.canCancel)
 
-        child.applyPatch(patch(title = MaybeUndefined.Value("title")), streamOpened = true)
+        child.applyPatch(patch(title = MaybeUndefined.Value("title")), setupDelivered = true)
         assertTrue(child.canCancel, "omitted capabilities are unchanged")
 
-        child.applyPatch(patch(capabilities = capabilities("{}")), streamOpened = true)
+        child.applyPatch(patch(capabilities = capabilities("{}")), setupDelivered = true)
         assertFalse(child.canCancel, "capabilities without cancel replace the ones with it")
 
-        child.applyPatch(patch(capabilities = capabilities("""{"cancel":{}}""")), streamOpened = true)
+        child.applyPatch(patch(capabilities = capabilities("""{"cancel":{}}""")), setupDelivered = true)
         assertTrue(child.canCancel)
 
-        child.applyPatch(patch(capabilities = capabilities("""{"cancel":null}""")), streamOpened = true)
+        child.applyPatch(patch(capabilities = capabilities("""{"cancel":null}""")), setupDelivered = true)
         assertFalse(child.canCancel, "a null cancel control is no grant")
 
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
-        child.applyPatch(patch(capabilities = MaybeUndefined.Null), streamOpened = true)
+        child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = true)
+        child.applyPatch(patch(capabilities = MaybeUndefined.Null), setupDelivered = true)
         assertFalse(child.canCancel, "null capabilities clear the grant")
     }
 
     @Test
     fun `an unknown state does not revoke the grant`() {
         val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+        child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = true)
 
-        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Unknown())), streamOpened = true)
+        child.applyPatch(patch(state = MaybeUndefined.Value(StateUpdate.Unknown())), setupDelivered = true)
 
         assertTrue(child.canCancel)
         assertEquals(StateUpdate.Unknown(), child.state)
@@ -342,7 +342,7 @@ class ClientSubagentSessionTest {
     @Test
     fun `cancel with a held back grant throws before the parent's answer`() = runTest {
         val child = child()
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = false)
+        child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = false)
 
         assertFailsWith<IllegalStateException> { child.cancel() }
 
@@ -353,7 +353,7 @@ class ClientSubagentSessionTest {
     fun `cancel answers the pending permission requests even if sending session cancel fails`() = runTest {
         val operations = WaitingChildOperations()
         val (holder, child) = openChild(operations)
-        child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+        child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = true)
         val pending = backgroundScope.async { holder.answerPermissionRequest(toolCall("pending"), emptyList(), null) }
         operations.started.receive()
         transport.sendFailure = IllegalStateException("writer closed")
@@ -371,9 +371,9 @@ class ClientSubagentSessionTest {
             val (holder, child) = openChild(operations)
             holder.permissions.onState(StateUpdate.Running(), live = true)
             when (case) {
-                "capabilities without cancel" -> child.applyPatch(patch(capabilities = capabilities("{}")), streamOpened = true)
+                "capabilities without cancel" -> child.applyPatch(patch(capabilities = capabilities("{}")), setupDelivered = true)
                 "closed with a grant" -> {
-                    child.applyPatch(patch(capabilities = cancelGrant), streamOpened = true)
+                    child.applyPatch(patch(capabilities = cancelGrant), setupDelivered = true)
                     child.markClosed()
                 }
             }
@@ -441,9 +441,9 @@ class ClientSubagentSessionTest {
         val child = setUpChild(parent = root, operations = operations)
 
         val rootSession = rootSession(protocol, root, rootParameters)
-        assertTrue(root.queueOpened(NewSessionResponse(SessionId("root"))))
+        assertTrue(root.queueSetup(NewSessionResponse(SessionId("root"))))
         root.completeOpening(rootSession, root.drainHistory(rootSession))
-        child.holder.markOpened(applyHeld = true)
+        child.holder.markSetUp(applyHeld = true)
         child.holder.session.await()
         return child
     }

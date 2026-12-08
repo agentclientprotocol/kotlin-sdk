@@ -15,14 +15,14 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * The operations of any session in the client's tree, the root or a subagent. The subclasses differ in how they find
- * their session in the call's context and how they show its `Opened`: [RootClientSessionOperations] and
+ * their session in the call's context and how they show its `Setup`: [RootClientSessionOperations] and
  * [SubagentClientSessionOperations].
  *
  * Scenarios in this file, numbered as its section comments:
  * - 2. operations that implement [SubagentOperations], so that their session can have subagents;
  * - 3. a parent's stream: announcements and patches of its subagents, and links to them;
- * - 8. the history that `session/load` replays, before [SessionEvent.Opened];
- * - 11. the replayed subagents of each session, shown at its `Opened`.
+ * - 8. the history that `session/load` replays, before [SessionEvent.Setup];
+ * - 11. the replayed subagents of each session, shown at its `Setup`.
  *
  * @property sessionId the id of the session these operations serve
  */
@@ -32,10 +32,10 @@ internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
     private val user: ScriptedUser,
 ) : ClientSessionOperations, SubagentOperations {
     /**
-     * Whether this stream's `Opened` was delivered. Only `notify` reads and writes it, and the calls of one stream come
+     * Whether this stream's `Setup` was delivered. Only `notify` reads and writes it, and the calls of one stream come
      * one at a time.
      */
-    private var opened = false
+    private var setupDelivered = false
 
     /**
      * The session of the current call, read from its coroutine context.
@@ -43,21 +43,21 @@ internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
     protected abstract suspend fun session(): S
 
     /**
-     * Shows the [SessionEvent.Opened] of [session].
+     * Shows the [SessionEvent.Setup] of [session].
      */
-    protected abstract fun showOpened(session: S)
+    protected abstract fun showSetup(session: S)
 
     /*
-     * 11. The replayed tree, at each `Opened`
+     * 11. The replayed tree, at each `Setup`
      *
-     * At a parent's `Opened`, the client has set up every subagent announced in the parent's stream before the
+     * At a parent's `Setup`, the client has set up every subagent announced in the parent's stream before the
      * opening call's answer, and after a load it has just dropped what their history said about their state and
      * grant. Later patches aren't applied yet. So `subagents` and their getters are exact here, for the parent's own
-     * subagents. Deeper ones get their turn at their own parent's `Opened`, whose stream runs on its own.
+     * subagents. Deeper ones get their turn at their own parent's `Setup`, whose stream runs on its own.
      */
-    private fun showSubagentsAtOpen(session: S) {
+    private fun showSubagentsAtSetup(session: S) {
         for (subagent in session.subagents) {
-            view.show(subagent.sessionId, "at open: ${subagent.describe()}, under ${session.sessionId.value}")
+            view.show(subagent.sessionId, "at setup: ${subagent.describe()}, under ${session.sessionId.value}")
         }
     }
 
@@ -83,21 +83,21 @@ internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
      */
     override suspend fun notify(event: SessionEvent) {
         when (event) {
-            is SessionEvent.Opened -> {
-                opened = true
+            is SessionEvent.Setup -> {
+                setupDelivered = true
                 val session = session()
-                showOpened(session)
-                showSubagentsAtOpen(session)
+                showSetup(session)
+                showSubagentsAtSetup(session)
             }
 
-            is SessionEvent.Update -> if (opened) showUpdate(session(), event.update) else showHistory(event.update)
+            is SessionEvent.Update -> if (setupDelivered) showUpdate(session(), event.update) else showHistory(event.update)
         }
     }
 
     /*
-     * 8. History, before `Opened`
+     * 8. History, before `Setup`
      *
-     * The updates before `Opened` came before the answer of the call that opened the root: here the history that
+     * The updates before `Setup` came before the answer of the call that opened the root: here the history that
      * `session/load` replays. While the `loadSession` overload that takes the operations up front delivers it, the
      * root's `ClientSession` doesn't exist yet, so the context has no root session, and the `capabilities` and `state`
      * of a replayed subagent are held back and then dropped. So show the update itself.

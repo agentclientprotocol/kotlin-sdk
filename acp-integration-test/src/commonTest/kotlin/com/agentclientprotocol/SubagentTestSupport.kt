@@ -226,7 +226,7 @@ open class RecordingOps(val sessionId: SessionId) : ClientSessionOperations {
     val events: List<SessionEvent> get() = delivered.value.map { it.event }
 
     /**
-     * The updates received so far, without the [SessionEvent.Opened] marker.
+     * The updates received so far, without the [SessionEvent.Setup] marker.
      */
     val updates: List<SessionUpdate> get() = delivered.value.mapNotNull { it.update }
 
@@ -262,10 +262,10 @@ open class RecordingOps(val sessionId: SessionId) : ClientSessionOperations {
         awaitDelivered { it.update?.let(predicate) == true }
 
     /**
-     * Waits for the [SessionEvent.Opened] marker. A subagent's marker follows the items queued before it, so awaiting
+     * Waits for the [SessionEvent.Setup] marker. A subagent's marker follows the items queued before it, so awaiting
      * one of those items does not mean the marker has been delivered.
      */
-    suspend fun awaitOpened(): Delivered = awaitDelivered { it.event is SessionEvent.Opened }
+    suspend fun awaitSetup(): Delivered = awaitDelivered { it.event is SessionEvent.Setup }
 
     suspend fun awaitPermissionRequest(): PermissionRequest =
         withTimeout(subagentTimeout) { permissionRequests.first { it.isNotEmpty() } }.first()

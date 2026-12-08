@@ -41,7 +41,7 @@ internal open class RemoteClientSessionOperations(
      *
      * @throws IllegalArgumentException for a [SessionUpdate.SubagentUpdate]
      * @throws IllegalStateException for an update that needs the missing `subagents` capability, or for
-     * [SessionEvent.Opened], which only the client runtime delivers
+     * [SessionEvent.Setup], which only the client runtime delivers
      */
     @OptIn(UnstableApi::class)
     override suspend fun notify(event: SessionEvent) {
@@ -212,14 +212,14 @@ internal class SubagentClientOperations(
 }
 
 /**
- * Returns the update of an event that agent code sends. [SessionEvent.Opened] has an internal constructor, so only an
+ * Returns the update of an event that agent code sends. [SessionEvent.Setup] has an internal constructor, so only an
  * SDK bug could pass one here.
  *
- * @throws IllegalStateException for [SessionEvent.Opened]
+ * @throws IllegalStateException for [SessionEvent.Setup]
  */
 internal fun SessionEvent.requireUpdate(): Pair<SessionUpdate, JsonElement?> = when (this) {
     is SessionEvent.Update -> update to _meta
-    is SessionEvent.Opened -> throw IllegalStateException("SessionEvent.Opened is delivered only by the client runtime")
+    is SessionEvent.Setup -> throw IllegalStateException("SessionEvent.Setup is delivered only by the client runtime")
 }
 
 /**

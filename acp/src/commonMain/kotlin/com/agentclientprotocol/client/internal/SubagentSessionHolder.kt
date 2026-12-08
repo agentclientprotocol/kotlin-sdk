@@ -83,19 +83,19 @@ internal class SubagentSessionHolder(
         checkNotNull(opening.value.subagent) { "Subagent session $sessionId is not set up" }
 
     /**
-     * Puts the opened marker into the queue, and resolves the held-back permission state.
+     * Puts the setup marker into the queue, and resolves the held-back permission state.
      *
      * @param applyHeld whether the root's opening call replayed no history, so held-back values take effect
      */
-    fun markOpened(applyHeld: Boolean) {
-        if (queue.trySend(QueuedItem.Opened(null)).isSuccess) permissions.onOpened(applyHeld)
+    fun markSetUp(applyHeld: Boolean) {
+        if (queue.trySend(QueuedItem.Setup(null)).isSuccess) permissions.onSetup(applyHeld)
     }
 
     /**
      * Applies a later `subagent_update` to the subagent's session, if it is set up.
      */
-    fun applyPatch(update: SessionUpdate.SubagentUpdate, streamOpened: Boolean) {
-        opening.value.subagent?.applyPatch(update, streamOpened)
+    fun applyPatch(update: SessionUpdate.SubagentUpdate, setupDelivered: Boolean) {
+        opening.value.subagent?.applyPatch(update, setupDelivered)
     }
 
     /**
@@ -144,7 +144,7 @@ internal class SubagentSessionHolder(
         opening.getAndUpdate { it as? OpeningState.Stopped ?: OpeningState.Stopped(it.subagent) }
 
     /**
-     * Runs the subagent's whole opening: delivers the queue up to the opened marker and the marker, waits for the
+     * Runs the subagent's whole opening: delivers the queue up to the setup marker and the marker, waits for the
      * parent's holder, then delivers the rest and completes this holder.
      *
      * A failure before the marker fails this holder, and a failure after it is logged. A failure after the opening was
@@ -153,7 +153,7 @@ internal class SubagentSessionHolder(
     private suspend fun runOpening() {
         try {
             val session = requireSubagent()
-            val opened = session.executeWithSession {
+            val setupDelivered = session.executeWithSession {
                 while (true) {
                     /*
                      * `receiveCatching` and `notify` can return without suspending, and the cascade and the close
@@ -162,16 +162,16 @@ internal class SubagentSessionHolder(
                      */
                     currentCoroutineContext().ensureActive()
                     when (val item = queue.receiveCatching().getOrNull() ?: return@executeWithSession false) {
-                        is QueuedItem.Opened -> break
-                        else -> deliverItem(item, session, streamOpened = false)
+                        is QueuedItem.Setup -> break
+                        else -> deliverItem(item, session, setupDelivered = false)
                     }
                 }
                 resolveHeldSubagentState()
-                session.operations.notify(SessionEvent.Opened(null))
+                session.operations.notify(SessionEvent.Setup(null))
                 true
             }
             // The queue was closed because this holder failed.
-            if (!opened) return
+            if (!setupDelivered) return
 
             // The root's opening can still fail after its answer, failing every holder below, so wait for the parent.
             parent.session.join()
@@ -236,7 +236,7 @@ internal class SubagentSessionHolder(
      */
     private suspend fun deliverLive(item: QueuedItem, session: ClientSubagentSession) {
         try {
-            deliverItem(item, session, streamOpened = true)
+            deliverItem(item, session, setupDelivered = true)
         } catch (ce: CancellationException) {
             // Rethrow only the opening's own cancellation, not one from the app's `notify`, such as its `withTimeout`.
             currentCoroutineContext().ensureActive()

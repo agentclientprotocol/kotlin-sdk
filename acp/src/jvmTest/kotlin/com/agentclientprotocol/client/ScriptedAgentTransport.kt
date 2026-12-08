@@ -52,14 +52,14 @@ import kotlin.time.Duration.Companion.seconds
  * Client operations that record the session events they get.
  *
  * @param beforeEach runs before an update is recorded; it may suspend or throw
- * @param beforeOpened runs before the marker is recorded; it may suspend or throw
+ * @param beforeSetup runs before the marker is recorded; it may suspend or throw
  */
 internal class RecordingOperations(
     private val beforeEach: suspend (SessionUpdate) -> Unit = {},
-    private val beforeOpened: suspend () -> Unit = {},
+    private val beforeSetup: suspend () -> Unit = {},
 ) : ClientSessionOperations {
     /**
-     * Every event in delivery order, the marker as [OPENED].
+     * Every event in delivery order, the marker as [SETUP].
      */
     val events = MutableStateFlow<List<Any>>(emptyList())
 
@@ -71,7 +71,7 @@ internal class RecordingOperations(
     /**
      * The responses of the markers in delivery order.
      */
-    val openedResponses = MutableStateFlow<List<AcpCreatedSessionResponse?>>(emptyList())
+    val setupResponses = MutableStateFlow<List<AcpCreatedSessionResponse?>>(emptyList())
 
     override suspend fun requestPermissions(
         toolCall: SessionUpdate.ToolCallUpdate,
@@ -86,10 +86,10 @@ internal class RecordingOperations(
                 updates.update { it + event.update }
                 events.update { it + event.update }
             }
-            is SessionEvent.Opened -> {
-                beforeOpened()
-                openedResponses.update { it + event.response }
-                events.update { it + OPENED }
+            is SessionEvent.Setup -> {
+                beforeSetup()
+                setupResponses.update { it + event.response }
+                events.update { it + SETUP }
             }
         }
     }
@@ -110,7 +110,7 @@ internal class RecordingOperations(
         /**
          * Stands for the marker in [events].
          */
-        const val OPENED = "Opened"
+        const val SETUP = "Setup"
 
         private val TIMEOUT = 5.seconds
     }

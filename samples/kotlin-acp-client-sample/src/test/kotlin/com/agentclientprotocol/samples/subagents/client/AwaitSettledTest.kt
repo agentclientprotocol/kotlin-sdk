@@ -82,7 +82,7 @@ class AwaitSettledTest {
                     held.await()
                     view.awaitUntil {
                         val all = session.subagents.descendants()
-                        all.all(view::hasOpened) && all.all { it.state is StateUpdate.Idle || it.state is StateUpdate.Unknown }
+                        all.all(view::isSetUp) && all.all { it.state is StateUpdate.Idle || it.state is StateUpdate.Unknown }
                     }
                     assertTrue(nested !in session.subagents.descendants().map { it.sessionId }, "$nested waits behind")
 

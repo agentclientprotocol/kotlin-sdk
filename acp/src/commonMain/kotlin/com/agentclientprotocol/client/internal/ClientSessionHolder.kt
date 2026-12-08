@@ -33,7 +33,7 @@ import kotlinx.serialization.json.JsonElement
 private val logger = KotlinLogging.logger {}
 
 /**
- * An item of a [ClientSessionHolder]'s queue: an update that was sorted when it arrived, or the SDK's [Opened] marker.
+ * An item of a [ClientSessionHolder]'s queue: an update that was sorted when it arrived, or the SDK's [Setup] marker.
  */
 internal sealed class QueuedItem {
     /**
@@ -68,15 +68,15 @@ internal sealed class QueuedItem {
     ) : Received()
 
     /**
-     * Where the answer of the root's opening call fell among the updates, delivered as [SessionEvent.Opened].
+     * Where the answer of the root's opening call fell among the updates, delivered as [SessionEvent.Setup].
      *
      * @property response the answer, for a root; `null` for a subagent
      */
-    class Opened(val response: AcpCreatedSessionResponse?) : QueuedItem()
+    class Setup(val response: AcpCreatedSessionResponse?) : QueuedItem()
 }
 
 /**
- * The client's slot for one session id, a root or a subagent: buffers its updates, and the opened marker, in one
+ * The client's slot for one session id, a root or a subagent: buffers its updates, and the setup marker, in one
  * queue until the session is created, then delivers them to it.
  *
  * The queue has one consumer at a time, which closes it to switch to the session. The updates that miss the closed
@@ -176,8 +176,8 @@ internal sealed class ClientSessionHolder(
             while (true) {
                 when (val item = queue.tryReceive().getOrNull() ?: break) {
                     is QueuedItem.Received -> onQueuedUpdate(item.update, item.meta)
-                    // A failed opening delivers no opened marker.
-                    is QueuedItem.Opened -> {}
+                    // A failed opening delivers no setup marker.
+                    is QueuedItem.Setup -> {}
                 }
             }
         } finally {
@@ -187,23 +187,23 @@ internal sealed class ClientSessionHolder(
     }
 
     /**
-     * Resolves the subagent patches held back until this stream's opened marker: dropped after a load, applied
+     * Resolves the subagent patches held back until this stream's setup marker: dropped after a load, applied
      * otherwise.
      */
     protected fun resolveHeldSubagentState() {
         val applyHeld = root.appliesHeldState
-        for (child in subagents) child.onParentOpened(applyHeld)
+        for (child in subagents) child.onParentSetup(applyHeld)
     }
 
     /**
      * Hands one queued [item] to [session]. An announcement sets its subagent up first, and a patch is applied first,
      * so the application never sees an update before its effect.
      *
-     * @param streamOpened whether this stream's opened marker was delivered, so subagent patches are no longer held
+     * @param setupDelivered whether this stream's setup marker was delivered, so subagent patches are no longer held
      * back
      */
-    protected suspend fun deliverItem(item: QueuedItem, session: BaseClientSession, streamOpened: Boolean) {
-        deliverItem(item, session.operations, streamOpened) { update, meta -> session.deliverUpdate(update, meta) }
+    protected suspend fun deliverItem(item: QueuedItem, session: BaseClientSession, setupDelivered: Boolean) {
+        deliverItem(item, session.operations, setupDelivered) { update, meta -> session.deliverUpdate(update, meta) }
     }
 
     /**
@@ -212,21 +212,21 @@ internal sealed class ClientSessionHolder(
     protected suspend fun deliverItem(
         item: QueuedItem,
         operations: ClientSessionOperations,
-        streamOpened: Boolean,
+        setupDelivered: Boolean,
         deliver: suspend (SessionUpdate, JsonElement?) -> Unit,
     ) {
         when (item) {
             is QueuedItem.Update -> deliver(item.update, item.meta)
             is QueuedItem.Announcement -> {
-                setUpSubagent(item, operations, streamOpened)
+                setUpSubagent(item, operations, setupDelivered)
                 deliver(item.update, item.meta)
             }
             is QueuedItem.Patch -> {
-                item.child.applyPatch(item.update, streamOpened)
+                item.child.applyPatch(item.update, setupDelivered)
                 deliver(item.update, item.meta)
             }
-            // The consumers take the opened marker themselves.
-            is QueuedItem.Opened -> error("The opened marker of session $sessionId reached the delivery of an update")
+            // The consumers take the setup marker themselves.
+            is QueuedItem.Setup -> error("The setup marker of session $sessionId reached the delivery of an update")
         }
     }
 
@@ -239,7 +239,7 @@ internal sealed class ClientSessionHolder(
     private suspend fun setUpSubagent(
         announcement: QueuedItem.Announcement,
         operations: ClientSessionOperations,
-        streamOpened: Boolean,
+        setupDelivered: Boolean,
     ) {
         val child = announcement.child
         val childId = child.sessionId
@@ -265,7 +265,7 @@ internal sealed class ClientSessionHolder(
         }
 
         val session = ClientSubagentSession(child, childOperations, registry.protocol)
-        session.applyPatch(announcement.update, streamOpened)
+        session.applyPatch(announcement.update, setupDelivered)
         // The parent was closed or failed while the factory ran, so its list stays as it was.
         if (!listSubagent(session)) return
         child.startOpening(session)
@@ -317,7 +317,7 @@ internal sealed class ClientSessionHolder(
         @OptIn(ExperimentalCoroutinesApi::class)
         val session = _session.getCompleted()
         session.executeWithSession {
-            deliverItem(item, session, streamOpened = true)
+            deliverItem(item, session, setupDelivered = true)
         }
         return true
     }

@@ -56,7 +56,7 @@ class ClientSessionHolderTest {
         holder.failAndDrainQueue(AcpExpectedError("Session session-9 not found")) { _, _ -> }
 
         assertFalse(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-        assertFalse(holder.queueOpened(response), "the marker goes only into an open queue")
+        assertFalse(holder.queueSetup(response), "the marker goes only into an open queue")
     }
 
     @Test
@@ -98,7 +98,7 @@ class ClientSessionHolderTest {
         assertEquals(listOf<SessionUpdate>(queuedUpdate), operations.updates)
 
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-        assertTrue(holder.queueOpened(response))
+        assertTrue(holder.queueSetup(response))
         assertSame(response, delivery.await()?.response)
         assertEquals(listOf<SessionUpdate>(queuedUpdate, lateUpdate), operations.updates)
     }
@@ -113,7 +113,7 @@ class ClientSessionHolderTest {
 
         assertTrue(holder.handleOrQueue(QueuedItem.Update(queuedUpdate, null)))
         assertTrue(holder.handleOrQueue(QueuedItem.Update(lateUpdate, null)))
-        holder.queueOpened(response)
+        holder.queueSetup(response)
         runCurrent()
         assertTrue(operations.updates.isEmpty(), "the second update must wait until the operations return from the first")
 

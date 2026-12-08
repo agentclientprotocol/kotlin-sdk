@@ -39,12 +39,12 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Every operations object of a root session gets exactly one [com.agentclientprotocol.common.SessionEvent.Opened]
+ * Every operations object of a root session gets exactly one [com.agentclientprotocol.common.SessionEvent.Setup]
  * with the answer of the call that opened the session, at the place where the answer fell among the session's
  * updates on the wire. A failed opening delivers none. The tests play the agent on a scripted transport, so they
  * control the exact wire order of the updates and the answer.
  */
-class ClientSessionOpenedTest {
+class ClientSessionSetupTest {
     private val parameters = SessionCreationParameters(cwd = ".", mcpServers = emptyList())
 
     @Test
@@ -69,8 +69,8 @@ class ClientSessionOpenedTest {
 
                 assertEquals(sessionId, open.await().sessionId)
                 operations.awaitEvents(beforeAnswer.size + 1 + afterAnswer.size)
-                assertEquals(beforeAnswer + RecordingOperations.OPENED + afterAnswer, operations.events.value, "$opening, round $round")
-                assertEquals(listOf<AcpCreatedSessionResponse?>(response), operations.openedResponses.value, "$opening, round $round")
+                assertEquals(beforeAnswer + RecordingOperations.SETUP + afterAnswer, operations.events.value, "$opening, round $round")
+                assertEquals(listOf<AcpCreatedSessionResponse?>(response), operations.setupResponses.value, "$opening, round $round")
             }
         }
     }
@@ -191,7 +191,7 @@ class ClientSessionOpenedTest {
                 val live = text("live")
                 agent.sendUpdate(sessionId, live)
                 operations.awaitUpdate(live)
-                assertEquals(listOf(RecordingOperations.OPENED, live), operations.events.value, "$first then $second")
+                assertEquals(listOf(RecordingOperations.SETUP, live), operations.events.value, "$first then $second")
                 assertTrue(refused.events.value.isEmpty(), "the refused opening gets no event")
             }
         }
@@ -218,7 +218,7 @@ class ClientSessionOpenedTest {
                 first.answer(agent, request, sessionId, "first")
                 assertSame(open.await(), client.getSession(sessionId))
                 operations.awaitEvents(2)
-                assertEquals(listOf(history, RecordingOperations.OPENED), operations.events.value, "$first then $second")
+                assertEquals(listOf(history, RecordingOperations.SETUP), operations.events.value, "$first then $second")
                 assertTrue(refused.events.value.isEmpty(), "the refused opening gets no event")
             }
         }
@@ -246,8 +246,8 @@ class ClientSessionOpenedTest {
                 val response = second.answer(agent, request, sessionId, "second")
                 assertSame(reopen.await(), client.getSession(sessionId))
                 operations.awaitEvents(2)
-                assertEquals(listOf(history, RecordingOperations.OPENED), operations.events.value, "$first then $second")
-                assertEquals(listOf<AcpCreatedSessionResponse?>(response), operations.openedResponses.value)
+                assertEquals(listOf(history, RecordingOperations.SETUP), operations.events.value, "$first then $second")
+                assertEquals(listOf<AcpCreatedSessionResponse?>(response), operations.setupResponses.value)
             }
         }
     }
@@ -272,7 +272,7 @@ class ClientSessionOpenedTest {
             val live = text("live")
             agent.sendUpdate(sessionId, live)
             operations.awaitUpdate(live)
-            assertEquals(listOf(RecordingOperations.OPENED, live), operations.events.value, "$opening")
+            assertEquals(listOf(RecordingOperations.SETUP, live), operations.events.value, "$opening")
             assertTrue(refused.events.value.isEmpty(), "the refused opening gets no event")
         }
     }
@@ -291,19 +291,19 @@ class ClientSessionOpenedTest {
             // The queue stays open while the marker is delivered, so this update goes into it behind the marker.
             agent.sendUpdate(sessionId, queuedAfterAnswer)
             agent.awaitHandled()
-            held.releaseOpened.complete(Unit)
+            held.releaseSetup.complete(Unit)
             held.entered.await()
 
             // The queue is closed now, so these take the late path and wait for the update in the operations.
             val late = listOf(text("late-1"), text("late-2"))
             late.forEach { agent.sendUpdate(sessionId, it) }
             agent.awaitHandled()
-            assertEquals(listOf(RecordingOperations.OPENED), operations.events.value, "$opening")
+            assertEquals(listOf(RecordingOperations.SETUP), operations.events.value, "$opening")
 
             held.release.complete(Unit)
             open.await()
             operations.awaitEvents(4)
-            assertEquals(listOf(RecordingOperations.OPENED, queuedAfterAnswer) + late, operations.events.value, "$opening")
+            assertEquals(listOf(RecordingOperations.SETUP, queuedAfterAnswer) + late, operations.events.value, "$opening")
         }
     }
 
@@ -314,7 +314,7 @@ class ClientSessionOpenedTest {
                 val sessionId = SessionId("cancel-at-marker-$opening")
                 val entered = CompletableDeferred<Unit>()
                 // Like a send to a UI channel whose consumer died together with the caller's scope.
-                val operations = RecordingOperations(beforeOpened = {
+                val operations = RecordingOperations(beforeSetup = {
                     entered.complete(Unit)
                     awaitCancellation()
                 })
@@ -344,7 +344,7 @@ class ClientSessionOpenedTest {
             val sessionId = SessionId("timeout-at-marker-$opening")
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val operations = RecordingOperations(beforeOpened = {
+            val operations = RecordingOperations(beforeSetup = {
                 entered.complete(Unit)
                 release.await()
             })
@@ -392,7 +392,7 @@ class ClientSessionOpenedTest {
                 agent.sendUpdate(sessionId, queued)
                 agent.sendUpdate(sessionId, behind)
                 agent.awaitHandled()
-                held.releaseOpened.complete(Unit)
+                held.releaseSetup.complete(Unit)
                 held.entered.await()
 
                 // The queue is closed now, so this update takes the late path and waits for the opening's outcome.
@@ -406,7 +406,7 @@ class ClientSessionOpenedTest {
                 assertTrue(open.isCancelled, "$opening must end cancelled")
                 unconnected.await(sessionId, late)
                 assertEquals(listOf<SessionUpdate>(behind, late), unconnected.updates.takeLast(2), "$opening")
-                assertEquals(listOf<Any>(RecordingOperations.OPENED), operations.events.value, "$opening")
+                assertEquals(listOf<Any>(RecordingOperations.SETUP), operations.events.value, "$opening")
 
                 assertHolderFailed(opening, client, agent, unconnected, sessionId)
             }
@@ -431,9 +431,9 @@ class ClientSessionOpenedTest {
                         val history = text("history-$sessionId")
                         val queued = text("queued-$sessionId")
                         val behind = text("behind-$sessionId")
-                        val releaseOpened = CompletableDeferred<Unit>()
+                        val releaseSetup = CompletableDeferred<Unit>()
                         val operations = RecordingOperations(
-                            beforeOpened = { if (stage == "marker") fail() else releaseOpened.await() },
+                            beforeSetup = { if (stage == "marker") fail() else releaseSetup.await() },
                             beforeEach = { update -> if (update == history || (stage == "after marker" && update == queued)) fail() },
                         )
                         val open = async { runCatching { opening.open(client, sessionId, parameters, operations) } }
@@ -443,7 +443,7 @@ class ClientSessionOpenedTest {
                         agent.sendUpdate(sessionId, queued)
                         agent.sendUpdate(sessionId, behind)
                         agent.awaitHandled()
-                        releaseOpened.complete(Unit)
+                        releaseSetup.complete(Unit)
 
                         // On the JVM a CancellationException is an IllegalStateException too, so the type check excludes it.
                         val failure = open.await().exceptionOrNull()
@@ -451,7 +451,7 @@ class ClientSessionOpenedTest {
                         // The coroutines debug agent may rethrow a copy of the failure, so compare the message.
                         assertEquals(message, failure.message, case)
                         unconnected.await(sessionId, behind)
-                        val events = if (stage == "after marker") listOf<Any>(RecordingOperations.OPENED) else emptyList()
+                        val events = if (stage == "after marker") listOf<Any>(RecordingOperations.SETUP) else emptyList()
                         assertEquals(events, operations.events.value, case)
 
                         assertHolderFailed(opening, client, agent, unconnected, sessionId)
@@ -489,7 +489,7 @@ class ClientSessionOpenedTest {
         sessionId: SessionId,
         operations: RecordingOperations,
     ) {
-        assertTrue(operations.openedResponses.value.isEmpty(), "$opening: a failed opening delivers no marker")
+        assertTrue(operations.setupResponses.value.isEmpty(), "$opening: a failed opening delivers no marker")
         if (opening.factory) {
             assertTrue(operations.events.value.isEmpty(), "$opening: the factory of a failed opening is not called")
         }
@@ -523,19 +523,19 @@ class ClientSessionOpenedTest {
         val response = loadResponse(agent, agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionLoad.methodName), "retry")
         assertSame(retry.await(), client.getSession(sessionId))
         retried.awaitEvents(1)
-        assertEquals(listOf<AcpCreatedSessionResponse?>(response), retried.openedResponses.value)
+        assertEquals(listOf<AcpCreatedSessionResponse?>(response), retried.setupResponses.value)
     }
 
     /**
-     * Operations whose marker waits for [releaseOpened], and whose delivery of [queued] completes [entered] and waits
+     * Operations whose marker waits for [releaseSetup], and whose delivery of [queued] completes [entered] and waits
      * for [release].
      */
     private class HeldQueue(queued: SessionUpdate) {
-        val releaseOpened = CompletableDeferred<Unit>()
+        val releaseSetup = CompletableDeferred<Unit>()
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val operations = RecordingOperations(
-            beforeOpened = { releaseOpened.await() },
+            beforeSetup = { releaseSetup.await() },
             beforeEach = { update ->
                 if (update == queued) {
                     entered.complete(Unit)

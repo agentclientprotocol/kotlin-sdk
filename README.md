@@ -221,7 +221,7 @@ private class TerminalSession(
             // Surface streaming updates back to the host application.
             is SessionEvent.Update -> println("Agent update: ${event.update}")
             // Updates before this marker came before the answer that opened the session; later ones are live.
-            is SessionEvent.Opened -> println("Session opened")
+            is SessionEvent.Setup -> println("Session set up")
         }
     }
 

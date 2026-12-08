@@ -38,8 +38,8 @@ import kotlinx.atomicfu.update
  * Inside the parent's [ClientSessionOperations.notify] for the announcement, the subagent is already in the parent's
  * [BaseClientSession.subagents], with its operations and the announced values. The subagent's own stream then gets:
  * - its history;
- * - exactly one [com.agentclientprotocol.common.SessionEvent.Opened] without a response, at the place of the root's
- *   answer. Nothing orders it against the parent's `Opened`, and by then the subagent's own
+ * - exactly one [com.agentclientprotocol.common.SessionEvent.Setup] without a response, at the place of the root's
+ *   answer. Nothing orders it against the parent's `Setup`, and by then the subagent's own
  *   [BaseClientSession.subagents] lists what its history announced;
  * - its live updates.
  *
@@ -52,7 +52,7 @@ import kotlinx.atomicfu.update
  *
  * A subagent is closed:
  * - with its root session, see [ClientSession.close], whether or not it has finished opening;
- * - when its own [ClientSessionOperations.notify] throws before its `Opened` is delivered, or while it is;
+ * - when its own [ClientSessionOperations.notify] throws before its `Setup` is delivered, or while it is;
  * - when the stream of a session above it fails, as when the root's opening fails.
  *
  * Its later updates then go to the [GlobalSessionUpdateHandler], and the agent's requests for it fail. A closed
@@ -63,7 +63,7 @@ import kotlinx.atomicfu.update
  *
  * The getters return the values the client has received from the agent so far. Every change reaches the application
  * as an event of a stream it already receives: a `subagent_update` in the parent's [ClientSessionOperations.notify],
- * or the parent's `Opened`. Inside a `notify` of the parent's operations the getters match the parent's stream: they
+ * or the parent's `Setup`. Inside a `notify` of the parent's operations the getters match the parent's stream: they
  * reflect every event delivered so far, including the current one.
  *
  * The properties are plain getters, not flows, because a flow beside the stream could show a value before the event
@@ -113,7 +113,7 @@ public class ClientSubagentSession internal constructor(
     private val values = atomic(Values())
 
     /*
-     * The latest `capabilities` and `state` patches held back until the parent's `Opened`, `Undefined` if none. Only
+     * The latest `capabilities` and `state` patches held back until the parent's `Setup`, `Undefined` if none. Only
      * the parent's consumer writes them, so they need no atomics.
      */
     private var heldCapabilities: MaybeUndefined<SubagentSessionCapabilities> = MaybeUndefined.Undefined
@@ -147,7 +147,7 @@ public class ClientSubagentSession internal constructor(
      * confirmed that it lost track of the subagent's state.
      *
      * A state that arrives before the root's answer takes effect at the parent's
-     * [com.agentclientprotocol.common.SessionEvent.Opened] if the root's opening call replayed no history, and is
+     * [com.agentclientprotocol.common.SessionEvent.Setup] if the root's opening call replayed no history, and is
      * dropped after a load: a replayed state is never shown as current.
      */
     public val state: StateUpdate? get() = values.value.state
@@ -159,7 +159,7 @@ public class ClientSubagentSession internal constructor(
      * if the cancel control is omitted or `null`. A [StateUpdate.Unknown] state doesn't revoke the grant.
      *
      * A load or resume of the root builds new subagent objects, which start without a grant. A grant that arrives
-     * before the root's answer takes effect at the parent's `Opened` if the root's opening replayed no history, and
+     * before the root's answer takes effect at the parent's `Setup` if the root's opening replayed no history, and
      * never after a load.
      */
     public val canCancel: Boolean get() = values.value.allowsCancel
@@ -199,32 +199,32 @@ public class ClientSubagentSession internal constructor(
      * Applies a `subagent_update` of this subagent, unless it is closed.
      *
      * The descriptive fields apply at once, so values replayed from history stay visible. `capabilities` and `state`
-     * apply if [streamOpened], or are held back until [onParentOpened].
+     * apply if [setupDelivered], or are held back until [onParentSetup].
      *
-     * @param streamOpened whether the parent's `Opened` was already delivered
+     * @param setupDelivered whether the parent's `Setup` was already delivered
      */
-    internal fun applyPatch(update: SessionUpdate.SubagentUpdate, streamOpened: Boolean) {
+    internal fun applyPatch(update: SessionUpdate.SubagentUpdate, setupDelivered: Boolean) {
         val before = values.getAndUpdate {
             when {
                 it.closed -> it
-                streamOpened -> it.withDescriptiveFields(update).withWorkFields(update.capabilities, update.state)
+                setupDelivered -> it.withDescriptiveFields(update).withWorkFields(update.capabilities, update.state)
                 else -> it.withDescriptiveFields(update)
             }
         }
-        if (before.closed || streamOpened) return
+        if (before.closed || setupDelivered) return
 
         heldCapabilities = update.capabilities.orElse(heldCapabilities)
         heldState = update.state.orElse(heldState)
     }
 
     /**
-     * Applies or drops the `capabilities` and `state` that [applyPatch] held back, when the parent's `Opened` is
+     * Applies or drops the `capabilities` and `state` that [applyPatch] held back, when the parent's `Setup` is
      * delivered.
      *
      * @param applyHeld `true` when the root's opening replayed no history, so the held values are current; `false`
      * after a load, so they are history and dropped
      */
-    internal fun onParentOpened(applyHeld: Boolean) {
+    internal fun onParentSetup(applyHeld: Boolean) {
         if (applyHeld) {
             val capabilitiesPatch = heldCapabilities
             val statePatch = heldState
