@@ -112,4 +112,4 @@ programmers on `opus`
 - Done: layers amended (08 `4a16ee9`, 09 `13c5a64`, 10 `912502b`, 11 `d1a6ac6`), each `check` green, force-pushed;
   subagents `ecc2308` (`check` green, identity holds), pushed. Also renamed: `SubagentPendingPermissions.onOpened` →
   `onSetup` (merged code, carried in 09), sample/README output "Session opened" → "Session set up". PR bodies of
-  #183–#186 may still say `Opened`: update only if the user asks.
+  #183–#186: titles and bodies updated (no `Opened` left).
