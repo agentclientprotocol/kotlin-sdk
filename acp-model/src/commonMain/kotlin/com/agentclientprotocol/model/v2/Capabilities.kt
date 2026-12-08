@@ -12,6 +12,7 @@ import com.agentclientprotocol.model.PositionEncodingKind
 import com.agentclientprotocol.model.ProvidersCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionForkCapabilities
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -165,6 +166,7 @@ public data class SessionCapabilities(
     val delete: SessionDeleteCapabilities? = null,
     val additionalDirectories: SessionAdditionalDirectoriesCapabilities? = null,
     val fork: SessionForkCapabilities? = null,
+    val options: SessionOptionsCapabilities? = null,
     override val _meta: JsonElement? = null,
 ) : AcpWithMeta {
     public companion object

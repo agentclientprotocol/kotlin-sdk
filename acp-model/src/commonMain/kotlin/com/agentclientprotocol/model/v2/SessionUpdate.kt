@@ -5,6 +5,7 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.Cost
+import com.agentclientprotocol.model.LenientListSerializer
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.Usage
@@ -135,21 +136,9 @@ public data class AvailableCommand(
  * decode is skipped, so a bad command never fails `session/new`, `session/resume`, or `session/fork`.
  */
 @OptIn(UnstableApi::class)
-internal object AvailableCommandListSerializer : KSerializer<List<AvailableCommand>> {
-    private val delegate = ListSerializer(AvailableCommand.serializer())
-
-    override val descriptor: SerialDescriptor = delegate.descriptor
-
-    override fun serialize(encoder: Encoder, value: List<AvailableCommand>) {
-        delegate.serialize(encoder, value)
-    }
-
-    override fun deserialize(decoder: Decoder): List<AvailableCommand> {
-        val jsonDecoder = decoder as JsonDecoder
-        val items = jsonDecoder.decodeJsonElement() as? JsonArray ?: return emptyList()
-        return items.decodeSkippingInvalid(jsonDecoder.json, AvailableCommand.serializer())
-    }
-}
+internal object AvailableCommandListSerializer : LenientListSerializer<AvailableCommand>(
+    AvailableCommand.serializer(),
+)
 
 /**
  * A streamed item of message content.
