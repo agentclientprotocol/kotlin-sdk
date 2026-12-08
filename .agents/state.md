@@ -94,27 +94,18 @@ programmers on `opus`
   `js-ice`).
 - Before #158 is ever merged: delete `.agents/prompt.md`, `.agents/state.md`, `.agents/research/`, keep `docs/` out.
 
-## Current: PR #180 review (2026-12-04)
-- Main checkout is on `eugenethedev/subagents-stack/05-protocol` (= origin, 152924f, rebased on master after
-  #176–#179 merged). `.agents/research/` and `state.md` here are untracked copies from `eugenethedev/subagents`,
-  listed in `.git/info/exclude` (new research files there need `git add -f` on `eugenethedev/subagents`); the
-  tracked originals stay on `eugenethedev/subagents`. `../acp-kotlin-sdk-stack` is on `11-sample`, current with
-  origin.
-- Reviewer (slapoguzov) comments: (1) `ReadLoopOrderingTest` would pass with parallelism > 1 — add a deterministic
-  test; (2) `require(additionalContext[ContinuationInterceptor] == null)` in `setRequestOutcomeHandlerRaw` /
-  `setNotificationHandlerRaw`. Assessments: `.agents/research/pr180-review-parallelism-test.md`,
-  `.agents/research/pr180-review-dispatcher-guard.md`.
+## Done: PR #180 review
+- #180, #181, #182 merged (master `bf8c2d6`). Open: #183 08-agent (on master) ← #184 09-client ← #185 10-client-tests
+  ← #186 11-sample. Origin tips: 08 `ad91a98`, 09 `9956384`, 10 `fa13575`, 11 `6d16ee7`; 11's tree == subagents
+  minus excluded paths. Local stack branches 09–11 in `../acp-kotlin-sdk-stack` are stale (pre-rebase); origin wins.
+  `../acp-kotlin-sdk-2` has 08-agent checked out.
 
-- Assessments done. (1) holds: `:255` fails only 0–2% under `parallelism = 2`, the rest race; proposed a
-  latch-blocked first handler + bounded negative wait (200 ms), 20/20 fail under mutation, 20/20 pass on the
-  code. (2) doesn't hold as a `require`: `additionalContext` is public stable API, master honored dispatchers, KDoc
-  already states the limit, no runtime passes a context, 2 tests pass a dispatcher on purpose. Optional KDoc
-  sentence. Side finding: a `Job` in `additionalContext` detaches the body from cancellation (also on master).
-- User approved (2026-12-04): add the two blocking tests + KDoc clauses; no `require`; push and reply in each
-  comment's thread (replies, not new comments).
-- Fix `f0d2eaa` squashed into 05 → `d6b3b74`; 06–11 restacked (`2259b86` top), mirrored into
-  `eugenethedev/subagents` (`7b91b13`), identity holds, `check` green on top. Force-pushed 05–11, pushed
-  subagents, replied in both threads (r4801921595, r4801921965). Done; waiting on the reviewer.
-
-## Open questions (waiting on the user)
-- None.
+## Current: rename `SessionEvent.Opened` → `SessionEvent.Setup` (2026-12-08)
+- Research: `.agents/research/opening-marker-terminology.md` (spec "Session Setup" page, v2 "setup response";
+  spec never says "open"; Rust `SessionSetup` is a v2 return value, not a stream marker).
+- Decisions (user, 2026-12-08): name `Setup` (noun, pairs with `Update`). Rename related code and comments: names
+  that denote the marker (`markOpened`, `showOpened`, `opened` flags, `ClientSessionOpenedTest`, "`Opened` marker"
+  in KDoc/AGENTS.md/README/samples). Keep the "opening call"/"opening" wording for the client's call (that one is the
+  user's action). `docs/` stays untouched (excluded from the stack).
+- Plan (user): rename in the final state, carry each layer's share into 08–11 so each layer compiles and `check`s,
+  restack, force-push 08–11; mirror as one commit onto `eugenethedev/subagents`, identity holds, push it.
