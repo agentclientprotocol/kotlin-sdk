@@ -188,7 +188,7 @@ internal class ClientSessionImpl(
      * Applies the session state that [notification] carries to [currentMode] and [configOptions].
      */
     internal fun trackState(notification: SessionUpdate) {
-        if (notification is SessionUpdate.CurrentModeUpdate) {
+        if (notification is SessionUpdate.CurrentModeUpdate && modesSupported) {
             _currentMode.value = notification.currentModeId
         }
         // TODO: add support for model updates, there is no type for it
