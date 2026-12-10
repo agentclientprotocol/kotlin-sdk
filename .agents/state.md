@@ -192,6 +192,9 @@ programmers on `opus`
   forgotten subagents) stay out.
 - Plan (2026-12-11), single mode, nothing committed, programmers on `opus`:
   - Slice C: fixes 1 and 6 (pending-requests composition, `isFailed` removal).
+  - C done (uncommitted, `check` green): `PendingHandlers` deleted, holder `ended`/`answerUnlessEnded`/`end()`,
+    `AnswerUnlessCompleted.kt` (list), `CLOSED` gone, `isFailed` gone. Also v2 `ClientSession` now passes its own
+    `closeStarted` deferred to `RootPendingPermissions` (it used `close()`); no API change.
   - Slice D: fixes 2, 3, 4, 5, 7, 8 (registry + Client + AGENTS.md + KDoc + tests), on top of C.
   - Then `./gradlew check`; the user reviews the working-tree diff; then commit and port to 09/10/11.
 - DO NOT reformat `SessionsStorage.withoutCall`: the user hand-formatted it for readability. Keep its layout when
