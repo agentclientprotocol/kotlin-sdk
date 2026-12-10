@@ -137,3 +137,62 @@ programmers on `opus`
 - User (2026-12-10): implement on `eugenethedev/subagents` first, DO NOT COMMIT; the user reviews the working-tree
   diff, then we commit and port to the stack. Proposed defaults above stand unless the user objects in review.
   Order: programmer A reproduces the hang (+ fix if real), then programmer B does handler cancellation + forget.
+- A done (uncommitted): hang reproduced (`ClientEarlySessionRequestsTest`, timed out before the fix) and fixed:
+  registry `closedOpenings` + `withoutClosedTree`, `endOpeningCall` fails the closed root with `FailedAfterClose`
+  (waiting requests get "Failed to create session"), `closeTarget` treats it as CLOSED; AGENTS.md + close KDoc.
+  `check` green. Follow-up (not fixed): opening fails first, then a close's success detaches during `failRootTree`
+  → a later `close()` throws although the agent confirmed the close.
+- B done (uncommitted, `check` green, 428 jvm tests): `ClientSession.forget()` (suspend), new
+  `client/internal/PendingHandlers.kt`, `CloseTarget.FORGOTTEN`, holder-local forgotten mark, new
+  `ClientSessionForgetTest` (10), `acp.api` +1 line. Close start now ends running AND later fs/terminal/elicitation
+  requests (-32800 / cancel) until detach, then -32002; 3 existing tests' expectations changed (failed-close tree no
+  longer serves fs reads). Waiting for the user's review.
+- Follow-ups (not done): accepted URL elicitation answered after detach keeps its id → later `elicitation/complete`
+  may reach a reopened session (pre-existing); `settleSessionTree` says "closed" for forgotten subagents.
+- Pending fixes (user review, 2026-12-10; apply after the discussion, uncommitted):
+  1. Composition refactor: delete `PendingHandlers`; the holder owns `ended: CompletableDeferred<Unit>` (protected),
+     `answerUnlessEnded()` and `end()` (replaces `endPendingRequests()`); `Root/SubagentPendingPermissions(ended)`
+     take it by constructor; drop `PendingPermissions.close()` and the `CLOSED` sentinel and its special cases;
+     `answerUnlessCancelled` races `listOf(ended, signal.value)`. `answerUnlessCompleted(signals: List<Deferred<Unit>>,
+     signalledAnswer, answer)` (explicit list, not vararg) moves to its own `client/internal/AnswerUnlessCompleted.kt`
+     (precedent `CallApp.kt`).
+  2. Keep the name `withoutCall` (it removes the call from the state). Rewrite only its KDoc: it runs when an opening
+     call ends (`endOpeningCall`); it removes the call from `openingCalls`, marks the root that the call claimed `Open`
+     on success or `Failed` on failure, and, when the last call ends, removes the speculative roots that no call
+     claimed. `closedOpenings` only keeps the call→root link for a root that a close detached mid-opening.
+  3. Allow forget during the opening, like close: from `Answered` on (from the app's `notify` on `Setup`), and
+     throw before the answer (`Speculative`/`Claimed`), as `markClosing` does. Forget follows close's path:
+     `closeTarget` check → `markForgotten()` → `markClosing()` → `detachClosedSession()` → `settleSessionTree()`;
+     `forgetSessionTree` goes away. Tests: forget during the opening, then the opening succeeds / fails
+     (`FailedAfterClose`, waiters answered, queue drained).
+  4. Replace `closedOpenings` with `openingCalls: PersistentMap<OpeningCall, RootSessionHolder?>`: the value is the
+     root the call claimed, written in the claim's update. `claimedBy(call)` becomes `openingCalls[call]` (no scan);
+     the link survives the detach. `withoutCall` decides from that entry: root still owns its id → `Open`/`Failed`
+     as today; root gone (closed/forgotten) and the call failed → fail the holder alone (`FailedAfterClose`).
+     `closedOpenings` and `withoutClosedTree` go away; `detachSessionTree` uses plain `withoutTree`.
+  5. Rename `markClosing` → `markEnding` (and the `closing` flag in `RootState.Answered/Open` → `ending`,
+     `isClosing` → `isEnding`). KDoc: runs at the start of both a `session/close` and a client-only forget; it ends the
+     tree's current and later pending requests, and a subagent registered after it ends its own. On the client the
+     two differ only in when the tree leaves the map (forget at once; close on a success or `-32002`, never on a
+     failed close) and in that a forgotten object's sending methods throw. Update AGENTS.md wording that says
+     "marks its root closing". Also rename `closeTarget`/`CloseTarget` → `endTarget`/`EndTarget` (forget uses it too).
+  6. Remove `ClientSessionHolder.isFailed`; its one call site (`SubagentSessionHolder.kt:178`) becomes
+     `parent.failure != null`.
+  7. (Pre-existing, found in A) The detach must decide in its own CAS: `detachSessionTree` leaves a root that is
+     `Failed` in the map (its `failRootTree` cascade removes it after the drains) and reports whether it removed the
+     root. Today a close's success hook / `-32002` path removes a `Failed` root mid-drain (updates then skip the
+     queue; a later `close()` throws although the agent confirmed). Fix 3 makes forget reachable to it too. Close
+     still returns the agent's answer; a later `close()` on that holder throws "failed to open". Regression test.
+  8. `markForgotten()` becomes `compareAndSet(false, true)` returning whether it won; `forgetSession` returns if it
+     lost, so the mark is the forget's deciding write and a second `forget()` is an explicit no-op. Keep the order
+     mark → detach (documented in `endTarget` KDoc). No new AGENTS.md exception; fix AGENTS.md's "decides from one
+     snapshot load" claim for `close()` (it also reads the forgotten mark and `failure` when the root is gone).
+- Defaults taken without a user answer (2026-12-11): keep the 3 changed test expectations from B (a failed close no
+  longer serves fs/terminal/elicitation); the B follow-ups (URL elicitation id after detach, "Session X closed" for
+  forgotten subagents) stay out.
+- Plan (2026-12-11), single mode, nothing committed, programmers on `opus`:
+  - Slice C: fixes 1 and 6 (pending-requests composition, `isFailed` removal).
+  - Slice D: fixes 2, 3, 4, 5, 7, 8 (registry + Client + AGENTS.md + KDoc + tests), on top of C.
+  - Then `./gradlew check`; the user reviews the working-tree diff; then commit and port to 09/10/11.
+- DO NOT reformat `SessionsStorage.withoutCall`: the user hand-formatted it for readability. Keep its layout when
+  applying the fixes above (KDoc changes only, plus what fix 4 requires inside it, in the same style).
