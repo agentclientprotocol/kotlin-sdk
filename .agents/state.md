@@ -134,3 +134,6 @@ programmers on `opus`
 - Proposed, awaiting sign-off: forget sends no `session/cancel` (KDoc: call `cancel()` first); allowed on open
   roots incl. closing/failed-close; no-op on failed/closed; throws while opening.
 - Landing: code in 09-client, tests in 10-client-tests, restack 11; each layer `check`ed; mirror onto subagents.
+- User (2026-12-10): implement on `eugenethedev/subagents` first, DO NOT COMMIT; the user reviews the working-tree
+  diff, then we commit and port to the stack. Proposed defaults above stand unless the user objects in review.
+  Order: programmer A reproduces the hang (+ fix if real), then programmer B does handler cancellation + forget.
