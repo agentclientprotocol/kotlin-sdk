@@ -196,6 +196,12 @@ programmers on `opus`
     `AnswerUnlessCompleted.kt` (list), `CLOSED` gone, `isFailed` gone. Also v2 `ClientSession` now passes its own
     `closeStarted` deferred to `RootPendingPermissions` (it used `close()`); no API change.
   - Slice D: fixes 2, 3, 4, 5, 7, 8 (registry + Client + AGENTS.md + KDoc + tests), on top of C.
+  - D done (uncommitted, `check` green, `withoutCall` layout kept): `openingCalls` map, `closedOpenings`/
+    `withoutClosedTree`/`forgetSessionTree` gone, renames done, detach returns `DetachedTree?` and skips a `Failed`
+    root (regression test failed on old code: order `[queued-1, late, queued-2]`), `markForgotten` CAS. Deviations
+    for user review: `call` dropped from `RootState.Claimed`/`Answered` (Claimed now a `data object`); `endTarget`
+    for a gone root checks a real failure before the forgotten mark; "throws before the answer" unreachable from
+    public API, so untested. Waiting for the user's diff review.
   - Then `./gradlew check`; the user reviews the working-tree diff; then commit and port to 09/10/11.
 - DO NOT reformat `SessionsStorage.withoutCall`: the user hand-formatted it for readability. Keep its layout when
   applying the fixes above (KDoc changes only, plus what fix 4 requires inside it, in the same style).
