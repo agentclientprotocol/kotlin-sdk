@@ -100,7 +100,7 @@ programmers on `opus`
   minus excluded paths. Local stack branches 09–11 in `../acp-kotlin-sdk-stack` are stale (pre-rebase); origin wins.
   `../acp-kotlin-sdk-2` has 08-agent checked out.
 
-## Current: rename `SessionEvent.Opened` → `SessionEvent.Setup` (2026-12-08)
+## Done: rename `SessionEvent.Opened` → `SessionEvent.Setup` (2026-12-08)
 - Research: `.agents/research/opening-marker-terminology.md` (spec "Session Setup" page, v2 "setup response";
   spec never says "open"; Rust `SessionSetup` is a v2 return value, not a stream marker).
 - Decisions (user, 2026-12-08): name `Setup` (noun, pairs with `Update`). Rename related code and comments: names
@@ -113,3 +113,24 @@ programmers on `opus`
   subagents `ecc2308` (`check` green, identity holds), pushed. Also renamed: `SubagentPendingPermissions.onOpened` →
   `onSetup` (merged code, carried in 09), sample/README output "Session opened" → "Session set up". PR bodies of
   #183–#186: titles and bodies updated (no `Opened` left).
+
+## Current: client-local forget (review #184 r4842569203, 2026-12-10)
+- Comment (slapoguzov): a second load/resume of an open id fails before the request, so `close()` is the only way
+  to free the id; no `session.close` or a failed close locks it until the connection ends.
+- Research: `.agents/research/client-forget-session-spec.md` (spec silent on forgetting; locking is SDK policy;
+  v1 ties permission `cancelled` to `session/cancel` but doesn't forbid it; elicitation `cancel`; `-32800` closest
+  for fs/terminal; Rust has no forget), `.agents/research/client-forget-session-impl.md` (master's second load
+  misrouted to the old object, so no pass-through; forget reuses `detachSessionTree`/`settleSessionTree` and the
+  elicitation cleanup; v2 has no gap).
+- Decisions (user, 2026-12-10):
+  - API `ClientSession.forget()`: acts on its own holder; sends nothing; removes the root and its subagent tree.
+  - Forget answers the tree's pending/later permission requests `cancelled` and cancels its running
+    fs/terminal/elicitation handlers (elicitation answers action `cancel`, fs/terminal `-32800`). The handler
+    cancellation applies to `close()` as well.
+  - After forget, the forgotten object's sending methods (prompt, cancel, setMode, setModel, setConfigOption,
+    close) throw `IllegalStateException`.
+  - Reproduce the suspected hang first (close succeeds while the root's opening is finishing, the opening then
+    fails, waiting requests hang): failing test, fix in its own slice if it reproduces.
+- Proposed, awaiting sign-off: forget sends no `session/cancel` (KDoc: call `cancel()` first); allowed on open
+  roots incl. closing/failed-close; no-op on failed/closed; throws while opening.
+- Landing: code in 09-client, tests in 10-client-tests, restack 11; each layer `check`ed; mirror onto subagents.
