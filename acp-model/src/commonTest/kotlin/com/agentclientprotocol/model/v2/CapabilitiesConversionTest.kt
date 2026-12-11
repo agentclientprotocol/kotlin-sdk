@@ -9,6 +9,7 @@ import com.agentclientprotocol.model.FileSystemCapability
 import com.agentclientprotocol.model.Implementation
 import com.agentclientprotocol.model.LogoutCapabilities
 import com.agentclientprotocol.model.PlanCapabilities
+import com.agentclientprotocol.model.QuotaCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionCloseCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
@@ -248,6 +249,17 @@ class CapabilitiesConversionTest {
 
         val exception = assertFailsWith<ProtocolConversionException> { v1.toV2() }
         assertEquals("v1 AgentAuthCapabilities.logout cannot be represented in v2", exception.message)
+    }
+
+    @Test
+    fun `quota capabilities round trip between v1 and v2 with meta`() {
+        val meta = kotlinx.serialization.json.buildJsonObject { put("k", kotlinx.serialization.json.JsonPrimitive("v")) }
+        val v1 = baselineV1AgentCapabilities().copy(quota = QuotaCapabilities(_meta = meta))
+        val v2 = baselineV2AgentCapabilities().copy(quota = QuotaCapabilities(_meta = meta))
+
+        assertEquals(v2, v1.toV2())
+        assertEquals(v1, v2.toV1())
+        assertEquals(v1, v1.toV2().toV1())
     }
 
     // Client capabilities

@@ -2,6 +2,7 @@ package com.agentclientprotocol.agent.v2
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CloseSessionResponse
 import com.agentclientprotocol.model.v2.DeleteSessionResponse
@@ -79,6 +80,18 @@ public interface AgentSupport {
     @UnstableApi
     public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
+
+    /**
+     * **UNSTABLE**
+     *
+     * Reports the agent's current quota snapshot across all pools and meters.
+     *
+     * @param _meta optional request metadata
+     * @return the current quota snapshot
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse =
+        jsonRpcMethodNotFound("quota/status is not implemented by this agent")
 
     /**
      * Handles `session/list`, one page at a time.

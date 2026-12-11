@@ -178,6 +178,34 @@ class AgentTest {
         }
     }
 
+    @Test
+    fun `v1 and v2 agents without quotaStatus hook return method not found`() = runBlocking {
+        val v1Transport = TestTransport(5.seconds)
+        val v1Protocol = Protocol(this, v1Transport)
+        Agent(v1Protocol, StatusV1Support())
+        v1Protocol.start()
+        try {
+            v1Transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val received = v1Transport.fireTestRequest(AcpMethod.AgentMethods.V1.QuotaStatus.methodName, buildJsonObject { })
+            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
+            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
+            assertTrue(error.message.contains("quota/status"))
+        } finally {
+            v1Protocol.close()
+        }
+
+        withTestV2Agent(TestV2Support(status = true)) { testAgent ->
+            testAgent.testInitialize(v2InitializeRequest())
+            val received = testAgent.transport.fireTestRequest(
+                AcpMethod.AgentMethods.V2.QuotaStatus.methodName,
+                buildJsonObject { },
+            )
+            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
+            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
+            assertTrue(error.message.contains("quota/status"))
+        }
+    }
+
     /**
      * An inert notification used to order a test against a handler that has no observable effect.
      *

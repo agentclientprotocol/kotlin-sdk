@@ -271,5 +271,56 @@ public data class AgentCapabilities(
     val positionEncoding: PositionEncodingKind? = null,
     @property:UnstableApi
     val providers: ProvidersCapabilities? = null,
-    override val _meta: JsonElement? = null
-) : AcpCapabilities, AcpWithMeta
+    override val _meta: JsonElement? = null,
+    @property:UnstableApi
+    @Serializable(with = LenientQuotaCapabilitiesSerializer::class)
+    val quota: QuotaCapabilities? = null,
+) : AcpCapabilities, AcpWithMeta {
+    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        loadSession: Boolean = false,
+        promptCapabilities: PromptCapabilities = PromptCapabilities(),
+        mcpCapabilities: McpCapabilities = McpCapabilities(),
+        sessionCapabilities: SessionCapabilities = SessionCapabilities(),
+        auth: AgentAuthCapabilities = AgentAuthCapabilities(),
+        nes: NesCapabilities? = null,
+        positionEncoding: PositionEncodingKind? = null,
+        providers: ProvidersCapabilities? = null,
+        _meta: JsonElement? = null,
+    ) : this(
+        loadSession = loadSession,
+        promptCapabilities = promptCapabilities,
+        mcpCapabilities = mcpCapabilities,
+        sessionCapabilities = sessionCapabilities,
+        auth = auth,
+        nes = nes,
+        positionEncoding = positionEncoding,
+        providers = providers,
+        _meta = _meta,
+        quota = null,
+    )
+
+    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        loadSession: Boolean = this.loadSession,
+        promptCapabilities: PromptCapabilities = this.promptCapabilities,
+        mcpCapabilities: McpCapabilities = this.mcpCapabilities,
+        sessionCapabilities: SessionCapabilities = this.sessionCapabilities,
+        auth: AgentAuthCapabilities = this.auth,
+        nes: NesCapabilities? = this.nes,
+        positionEncoding: PositionEncodingKind? = this.positionEncoding,
+        providers: ProvidersCapabilities? = this.providers,
+        _meta: JsonElement? = this._meta,
+    ): AgentCapabilities = copy(
+        loadSession = loadSession,
+        promptCapabilities = promptCapabilities,
+        mcpCapabilities = mcpCapabilities,
+        sessionCapabilities = sessionCapabilities,
+        auth = auth,
+        nes = nes,
+        positionEncoding = positionEncoding,
+        providers = providers,
+        _meta = _meta,
+        quota = this.quota,
+    )
+}

@@ -5,7 +5,10 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.Usage
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,6 +48,24 @@ class StateUpdateTest {
         val json =
             """{"state":"idle","stopReason":"end_turn",""" +
                 """"usage":{"inputTokens":100,"outputTokens":20,"totalTokens":120}}"""
+
+        assertEquals(idle, decode(json))
+        assertEquals(json, encode(idle))
+    }
+
+    @Test
+    fun `idle carries optional error details with error stop reason`() {
+        val idle = StateUpdate.Idle(
+            stopReason = StopReason.Error,
+            error = JsonRpcError(
+                code = -32003,
+                message = "Quota exceeded",
+                data = buildJsonObject { put("poolId", "credits") },
+            ),
+        )
+        val json =
+            """{"state":"idle","stopReason":"error",""" +
+                """"error":{"code":-32003,"message":"Quota exceeded","data":{"poolId":"credits"}}}"""
 
         assertEquals(idle, decode(json))
         assertEquals(json, encode(idle))

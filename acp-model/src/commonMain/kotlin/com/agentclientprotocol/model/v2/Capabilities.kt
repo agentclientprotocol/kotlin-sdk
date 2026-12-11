@@ -7,9 +7,11 @@ import com.agentclientprotocol.model.AcpCapabilities
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.ClientNesCapabilities
 import com.agentclientprotocol.model.ElicitationCapabilities
+import com.agentclientprotocol.model.LenientQuotaCapabilitiesSerializer
 import com.agentclientprotocol.model.NesCapabilities
 import com.agentclientprotocol.model.PositionEncodingKind
 import com.agentclientprotocol.model.ProvidersCapabilities
+import com.agentclientprotocol.model.QuotaCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionForkCapabilities
 import kotlinx.serialization.Serializable
@@ -214,7 +216,46 @@ public data class AgentCapabilities(
     val nes: NesCapabilities? = null,
     val positionEncoding: PositionEncodingKind? = null,
     override val _meta: JsonElement? = null,
-) : AcpCapabilities, AcpWithMeta
+    @property:UnstableApi
+    @Serializable(with = LenientQuotaCapabilitiesSerializer::class)
+    val quota: QuotaCapabilities? = null,
+) : AcpCapabilities, AcpWithMeta {
+    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        session: SessionCapabilities? = null,
+        auth: AgentAuthCapabilities? = null,
+        providers: ProvidersCapabilities? = null,
+        nes: NesCapabilities? = null,
+        positionEncoding: PositionEncodingKind? = null,
+        _meta: JsonElement? = null,
+    ) : this(
+        session = session,
+        auth = auth,
+        providers = providers,
+        nes = nes,
+        positionEncoding = positionEncoding,
+        _meta = _meta,
+        quota = null,
+    )
+
+    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        session: SessionCapabilities? = this.session,
+        auth: AgentAuthCapabilities? = this.auth,
+        providers: ProvidersCapabilities? = this.providers,
+        nes: NesCapabilities? = this.nes,
+        positionEncoding: PositionEncodingKind? = this.positionEncoding,
+        _meta: JsonElement? = this._meta,
+    ): AgentCapabilities = copy(
+        session = session,
+        auth = auth,
+        providers = providers,
+        nes = nes,
+        positionEncoding = positionEncoding,
+        _meta = _meta,
+        quota = this.quota,
+    )
+}
 
 // === Client capabilities ===
 

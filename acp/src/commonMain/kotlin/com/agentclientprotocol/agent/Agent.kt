@@ -22,6 +22,7 @@ import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.serialization.json.JsonElement
 import kotlin.coroutines.CoroutineContext
 
 private val logger = KotlinLogging.logger {}
@@ -148,6 +149,11 @@ public class Agent(
         @OptIn(UnstableApi::class)
         protocol.setRequestHandler(AcpMethod.AgentMethods.V1.ProvidersDisable) { params: DisableProvidersRequest ->
             return@setRequestHandler agentSupport.disableProvider(params.id, params._meta)
+        }
+
+        @OptIn(UnstableApi::class)
+        protocol.setRequestHandler(AcpMethod.AgentMethods.V1.QuotaStatus) { params: QuotaStatusRequest ->
+            return@setRequestHandler agentSupport.quotaStatus(params._meta)
         }
 
         // TODO: move batchSize to some global agent/client settings
@@ -377,6 +383,16 @@ public class Agent(
                 wrapper.nesSession.didFocus(params)
             }
         }
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * Sends a `quota/status_update` notification with the current quota pools snapshot.
+     */
+    @UnstableApi
+    public fun notifyQuotaStatusUpdate(pools: List<QuotaPool>, _meta: JsonElement? = null) {
+        AcpMethod.ClientMethods.V1.QuotaStatusUpdate(protocol, QuotaStatusUpdateNotification(pools, _meta))
     }
 
     /**

@@ -289,6 +289,15 @@ public sealed class StopReason {
     }
 
     /**
+     * Active session work ended because something failed.
+     *
+     * Details, when reported, are carried on [StateUpdate.Idle.error].
+     */
+    public data object Error : StopReason() {
+        override val value: String = "error"
+    }
+
+    /**
      * Custom or future stop reason.
      */
     public data class Unknown(override val value: String) : StopReason()
@@ -320,6 +329,7 @@ internal object StopReasonSerializer : OpenStringEnumSerializer<StopReason>(
         StopReason.MaxTurnRequests,
         StopReason.Refusal,
         StopReason.Cancelled,
+        StopReason.Error,
     ),
     wireValue = StopReason::value,
     unknown = StopReason::Unknown,

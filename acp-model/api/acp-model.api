@@ -175,6 +175,10 @@ public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$Provi
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$ProvidersSet;
 }
 
+public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$QuotaStatus : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$QuotaStatus;
+}
+
 public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionCancel : com/agentclientprotocol/model/AcpMethod$AcpSessionNotificationMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V1$SessionCancel;
 }
@@ -255,6 +259,10 @@ public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$Provi
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V2$ProvidersSet;
 }
 
+public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$QuotaStatus : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V2$QuotaStatus;
+}
+
 public final class com/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionCancel : com/agentclientprotocol/model/AcpMethod$AcpSessionNotificationMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$AgentMethods$V2$SessionCancel;
 }
@@ -326,6 +334,10 @@ public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$FsWr
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1$FsWriteTextFile;
 }
 
+public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$QuotaStatusUpdate : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1$QuotaStatusUpdate;
+}
+
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$SessionRequestPermission : com/agentclientprotocol/model/AcpMethod$AcpSessionRequestResponseMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1$SessionRequestPermission;
 }
@@ -364,6 +376,10 @@ public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$Elic
 
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$ElicitationCreate : com/agentclientprotocol/model/AcpMethod$AcpRequestResponseMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V2$ElicitationCreate;
+}
+
+public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$QuotaStatusUpdate : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V2$QuotaStatusUpdate;
 }
 
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$SessionRequestPermission : com/agentclientprotocol/model/AcpMethod$AcpSessionRequestResponseMethod {
@@ -448,9 +464,12 @@ public final class com/agentclientprotocol/model/AgentAuthCapabilities$Companion
 public final class com/agentclientprotocol/model/AgentCapabilities : com/agentclientprotocol/model/AcpCapabilities, com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/AgentCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;)V
 	public synthetic fun <init> (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;)V
+	public synthetic fun <init> (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
+	public final fun component10 ()Lcom/agentclientprotocol/model/QuotaCapabilities;
 	public final fun component2 ()Lcom/agentclientprotocol/model/PromptCapabilities;
 	public final fun component3 ()Lcom/agentclientprotocol/model/McpCapabilities;
 	public final fun component4 ()Lcom/agentclientprotocol/model/SessionCapabilities;
@@ -459,8 +478,10 @@ public final class com/agentclientprotocol/model/AgentCapabilities : com/agentcl
 	public final fun component7 ()Lcom/agentclientprotocol/model/PositionEncodingKind;
 	public final fun component8 ()Lcom/agentclientprotocol/model/ProvidersCapabilities;
 	public final fun component9 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AgentCapabilities;
+	public final synthetic fun copy (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AgentCapabilities;
+	public final fun copy (ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;)Lcom/agentclientprotocol/model/AgentCapabilities;
 	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AgentCapabilities;ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AgentCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AgentCapabilities;ZLcom/agentclientprotocol/model/PromptCapabilities;Lcom/agentclientprotocol/model/McpCapabilities;Lcom/agentclientprotocol/model/SessionCapabilities;Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AgentCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuth ()Lcom/agentclientprotocol/model/AgentAuthCapabilities;
 	public final fun getLoadSession ()Z
@@ -469,6 +490,7 @@ public final class com/agentclientprotocol/model/AgentCapabilities : com/agentcl
 	public final fun getPositionEncoding ()Lcom/agentclientprotocol/model/PositionEncodingKind;
 	public final fun getPromptCapabilities ()Lcom/agentclientprotocol/model/PromptCapabilities;
 	public final fun getProviders ()Lcom/agentclientprotocol/model/ProvidersCapabilities;
+	public final fun getQuota ()Lcom/agentclientprotocol/model/QuotaCapabilities;
 	public final fun getSessionCapabilities ()Lcom/agentclientprotocol/model/SessionCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
@@ -5531,6 +5553,319 @@ public final class com/agentclientprotocol/model/ProvidersCapabilities$Companion
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/agentclientprotocol/model/QuotaCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaExceededErrorData : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaExceededErrorData$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1--Gny6jY ()Ljava/lang/String;
+	public final fun component2-U8s-bJE ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-0ixRUzw (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaExceededErrorData;
+	public static synthetic fun copy-0ixRUzw$default (Lcom/agentclientprotocol/model/QuotaExceededErrorData;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaExceededErrorData;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMeterId-U8s-bJE ()Ljava/lang/String;
+	public final fun getPoolId--Gny6jY ()Ljava/lang/String;
+	public final fun getResetsAt ()Ljava/lang/String;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaExceededErrorData$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeter : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaMeter$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaMeterStatus;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaMeterStatus;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-A9QzI-4 ()Ljava/lang/String;
+	public final fun component10 ()Lcom/agentclientprotocol/model/QuotaMeterStatus;
+	public final fun component11 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Double;
+	public final fun component4 ()Ljava/lang/Double;
+	public final fun component5 ()Ljava/lang/Double;
+	public final fun component6 ()Ljava/lang/Double;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy-XOTQ5xg (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaMeterStatus;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaMeter;
+	public static synthetic fun copy-XOTQ5xg$default (Lcom/agentclientprotocol/model/QuotaMeter;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaMeterStatus;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaMeter;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLimit ()Ljava/lang/Double;
+	public final fun getMeterId-A9QzI-4 ()Ljava/lang/String;
+	public final fun getRemaining ()Ljava/lang/Double;
+	public final fun getResetsAt ()Ljava/lang/String;
+	public final fun getStatus ()Lcom/agentclientprotocol/model/QuotaMeterStatus;
+	public final fun getUnit ()Ljava/lang/String;
+	public final fun getUsed ()Ljava/lang/Double;
+	public final fun getUsedPercent ()Ljava/lang/Double;
+	public final fun getWindow ()Ljava/lang/String;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeter$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterId {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaMeterId$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaMeterId;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/QuotaMeterId$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaMeterId$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun deserialize-JFnBWms (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/String;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public final fun serialize-K8igDq8 (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/String;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterId$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public abstract class com/agentclientprotocol/model/QuotaMeterStatus {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaMeterStatus$Companion;
+	public abstract fun getValue ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterStatus$Companion {
+	public final fun extension (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaMeterStatus$Unknown;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterStatus$Exceeded : com/agentclientprotocol/model/QuotaMeterStatus {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaMeterStatus$Exceeded;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterStatus$Ok : com/agentclientprotocol/model/QuotaMeterStatus {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaMeterStatus$Ok;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterStatus$Unknown : com/agentclientprotocol/model/QuotaMeterStatus {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaMeterStatus$Unknown;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaMeterStatus$Unknown;Ljava/lang/String;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaMeterStatus$Unknown;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaMeterStatus$Warning : com/agentclientprotocol/model/QuotaMeterStatus {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaMeterStatus$Warning;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPool : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaPool$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaPoolState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaPoolState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-aW5Htfw ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Lcom/agentclientprotocol/model/QuotaPoolState;
+	public final fun component5 ()Ljava/util/List;
+	public final fun component6 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy-hVe8VKA (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaPoolState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaPool;
+	public static synthetic fun copy-hVe8VKA$default (Lcom/agentclientprotocol/model/QuotaPool;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/agentclientprotocol/model/QuotaPoolState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaPool;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getMeters ()Ljava/util/List;
+	public final fun getPoolId-aW5Htfw ()Ljava/lang/String;
+	public final fun getState ()Lcom/agentclientprotocol/model/QuotaPoolState;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPool$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolId {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaPoolId$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaPoolId;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/QuotaPoolId$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaPoolId$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun deserialize-mYl0RCU (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/String;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public final fun serialize-a1kB4Oc (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/String;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolId$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public abstract class com/agentclientprotocol/model/QuotaPoolState {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaPoolState$Companion;
+	public abstract fun getValue ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolState$Available : com/agentclientprotocol/model/QuotaPoolState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaPoolState$Available;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolState$Companion {
+	public final fun extension (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaPoolState$Unknown;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolState$Exhausted : com/agentclientprotocol/model/QuotaPoolState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaPoolState$Exhausted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolState$Unavailable : com/agentclientprotocol/model/QuotaPoolState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/QuotaPoolState$Unavailable;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaPoolState$Unknown : com/agentclientprotocol/model/QuotaPoolState {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/agentclientprotocol/model/QuotaPoolState$Unknown;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaPoolState$Unknown;Ljava/lang/String;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaPoolState$Unknown;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusRequest : com/agentclientprotocol/model/AcpRequest {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaStatusRequest$Companion;
+	public fun <init> ()V
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaStatusRequest;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaStatusRequest;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaStatusRequest;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusRequest$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusResponse : com/agentclientprotocol/model/AcpResponse {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaStatusResponse$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaStatusResponse;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaStatusResponse;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaStatusResponse;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPools ()Ljava/util/List;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusResponse$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusUpdateNotification : com/agentclientprotocol/model/AcpNotification {
+	public static final field Companion Lcom/agentclientprotocol/model/QuotaStatusUpdateNotification$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/QuotaStatusUpdateNotification;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/QuotaStatusUpdateNotification;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/QuotaStatusUpdateNotification;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPools ()Ljava/util/List;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/QuotaStatusUpdateNotification$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/agentclientprotocol/model/ReadTextFileRequest : com/agentclientprotocol/model/AcpRequest, com/agentclientprotocol/model/AcpWithSessionId {
 	public static final field Companion Lcom/agentclientprotocol/model/ReadTextFileRequest$Companion;
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/UInt;Lkotlin/UInt;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -8617,21 +8952,27 @@ public final class com/agentclientprotocol/model/v2/AgentAuthCapabilities$Compan
 public final class com/agentclientprotocol/model/v2/AgentCapabilities : com/agentclientprotocol/model/AcpCapabilities, com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/AgentCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;)V
 	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/v2/SessionCapabilities;
 	public final fun component2 ()Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
 	public final fun component3 ()Lcom/agentclientprotocol/model/ProvidersCapabilities;
 	public final fun component4 ()Lcom/agentclientprotocol/model/NesCapabilities;
 	public final fun component5 ()Lcom/agentclientprotocol/model/PositionEncodingKind;
 	public final fun component6 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/AgentCapabilities;
+	public final fun component7 ()Lcom/agentclientprotocol/model/QuotaCapabilities;
+	public final synthetic fun copy (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/AgentCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;)Lcom/agentclientprotocol/model/v2/AgentCapabilities;
 	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/AgentCapabilities;Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/AgentCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/AgentCapabilities;Lcom/agentclientprotocol/model/v2/SessionCapabilities;Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/ProvidersCapabilities;Lcom/agentclientprotocol/model/NesCapabilities;Lcom/agentclientprotocol/model/PositionEncodingKind;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/model/QuotaCapabilities;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/AgentCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuth ()Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
 	public final fun getNes ()Lcom/agentclientprotocol/model/NesCapabilities;
 	public final fun getPositionEncoding ()Lcom/agentclientprotocol/model/PositionEncodingKind;
 	public final fun getProviders ()Lcom/agentclientprotocol/model/ProvidersCapabilities;
+	public final fun getQuota ()Lcom/agentclientprotocol/model/QuotaCapabilities;
 	public final fun getSession ()Lcom/agentclientprotocol/model/v2/SessionCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
@@ -13444,14 +13785,20 @@ public final class com/agentclientprotocol/model/v2/StateUpdate$Companion {
 public final class com/agentclientprotocol/model/v2/StateUpdate$Idle : com/agentclientprotocol/model/v2/StateUpdate, com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/StateUpdate$Idle$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;)V
 	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/rpc/JsonRpcError;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/rpc/JsonRpcError;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/v2/StopReason;
 	public final fun component2 ()Lcom/agentclientprotocol/model/Usage;
 	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;
+	public final fun component4 ()Lcom/agentclientprotocol/rpc/JsonRpcError;
+	public final synthetic fun copy (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;
+	public final fun copy (Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/rpc/JsonRpcError;)Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;
 	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;Lcom/agentclientprotocol/model/v2/StopReason;Lcom/agentclientprotocol/model/Usage;Lkotlinx/serialization/json/JsonElement;Lcom/agentclientprotocol/rpc/JsonRpcError;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/StateUpdate$Idle;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/agentclientprotocol/rpc/JsonRpcError;
 	public final fun getStopReason ()Lcom/agentclientprotocol/model/v2/StopReason;
 	public final fun getUsage ()Lcom/agentclientprotocol/model/Usage;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
@@ -13626,6 +13973,14 @@ public final class com/agentclientprotocol/model/v2/StopReason$Companion {
 
 public final class com/agentclientprotocol/model/v2/StopReason$EndTurn : com/agentclientprotocol/model/v2/StopReason {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/StopReason$EndTurn;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/v2/StopReason$Error : com/agentclientprotocol/model/v2/StopReason {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/StopReason$Error;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -14521,6 +14876,7 @@ public final class com/agentclientprotocol/rpc/JsonRpcErrorCode : java/lang/Enum
 	public static final field INVALID_REQUEST Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
 	public static final field METHOD_NOT_FOUND Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
 	public static final field PARSE_ERROR Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
+	public static final field QUOTA_EXCEEDED Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
 	public static final field RESOURCE_NOT_FOUND Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
 	public static final field UNSUPPORTED_PROTOCOL_VERSION Lcom/agentclientprotocol/rpc/JsonRpcErrorCode;
 	public final fun getCode ()I

@@ -8,6 +8,9 @@ import com.agentclientprotocol.model.AcpRequest
 import com.agentclientprotocol.model.AcpResponse
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
+import com.agentclientprotocol.model.QuotaPool
+import com.agentclientprotocol.model.QuotaStatusRequest
+import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CancelSessionNotification
@@ -547,6 +550,20 @@ public class Agent(
         onRequest(AcpMethod.AgentMethods.V2.ProvidersDisable) { params: DisableProviderRequest ->
             return@onRequest agentSupport.disableProvider(params.providerId, params._meta)
         }
+
+        onRequest(AcpMethod.AgentMethods.V2.QuotaStatus) { params: QuotaStatusRequest ->
+            return@onRequest agentSupport.quotaStatus(params._meta)
+        }
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * Sends a `quota/status_update` notification with the current quota pools snapshot.
+     */
+    @UnstableApi
+    public fun notifyQuotaStatusUpdate(pools: List<QuotaPool>, _meta: JsonElement? = null) {
+        AcpMethod.ClientMethods.V2.QuotaStatusUpdate(protocol, QuotaStatusUpdateNotification(pools, _meta))
     }
 
     private fun register(session: AgentSession) {
