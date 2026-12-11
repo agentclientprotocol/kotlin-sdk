@@ -161,6 +161,10 @@ internal class ScriptedAgentTransport : BaseTransport() {
         assertNull(requests.tryReceive().getOrNull(), "the client must not send a request")
     }
 
+    fun assertNoNotification() {
+        assertNull(notifications.tryReceive().getOrNull(), "the client must not send a notification")
+    }
+
     fun sendUpdate(sessionId: SessionId, update: SessionUpdate) {
         sendNotification(AcpMethod.ClientMethods.V1.SessionUpdate, SessionNotification(sessionId, update))
     }

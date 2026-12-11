@@ -67,15 +67,18 @@ class ElicitationSessionMapTest {
     }
 
     @Test
-    fun `removeBySession removes all entries for that session`() {
+    fun `removeBySessions removes all entries for those sessions`() {
+        val session3 = SessionId("session-3")
         val map = createMap()
         map.put(elicitation1, session1)
         map.put(elicitation2, session1)
         map.put(elicitation3, session2)
-        map.removeBySession(session1)
+        map.put(ElicitationId("elicit-4"), session3)
+        map.removeBySessions(setOf(session1, session3))
 
         assertNull(map[elicitation1])
         assertNull(map[elicitation2])
+        assertNull(map[ElicitationId("elicit-4")])
         assertEquals(session2, map[elicitation3])
     }
 
