@@ -16,16 +16,22 @@ import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.rpc.JsonRpcErrorResponse
 import com.agentclientprotocol.rpc.JsonRpcResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A session request of the agent waits only for a session that an opening call has claimed: a `session/load` or
@@ -169,6 +175,98 @@ class ClientEarlySessionRequestsTest {
             }
         }
 
+    @Test
+    fun `an opening that fails after a close from its notify hands its queue on and counts as closed`() =
+        withScriptedClient { (client, agent, unconnected) ->
+            for (cancelled in listOf(false, true)) {
+                val world = SubagentWorld()
+                val id = SessionId("closed-then-failed-$cancelled")
+                val closed = CompletableDeferred<ClientSession>()
+                world.configure = { operations ->
+                    operations.onNotify = { event, session ->
+                        if (event is SessionEvent.Setup) {
+                            val root = session as ClientSession
+                            root.close()
+                            closed.complete(root)
+                            if (cancelled) awaitCancellation() else throw IllegalStateException("notify failed")
+                        }
+                    }
+                }
+                val open = async { runCatching { loadWithFactory.open(client, id, parameters, world) } }
+                val request = agent.receiveRequest(loadWithFactory.method)
+                val read = agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))
+                agent.awaitHandled()
+
+                loadWithFactory.answer(agent, request, id)
+                // Queued after the marker, before the close detaches the root.
+                agent.sendUpdate(id, text("after-answer"))
+                val closeRequest = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionClose.methodName)
+                agent.answer(closeRequest, AcpMethod.AgentMethods.V1.SessionClose.responseSerializer, CloseSessionResponse())
+                val root = closed.await()
+                if (cancelled) open.cancel()
+
+                if (!cancelled) assertTrue(open.await().isFailure, "cancelled = $cancelled: the opening fails")
+                // The close's start ended the request that waited for the session.
+                val error = assertIs<JsonRpcErrorResponse>(agent.awaitResponse(read), "cancelled = $cancelled").error
+                assertEquals(JsonRpcErrorCode.CANCELLED.code, error.code, "cancelled = $cancelled")
+                unconnected.await(id, text("after-answer"))
+
+                // The agent has closed the session, so a later close sends nothing.
+                assertEquals(CloseSessionResponse(), root.close(), "cancelled = $cancelled")
+                agent.assertNoRequest()
+            }
+        }
+
+    @Test
+    fun `a close that the agent confirms while a failed opening drains its queue leaves the root to the drain`() {
+        for (notFound in listOf(false, true)) {
+            val drainHeld = CompletableDeferred<Unit>()
+            withScriptedClient(onUnconnected = { _, update -> if (update == text("queued-1")) drainHeld.await() }) { (client, agent, unconnected) ->
+                val world = SubagentWorld()
+                val id = SessionId("failed-while-closing-$notFound")
+                val root = CompletableDeferred<ClientSession>()
+                val closing = CompletableDeferred<Deferred<CloseSessionResponse>>()
+                val fail = CompletableDeferred<Unit>()
+                val scope = this
+                world.configure = { operations ->
+                    operations.onNotify = { event, session ->
+                        if (event is SessionEvent.Setup) {
+                            root.complete(session as ClientSession)
+                            closing.complete(scope.async { session.close() })
+                            fail.await()
+                            throw IllegalStateException("notify failed")
+                        }
+                    }
+                }
+                val open = async { runCatching { loadWithFactory.open(client, id, parameters, world) } }
+                loadWithFactory.answer(agent, agent.receiveRequest(loadWithFactory.method), id)
+                // Queued after the marker, so the failed opening drains them.
+                agent.sendUpdate(id, text("queued-1"))
+                agent.sendUpdate(id, text("queued-2"))
+                val closeRequest = agent.receiveRequest(CLOSE.methodName)
+
+                fail.complete(Unit)
+                unconnected.await(id, text("queued-1"))
+                val response = CloseSessionResponse(_meta = JsonPrimitive("closed"))
+                if (notFound) agent.fail(closeRequest, JsonRpcErrorCode.RESOURCE_NOT_FOUND) else agent.answer(closeRequest, CLOSE.responseSerializer, response)
+                val expected = if (notFound) CloseSessionResponse() else response
+                assertEquals(expected, withTimeout(5.seconds) { closing.await().await() }, "notFound = $notFound: the close keeps its answer")
+
+                // The root still owns its id, so this update follows the queued ones.
+                agent.sendUpdate(id, text("late"))
+                agent.awaitHandled()
+                drainHeld.complete(Unit)
+                assertTrue(open.await().isFailure, "notFound = $notFound: the opening fails")
+                unconnected.awaitCount(3)
+                assertEquals(listOf(text("queued-1"), text("queued-2"), text("late")), unconnected.updates, "notFound = $notFound")
+
+                val error = assertFailsWith<IllegalStateException>("notFound = $notFound") { root.await().close() }
+                assertEquals("Session $id failed to open and can't be closed", error.message, "notFound = $notFound")
+                agent.assertNoRequest()
+            }
+        }
+    }
+
     private fun assertNotFound(id: SessionId, response: JsonRpcResponse) {
         val error = assertIs<JsonRpcErrorResponse>(response, "an error, got $response").error
         assertEquals(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, error.code)
@@ -178,6 +276,7 @@ class ClientEarlySessionRequestsTest {
     private companion object {
         val PERMISSION = AcpMethod.ClientMethods.V1.SessionRequestPermission
         val READ = AcpMethod.ClientMethods.V1.FsReadTextFile
+        val CLOSE = AcpMethod.AgentMethods.V1.SessionClose
 
         val CANCELLED = RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
     }

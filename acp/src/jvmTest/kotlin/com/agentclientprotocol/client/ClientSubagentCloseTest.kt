@@ -220,9 +220,10 @@ class ClientSubagentCloseTest {
         closeSession(c, session)
 
         assertIs<CancellationException>(notifyCancelled.await())
+        // The close's start ended the requests waiting for the subagents.
         for ((id, read) in reads) {
             val failure = assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(read), "$id")
-            assertEquals("Session $id closed", failure.error.message, "$id")
+            assertEquals(JsonRpcErrorCode.CANCELLED.code, failure.error.code, "$id")
         }
         c.unconnected.await(inNotify, announce(notSetUp))
         c.unconnected.await(notSetUp, text("not-set-up-queued"))
@@ -503,7 +504,7 @@ class ClientSubagentCloseTest {
     }
 
     @Test
-    fun `after a failed close the tree stays and keeps delivering, and its permission requests stay cancelled`() = withScriptedClient { c ->
+    fun `after a failed close the tree stays and keeps delivering, and its requests stay ended`() = withScriptedClient { c ->
         val world = SubagentWorld()
         val session = openLive(c, root, world)
         c.agent.sendUpdate(root, announce(child))
@@ -517,8 +518,9 @@ class ClientSubagentCloseTest {
         for (id in listOf(root, child, grandchild)) {
             c.agent.sendUpdate(id, text("after-$id"))
             world.awaitOperations(id).awaitEvent(text("after-$id"))
-            val read = decode(c.agent.awaitResponse(c.agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))), READ.responseSerializer)
-            assertEquals("$id in $id", read.content)
+            // Not `-32002`: the client still knows the session, but its close ended its requests.
+            val read = assertIs<JsonRpcErrorResponse>(c.agent.awaitResponse(c.agent.sendRequest(READ, ReadTextFileRequest(id, "/file"))))
+            assertEquals(JsonRpcErrorCode.CANCELLED.code, read.error.code, "$id")
         }
         for (id in listOf(child, grandchild)) {
             val permission = c.agent.sendRequest(PERMISSION, permissionRequest(id, "after-$id"))

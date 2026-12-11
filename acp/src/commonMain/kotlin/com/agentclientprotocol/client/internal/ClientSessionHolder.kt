@@ -127,17 +127,38 @@ internal sealed class ClientSessionHolder(
     abstract val root: RootSessionHolder
 
     /**
-     * The session's pending permission requests. They belong to the holder, so a request joins the race when it
-     * arrives, before the session exists, and a reopened session's new holder starts with none pending.
+     * Completes when the client closes or forgets the session, which ends its pending requests for good.
+     */
+    protected val ended = CompletableDeferred<Unit>()
+
+    /**
+     * The session's pending permission requests, which [ended] also answers. They belong to the holder, so a request
+     * joins the race when it arrives, before the session exists, and a reopened session's new holder starts with none
+     * pending.
      */
     abstract val permissions: PendingPermissions
 
     /**
-     * Whether the opening of this holder failed, so a new opening of the session id needs a new holder.
+     * Runs [answer] for one of the agent's `fs/`, `terminal/` or `elicitation/create` requests, unless the session
+     * ends first: then [answer] is cancelled, and the result is [endedAnswer] once it has finished.
      */
-    val isFailed: Boolean
+    suspend fun <T> answerUnlessEnded(endedAnswer: () -> T, answer: suspend () -> T): T =
+        answerUnlessCompleted(listOf(ended), endedAnswer, answer)
+
+    /**
+     * Ends the session's current and later requests, permission requests included, when the client closes or forgets
+     * it.
+     */
+    fun end() {
+        ended.complete(Unit)
+    }
+
+    /**
+     * The failure of this holder, or `null` while it hasn't failed.
+     */
+    val failure: Throwable?
         @OptIn(ExperimentalCoroutinesApi::class)
-        get() = _session.isCompleted && _session.getCompletionExceptionOrNull() != null
+        get() = if (_session.isCompleted) _session.getCompletionExceptionOrNull() else null
 
     /**
      * The effective working directory of this holder's session, which its subagents inherit.

@@ -23,10 +23,8 @@ import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.update
 import kotlinx.atomicfu.updateAndGet
 import kotlinx.collections.immutable.PersistentMap
-import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentMapOf
-import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -51,8 +49,8 @@ internal class ClientSessionRegistry(
     val subagentOpeningScope: CoroutineScope,
 ) {
     /**
-     * One run of [withOpeningCall]. Its identity is all it has: a root's state records it, and a claim needs it
-     * running.
+     * One run of [withOpeningCall]. Its identity is all it has: the registry records the root it claimed, and a claim
+     * needs it running.
      */
     class OpeningCall internal constructor()
 
@@ -66,19 +64,23 @@ internal class ClientSessionRegistry(
         data object Speculative : RootState
 
         /**
-         * Claimed by the running [call], which hasn't answered yet.
+         * Claimed by a running opening call, which hasn't answered yet.
          */
-        data class Claimed(val call: OpeningCall) : RootState
+        data object Claimed : RootState
 
         /**
-         * Answered while [call] still runs, so its setup marker is queued.
+         * Answered while its call still runs, so its setup marker is queued.
+         *
+         * @property ending whether [markEnding] has run
          */
-        data class Answered(val call: OpeningCall, val closing: Boolean) : RootState
+        data class Answered(val ending: Boolean) : RootState
 
         /**
          * Opened by a call that succeeded.
+         *
+         * @property ending whether [markEnding] has run
          */
-        data class Open(val closing: Boolean) : RootState
+        data class Open(val ending: Boolean) : RootState
 
         /**
          * Failed with its call; its tree leaves the map when the cascade ends. It takes no children and serves no
@@ -107,11 +109,13 @@ internal class ClientSessionRegistry(
      * The registry's state in one value, so each rule that spans the tree, the map, the openings and a close is one
      * update.
      *
-     * @property openingCalls the running opening calls; while there is one, unknown ids get speculative root holders
+     * @property openingCalls the running opening calls, each with the root it claimed, if any. The link outlives a
+     * detach of the root, so the call's failure still fails it. While there is a call, unknown ids get speculative root
+     * holders.
      * @property sessions the entry of each id. It iterates in insertion order, so parents come before their children.
      */
     private data class SessionsStorage(
-        val openingCalls: PersistentSet<OpeningCall> = persistentSetOf(),
+        val openingCalls: PersistentMap<OpeningCall, RootSessionHolder?> = persistentMapOf(),
         val sessions: PersistentMap<SessionId, Entry> = persistentMapOf(),
     ) {
         fun owns(holder: ClientSessionHolder): Boolean = sessions[holder.sessionId]?.holder === holder
@@ -120,9 +124,9 @@ internal class ClientSessionRegistry(
 
         fun isAnswered(root: RootSessionHolder): Boolean = stateOf(root).let { it is RootState.Answered || it is RootState.Open }
 
-        fun isClosing(root: RootSessionHolder): Boolean = when (val state = stateOf(root)) {
-            is RootState.Answered -> state.closing
-            is RootState.Open -> state.closing
+        fun isEnding(root: RootSessionHolder): Boolean = when (val state = stateOf(root)) {
+            is RootState.Answered -> state.ending
+            is RootState.Open -> state.ending
             else -> false
         }
 
@@ -134,17 +138,6 @@ internal class ClientSessionRegistry(
             is Entry.Subagent -> entry.holder === holder && !entry.failed
             null -> false
         }
-
-        fun claimedBy(call: OpeningCall): RootSessionHolder? = sessions.values.firstNotNullOfOrNull { entry ->
-            (entry as? Entry.Root)?.takeIf { it.state.call === call }?.holder
-        }
-
-        private val RootState.call: OpeningCall?
-            get() = when (this) {
-                is RootState.Claimed -> call
-                is RootState.Answered -> call
-                else -> null
-            }
 
         fun subagents(): Sequence<SubagentSessionHolder> =
             sessions.values.asSequence().filterIsInstance<Entry.Subagent>().map { it.holder }
@@ -187,18 +180,30 @@ internal class ClientSessionRegistry(
         }
 
         /**
-         * Without [call]. Its root opens if it succeeded and fails if it didn't. As the last call ends, the speculative
-         * roots, which no opening owns, leave the map.
+         * Runs when the opening [call] ends ([endOpeningCall]): removes [call], marks the root that it claimed
+         * [RootState.Open] on success or [RootState.Failed] on failure, unless a close or a forget detached that root,
+         * and, when the last call ends, removes the speculative roots that no call claimed.
          */
         fun withoutCall(call: OpeningCall, succeeded: Boolean): SessionsStorage {
-            val claimed = claimedBy(call)
-            val ended = copy(openingCalls = openingCalls.remove(call)).let { storage ->
-                if (claimed == null) storage
-                else storage.withRoot(claimed, if (succeeded) RootState.Open(closing = isClosing(claimed)) else RootState.Failed)
+            val claimed = openingCalls[call]?.takeIf { owns(it) }
+            val withoutCall = copy(
+                openingCalls = openingCalls.remove(call)
+            )
+            val ended = if (claimed == null) {
+                withoutCall
+            } else {
+                withoutCall.withRoot(
+                    root = claimed,
+                    state = if (succeeded) RootState.Open(ending = isEnding(claimed)) else RootState.Failed
+                )
             }
+
             if (ended.openingCalls.isNotEmpty()) return ended
+
             val speculative = ended.speculativeRoots()
-            return ended.copy(sessions = ended.sessions.mutate { map -> speculative.forEach { map.remove(it.sessionId) } })
+            return ended.copy(
+                sessions = ended.sessions.mutate { map -> speculative.forEach { map.remove(it.sessionId) } }
+            )
         }
 
         fun speculativeRoots(): List<RootSessionHolder> =
@@ -236,17 +241,17 @@ internal class ClientSessionRegistry(
     fun childOrNull(parent: ClientSessionHolder, id: SessionId): SubagentSessionHolder? = _sessions.value.childOrNull(parent, id)
 
     /**
-     * What a `session/close` of [root] may do. The request carries only the id, so only a holder that owns it may
-     * send it.
+     * What a `session/close` or a forget of [root] may do. The close request carries only the id, so only a holder
+     * that owns it may send it.
      */
-    enum class CloseTarget {
+    enum class EndTarget {
         /**
-         * The root owns its id and hasn't failed, so the close is sent.
+         * The root owns its id and hasn't failed, so the close is sent, or the forget goes ahead.
          */
         OPEN,
 
         /**
-         * The root's opening failed, so there is nothing to close.
+         * The root's opening failed, so there is nothing to end.
          */
         FAILED,
 
@@ -254,43 +259,62 @@ internal class ClientSessionRegistry(
          * The root's tree was removed by a successful close.
          */
         CLOSED,
+
+        /**
+         * The root was forgotten, so the agent may still have the session, and its id may belong to another one.
+         */
+        FORGOTTEN,
     }
 
     /**
-     * Where [root] stands for a `session/close`. A failed root stays in the map until its cascade ends, and its holder
-     * is failed before it leaves, so a root that is gone and not failed was closed.
+     * Where [root] stands for a `session/close` or a forget.
+     *
+     * A root that is gone from the map was closed unless it failed or was forgotten: a failed root's holder fails
+     * before its cascade removes it, and a forget marks the holder before its detach. A root whose opening failed
+     * only after a close or a forget detached it counts as closed or forgotten.
      */
-    fun closeTarget(root: RootSessionHolder): CloseTarget = when (_sessions.value.stateOf(root)) {
-        null -> if (root.isFailed) CloseTarget.FAILED else CloseTarget.CLOSED
-        RootState.Failed -> CloseTarget.FAILED
-        else -> CloseTarget.OPEN
+    fun endTarget(root: RootSessionHolder): EndTarget = when (_sessions.value.stateOf(root)) {
+        null -> when {
+            root.failure.let { it != null && it !is FailedAfterEnd } -> EndTarget.FAILED
+            root.isForgotten -> EndTarget.FORGOTTEN
+            else -> EndTarget.CLOSED
+        }
+        RootState.Failed -> EndTarget.FAILED
+        else -> EndTarget.OPEN
     }
 
     /**
-     * Marks [root] closing, then answers the current and later permission requests of the root and of every subagent
-     * below it with `cancelled`. The root stays closing if the close fails, and a second call changes nothing.
+     * Runs at the start of both a `session/close` and a forget of [root]: marks the root ending, then ends the current
+     * and later pending requests of the root and of every subagent below it. Permission requests are answered
+     * `cancelled`, and the other handlers end. A subagent registered after the mark ends its own. The root stays
+     * ending if the close fails, and a second call changes nothing.
+     *
+     * The two differ only in when the tree leaves the map: a forget detaches it at once, a close on a success or a
+     * `-32002`, never on a failure. A forgotten object's sending methods also throw, and the agent sees nothing of a
+     * forget.
      *
      * @throws IllegalStateException if the root still owns its id but isn't answered yet and hasn't failed
      */
-    fun markClosing(root: RootSessionHolder) {
+    fun markEnding(root: RootSessionHolder) {
         val before = _sessions.getAndUpdate { storage ->
-            val closing = when (val state = storage.stateOf(root)) {
+            val ending = when (val state = storage.stateOf(root)) {
                 // A failed root takes no children, so nothing reads the mark.
                 null, RootState.Failed -> return@getAndUpdate storage
-                RootState.Speculative, is RootState.Claimed -> error("Root session ${root.sessionId} is closed before its answer")
-                is RootState.Answered -> state.copy(closing = true)
-                is RootState.Open -> state.copy(closing = true)
+                RootState.Speculative, RootState.Claimed -> error("Root session ${root.sessionId} is ended before its answer")
+                is RootState.Answered -> state.copy(ending = true)
+                is RootState.Open -> state.copy(ending = true)
             }
-            storage.withRoot(root, closing)
+            storage.withRoot(root, ending)
         }
 
-        // A subagent registered after the update sees the mark and closes its own permissions.
-        root.permissions.close()
-        for (holder in before.descendantsOf(root)) holder.permissions.close()
+        // A subagent registered after the update sees the mark and ends its own requests.
+        root.end()
+        for (holder in before.descendantsOf(root)) holder.end()
     }
 
     /**
-     * A closed root's tree that [detachSessionTree] took out of the session map, for [settleSessionTree] to close.
+     * A closed or forgotten root's tree that [detachSessionTree] took out of the session map, for [settleSessionTree]
+     * to close.
      *
      * @property removedIds the ids that left the session map
      */
@@ -305,22 +329,30 @@ internal class ClientSessionRegistry(
     class StoppedSubagent(val holder: SubagentSessionHolder, val replaced: OpeningState)
 
     /**
-     * Removes [root] and every subagent below it from the session map after the agent answered its `session/close`,
-     * seals their lists and marks the subagents' openings stopped. It doesn't suspend, so the close's response hook can
-     * run it. A second call for [root] removes nothing. The caller must have run [markClosing], which closes the tree's
-     * permissions, and must pass the result to [settleSessionTree].
+     * Removes [root] and every subagent below it from the session map after the agent answered its `session/close`, or
+     * for a forget, seals their lists and marks the subagents' openings stopped. It doesn't suspend, so the close's
+     * response hook can run it. The caller must have run [markEnding] and must pass the result to [settleSessionTree].
+     *
+     * A root whose opening is still running is failed alone if the opening then fails, when its call ends.
+     *
+     * @return `null` if nothing was removed: the root is gone already, or it failed, and its cascade removes its tree
+     * after the drains
      */
-    fun detachSessionTree(root: RootSessionHolder): DetachedTree {
-        // A registration after this update sees the root gone.
-        val before = _sessions.getAndUpdate { it.withoutTree(root) }
-        val subagents = before.descendantsOf(root)
+    fun detachSessionTree(root: RootSessionHolder): DetachedTree? {
+        fun SessionsStorage.detaches() = stateOf(root).let { it != null && it != RootState.Failed }
 
+        // A registration after this update sees the root gone.
+        val before = _sessions.getAndUpdate { if (it.detaches()) it.withoutTree(root) else it }
+        if (!before.detaches()) return null
+
+        val subagents = before.descendantsOf(root)
         root.sealSubagents()
+
         for (holder in subagents) holder.sealSubagents()
         val stopped = subagents.map { StoppedSubagent(it, it.markOpeningStopped()) }
 
         val removedIds = buildSet {
-            if (before.owns(root)) add(root.sessionId)
+            add(root.sessionId)
             subagents.mapTo(this) { it.sessionId }
         }
         return DetachedTree(removedIds, stopped.asReversed())
@@ -473,7 +505,7 @@ internal class ClientSessionRegistry(
          * registered before it, so each child gets one.
          */
         if (before.isAnswered(root)) child.markSetUp(applyHeld = root.appliesHeldState)
-        if (before.isClosing(root)) child.permissions.close()
+        if (before.isEnding(root)) child.end()
         return child
     }
 
@@ -518,7 +550,7 @@ internal class ClientSessionRegistry(
 
         val before = _sessions.getAndUpdate { storage ->
             val holder = storage.claimable() ?: return@getAndUpdate storage
-            storage.withRoot(holder, RootState.Claimed(call))
+            storage.withRoot(holder, RootState.Claimed).copy(openingCalls = storage.openingCalls.put(call, holder))
         }
         val claimed = before.claimable() ?: return null
         claimed.recordOpening(replayRequested, parameters)
@@ -529,7 +561,7 @@ internal class ClientSessionRegistry(
      * Returns the root holder of [sessionId] if [call] claimed it.
      */
     fun claimedRootOrNull(call: OpeningCall, sessionId: SessionId): RootSessionHolder? {
-        return _sessions.value.claimedBy(call)?.takeIf { it.sessionId == sessionId }
+        return _sessions.value.openingCalls[call]?.takeIf { it.sessionId == sessionId }
     }
 
     /**
@@ -541,13 +573,12 @@ internal class ClientSessionRegistry(
      * @return `false` if no marker was queued: the root has no claim, was already answered, or its holder failed
      */
     fun markSetUp(root: RootSessionHolder, response: AcpCreatedSessionResponse): Boolean {
-        fun SessionsStorage.claim(): RootState.Claimed? = stateOf(root) as? RootState.Claimed
+        fun SessionsStorage.isClaimed() = stateOf(root) == RootState.Claimed
 
         val before = _sessions.getAndUpdate { storage ->
-            val claim = storage.claim() ?: return@getAndUpdate storage
-            storage.withRoot(root, RootState.Answered(claim.call, closing = false))
+            if (storage.isClaimed()) storage.withRoot(root, RootState.Answered(ending = false)) else storage
         }
-        if (before.claim() == null) return false
+        if (!before.isClaimed()) return false
         // A failed holder's queue is closed, and its tree is on its way out of the map.
         if (!root.queueSetup(response)) return false
 
@@ -638,12 +669,13 @@ internal class ClientSessionRegistry(
      *
      * When [block] throws, the root it claimed is failed with its failure, wrapped, so an agent request already waiting
      * for that session gets an internal error (-32603) rather than cancelled (-32800) for a bare `CancellationException`.
-     * A later request fails at once with `-32002`. The caller gets the original failure. When the last call ends, the
-     * root holders that no opening claimed are removed and failed.
+     * A later request fails at once with `-32002`. The caller gets the original failure. A root that a close or a
+     * forget has already detached is failed the same way, but alone: the close or the forget settles its subagents.
+     * When the last call ends, the root holders that no opening claimed are removed and failed.
      */
     suspend fun <T> withOpeningCall(block: suspend (OpeningCall) -> T): T {
         val call = OpeningCall()
-        _sessions.update { it.copy(openingCalls = it.openingCalls.add(call)) }
+        _sessions.update { it.copy(openingCalls = it.openingCalls.put(call, null)) }
         val result = try {
             block(call)
         } catch (throwable: Throwable) {
@@ -660,9 +692,12 @@ internal class ClientSessionRegistry(
      */
     private suspend fun endOpeningCall(call: OpeningCall, failure: Throwable?): Unit = withContext(NonCancellable) {
         val before = _sessions.getAndUpdate { it.withoutCall(call, succeeded = failure == null) }
-        val claimed = before.claimedBy(call)
+        val claimed = before.openingCalls[call]
         if (failure != null && claimed != null) {
-            failRootTree(claimed, IllegalStateException("Failed to create session ${claimed.sessionId}", failure))
+            val message = "Failed to create session ${claimed.sessionId}"
+            // Decided from the snapshot that the update replaced, as [SessionsStorage.withoutCall] did.
+            if (before.owns(claimed)) failRootTree(claimed, IllegalStateException(message, failure))
+            else failHolder(claimed, FailedAfterEnd(message, failure))
         }
 
         if (before.openingCalls.size > 1) return@withContext
@@ -674,3 +709,9 @@ internal class ClientSessionRegistry(
         }
     }
 }
+
+/**
+ * The failure of an opening whose root a close or a forget had already detached, so the client no longer tracks the
+ * session.
+ */
+private class FailedAfterEnd(message: String, cause: Throwable) : IllegalStateException(message, cause)

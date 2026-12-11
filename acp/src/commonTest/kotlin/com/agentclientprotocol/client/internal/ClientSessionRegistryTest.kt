@@ -87,11 +87,11 @@ class ClientSessionRegistryTest {
             assertNull(registry.completedSessionOrNull(child), "an opening subagent is not completed")
 
             assertTrue(registry.failSubagentTree(childHolder, IllegalStateException("setup failed")))
-            assertTrue(childHolder.isFailed)
+            assertNotNull(childHolder.failure)
             assertNull(registry.completedSessionOrNull(child), "a failed subagent is not completed")
             assertFalse(childHolder.listSubagent(ClientSubagentSession(grandchildHolder, Recorder(), protocol)), "the failed holder's list is sealed")
-            assertTrue(grandchildHolder.isFailed, "the cascade fails the subtree")
-            assertFalse(rootHolder.isFailed)
+            assertNotNull(grandchildHolder.failure, "the cascade fails the subtree")
+            assertNull(rootHolder.failure)
             assertEquals(listOf<Pair<SessionId, SessionUpdate>>(child to announce(grandchild), grandchild to text("grandchild-queued")), unconnected, "parent first")
 
             /*
@@ -188,7 +188,7 @@ class ClientSessionRegistryTest {
             for (holder in listOf(childHolder, grandchildHolder)) {
                 assertEquals("Session ${holder.sessionId} closed", holder.session.getCompletionExceptionOrNull()?.message)
             }
-            assertFalse(rootHolder.isFailed, "the root's opening is not the removal's to fail")
+            assertNull(rootHolder.failure, "the root's opening is not the removal's to fail")
             assertEquals(
                 listOf<Pair<SessionId, SessionUpdate>>(grandchild to text("grandchild-queued"), child to announce(grandchild)),
                 unconnected,
@@ -376,7 +376,7 @@ class ClientSessionRegistryTest {
             // The cascade has failed the root and waits in the drain of the child's queue.
             val failing = launch { drainingRegistry.failRootTree(rootHolder, IllegalStateException("load failed")) }
             gated.entered.await()
-            assertTrue(rootHolder.isFailed)
+            assertNotNull(rootHolder.failure)
 
             val refused = runCatching { drainingRegistry.claimBeforeRequest(call, root, replayRequested = true, parameters) }
             assertEquals("Session $root is already open or being opened", refused.exceptionOrNull()?.message)
@@ -411,7 +411,7 @@ class ClientSessionRegistryTest {
         // The cascade waits in the drain of the root's queue, before it reaches the child.
         gated.entered.await()
         try {
-            assertFalse(childHolder.isFailed)
+            assertNull(childHolder.failure)
             val refused = assertFailsWith<JsonRpcException> { drainingRegistry.holderForRequest(root) }
             assertEquals(-32002, refused.code, "a request for the failed root fails at once")
             drainingRegistry.deliverSessionUpdate(child, announce(grandchild), null)
@@ -420,7 +420,7 @@ class ClientSessionRegistryTest {
             gated.release()
         }
         failing.join()
-        assertTrue(childHolder.isFailed)
+        assertNotNull(childHolder.failure)
     }
 
     @Test
@@ -495,7 +495,7 @@ class ClientSessionRegistryTest {
      * Removes [root]'s tree as a successful close does, and returns the ids that left the session map.
      */
     private suspend fun ClientSessionRegistry.removeTree(root: RootSessionHolder): Set<SessionId> =
-        detachSessionTree(root).also { settleSessionTree(it) }.removedIds
+        detachSessionTree(root)?.also { settleSessionTree(it) }?.removedIds.orEmpty()
 
     /**
      * Asserts that [id] left the session map, so an opening can claim it as a root: the probe's call then fails, which

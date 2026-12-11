@@ -24,6 +24,7 @@ import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.invoke
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 
@@ -48,7 +49,8 @@ public class ClientSession internal constructor(
     private val updatesFlow: Flow<UpdateWithMeta>,
     private val onClosed: () -> Unit = {},
 ) {
-    private val pendingPermissions = RootPendingPermissions()
+    private val closeStarted = CompletableDeferred<Unit>()
+    private val pendingPermissions = RootPendingPermissions(closeStarted)
 
     private val ended = atomic(false)
 
@@ -157,7 +159,7 @@ public class ClientSession internal constructor(
          * Answer before waiting for the response, so an agent that does not cancel its own permission requests
          * first is not left waiting for a session the client is dropping.
          */
-        pendingPermissions.close()
+        closeStarted.complete(Unit)
         val response = try {
             AcpMethod.AgentMethods.V2.SessionClose(protocol, CloseSessionRequest(sessionId, _meta))
         } catch (e: JsonRpcException) {

@@ -109,6 +109,12 @@ internal class TreeOperations(
     var answerPermission: suspend (SessionUpdate.ToolCallUpdate) -> RequestPermissionResponse = { ALLOWED }
 
     /**
+     * Runs inside the handlers of `fs/read_text_file`, `terminal/create` and `elicitation/create` before they answer,
+     * with the request's method name; it may suspend or throw.
+     */
+    var beforeAnswer: suspend (String) -> Unit = {}
+
+    /**
      * The action of every elicitation this session answers.
      */
     var elicitationAction: ElicitationAction = ElicitationAction.Decline
@@ -142,8 +148,10 @@ internal class TreeOperations(
         return createChild(sessionId)
     }
 
-    override suspend fun fsReadTextFile(path: String, line: UInt?, limit: UInt?, _meta: JsonElement?): ReadTextFileResponse =
-        ReadTextFileResponse(answer())
+    override suspend fun fsReadTextFile(path: String, line: UInt?, limit: UInt?, _meta: JsonElement?): ReadTextFileResponse {
+        beforeAnswer(AcpMethod.ClientMethods.V1.FsReadTextFile.methodName.name)
+        return ReadTextFileResponse(answer())
+    }
 
     override suspend fun terminalCreate(
         command: String,
@@ -152,10 +160,15 @@ internal class TreeOperations(
         env: List<EnvVariable>,
         outputByteLimit: ULong?,
         _meta: JsonElement?,
-    ): CreateTerminalResponse = CreateTerminalResponse(answer())
+    ): CreateTerminalResponse {
+        beforeAnswer(AcpMethod.ClientMethods.V1.TerminalCreate.methodName.name)
+        return CreateTerminalResponse(answer())
+    }
 
-    override suspend fun createElicitation(request: CreateElicitationRequest): CreateElicitationResponse =
-        CreateElicitationResponse(elicitationAction, _meta = JsonPrimitive(answer()))
+    override suspend fun createElicitation(request: CreateElicitationRequest): CreateElicitationResponse {
+        beforeAnswer(AcpMethod.ClientMethods.V1.ElicitationCreate.methodName.name)
+        return CreateElicitationResponse(elicitationAction, _meta = JsonPrimitive(answer()))
+    }
 
     override suspend fun completeElicitation(notification: CompleteElicitationNotification) {
         completedElicitations.update { it + notification.elicitationId }
