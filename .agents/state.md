@@ -205,3 +205,14 @@ programmers on `opus`
   - Then `./gradlew check`; the user reviews the working-tree diff; then commit and port to 09/10/11.
 - DO NOT reformat `SessionsStorage.withoutCall`: the user hand-formatted it for readability. Keep its layout when
   applying the fixes above (KDoc changes only, plus what fix 4 requires inside it, in the same style).
+- Committed and pushed (user, 2026-12-11): `3d7b306` on `eugenethedev/subagents`.
+- Port (user, 2026-12-11): 09 rebased onto master (drops the merged 08 commit, force-push OK); the fix lands as a
+  SEPARATE commit on 09 (#184 has a reviewer; no amend). Split by layer: 09 gets code, AGENTS.md, acp.api,
+  commonTest, `ScriptedAgentTransport`; 10 gets a separate commit with the jvm tests + `ClientSessionForgetTest`.
+  10 and 11 rebased onto the new 09, each layer `check`ed, force-push 09–11, identity with `3d7b306`.
+  - 09: `ada432c` (rebased, tree == `13c5a64`) + `93ad091` (fix), `check` green.
+  - 10: `d4f63ad` (rebased) + `fc7b731` (tests); 11: `75ad09a`; 11's tree == `3d7b306` minus excluded paths.
+    `check` green on 09, 10, 11. Force-pushed 2026-12-11: #184 `ada432c,93ad091`, #185 `d4f63ad,fc7b731`,
+    #186 `75ad09a`, all MERGEABLE.
+- Next: optional reviewer run on `3d7b306` (reviews on); PR bodies of #184/#185 don't mention forget yet; reply to
+  r4842569203 only if the user asks.
