@@ -322,9 +322,11 @@ Calls with a missing or `false` capability fail locally. An agent without a stat
   - ✅ Capability negotiation, session lifecycle, prompt streaming
   - ✅ Tool-call progress, execution plans, permission requests routed to clients
   - ✅ File-system operations executed via client callbacks
+  - ✅ Subagent sessions (v1 `subagents` capability): announce nested sessions, stream their updates, grant cancel, replay them on load (`AgentSubagents`, unstable)
 - **Client runtime**
   - ✅ Capability advertising and lifecycle management
   - ✅ File-system helpers, permission handling, and session update listeners
+  - ✅ Subagent sessions: observe, cancel, and close the agent's nested sessions (`ClientSubagentSession`, unstable)
   - ✅ Utilities for embedding ACP into desktop/CLI experiences
 - **Transports**
   - ✅ STDIO binding out of the box
