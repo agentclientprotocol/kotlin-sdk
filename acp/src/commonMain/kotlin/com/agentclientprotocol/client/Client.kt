@@ -54,7 +54,8 @@ public class Client(
     private val _elicitationToSession = ElicitationSessionStore()
 
     /**
-     * Registers a handler of a session-scoped request that the session's operations answer through [Ops].
+     * Registers a handler of a session-scoped request that the session's operations answer through [Ops]. A close or
+     * forget of the session ends it with `-32800`.
      */
     private inline fun <reified Ops : Any, P : AcpRequest, R : AcpResponse> handleSessionRequest(
         method: AcpMethod.AcpRequestResponseMethod<P, R>,
@@ -62,21 +63,44 @@ public class Client(
         crossinline call: suspend Ops.(P) -> R,
     ) {
         protocol.setRequestHandler(method) { params ->
-            val session = sessions.awaitSession(sessionIdOf(params))
-            val ops = session.operations as? Ops ?: sessionMethodNotFound<Ops>(method)
-            session.executeWithSession { ops.call(params) }
+            val sessionId = sessionIdOf(params)
+            // An internal cancellation: https://agentclientprotocol.com/protocol/v1/cancellation
+            val ended = { throw JsonRpcException(JsonRpcErrorCode.CANCELLED.code, "The client ended session $sessionId") }
+            serveSessionRequest(sessionId, ended) { session ->
+                val ops = session.operations as? Ops ?: sessionMethodNotFound<Ops>(method)
+                ops.call(params)
+            }
         }
     }
 
     @OptIn(UnstableApi::class)
     private suspend fun createSessionElicitation(params: CreateElicitationRequest, sessionId: SessionId): CreateElicitationResponse {
-        val session = sessions.awaitSession(sessionId)
-        val ops = session.operations as? ElicitationOperations
-            ?: sessionMethodNotFound<ElicitationOperations>(AcpMethod.ClientMethods.V1.ElicitationCreate)
-        val response = session.executeWithSession { ops.createElicitation(params) }
+        // A dismissed elicitation, which agents must handle: https://agentclientprotocol.com/protocol/v1/elicitation
+        val response = serveSessionRequest(sessionId, endedAnswer = { CreateElicitationResponse(ElicitationAction.Cancel) }) { session ->
+            val ops = session.operations as? ElicitationOperations
+                ?: sessionMethodNotFound<ElicitationOperations>(AcpMethod.ClientMethods.V1.ElicitationCreate)
+            ops.createElicitation(params)
+        }
         // elicitation/complete only follows an accepted URL elicitation, so track only those.
         trackUrlElicitationIfAccepted(params.mode, response, sessionId)
         return response
+    }
+
+    /**
+     * Serves a request of the agent for [sessionId] with [answer] once the session has opened, unless the client
+     * closes or forgets the session first: then [answer] is cancelled, and the request gets [endedAnswer].
+     */
+    private suspend fun <T> serveSessionRequest(
+        sessionId: SessionId,
+        endedAnswer: () -> T,
+        answer: suspend (BaseClientSession) -> T,
+    ): T {
+        // Taken before the first suspension, so the request joins the race even while it waits for the session.
+        val holder = sessions.holderForRequest(sessionId)
+        return holder.answerUnlessEnded(endedAnswer) {
+            val session = holder.session.await()
+            session.executeWithSession { answer(session) }
+        }
     }
 
     private fun createClientSession(
@@ -98,17 +122,18 @@ public class Client(
      * The caller must pass a [request] for the id of [sessionHolder].
      */
     internal suspend fun closeSession(sessionHolder: RootSessionHolder, request: CloseSessionRequest): CloseSessionResponse {
-        when (sessions.closeTarget(sessionHolder)) {
-            ClientSessionRegistry.CloseTarget.OPEN -> {}
-            ClientSessionRegistry.CloseTarget.FAILED -> error("Session ${request.sessionId} failed to open and can't be closed")
-            ClientSessionRegistry.CloseTarget.CLOSED -> return CloseSessionResponse()
+        when (sessions.endTarget(sessionHolder)) {
+            ClientSessionRegistry.EndTarget.OPEN -> {}
+            ClientSessionRegistry.EndTarget.FAILED -> error("Session ${request.sessionId} failed to open and can't be closed")
+            ClientSessionRegistry.EndTarget.CLOSED -> return CloseSessionResponse()
+            ClientSessionRegistry.EndTarget.FORGOTTEN -> error("Session ${request.sessionId} was forgotten and can't be closed")
         }
 
         /*
          * Answer before waiting for the response: an agent whose close waits for its work to end, a subagent's
          * included, would otherwise wait for the permission answer while the client waits for the close response.
          */
-        sessions.markClosing(sessionHolder)
+        sessions.markEnding(sessionHolder)
 
         var detached: ClientSessionRegistry.DetachedTree? = null
         try {
@@ -119,14 +144,14 @@ public class Client(
              */
             return protocol.sendRequest(
                 AcpMethod.AgentMethods.V1.SessionClose, request,
-                onResponse = { detached = detachClosedSession(sessionHolder) })
+                onResponse = { detached = detachEndedSession(sessionHolder) })
         } catch (e: JsonRpcException) {
             /*
              * ACP asks the client to treat `-32002` as a successful close:
              * https://agentclientprotocol.com/protocol/v1/session-setup#closing-active-sessions
              */
             if (e.code != JsonRpcErrorCode.RESOURCE_NOT_FOUND.code) throw e
-            detached = detachClosedSession(sessionHolder)
+            detached = detachEndedSession(sessionHolder)
             return CloseSessionResponse()
         } finally {
             detached?.let { sessions.settleSessionTree(it) }
@@ -134,11 +159,33 @@ public class Client(
     }
 
     /**
-     * Detaches the closed root's tree and removes the elicitation entries of the ids removed with it, so a later
-     * session of such an id keeps its own. It doesn't suspend, so the close's response hook can run it.
+     * Forgets the root of [sessionHolder] without telling the agent: ends its pending requests as a close does when it
+     * starts, then removes its tree as a successful close does, and settles it. Does nothing if the tree is gone
+     * already, failed to open or was forgotten.
      */
-    private fun detachClosedSession(sessionHolder: RootSessionHolder): ClientSessionRegistry.DetachedTree {
-        val detached = sessions.detachSessionTree(sessionHolder)
+    internal suspend fun forgetSession(sessionHolder: RootSessionHolder) {
+        when (sessions.endTarget(sessionHolder)) {
+            ClientSessionRegistry.EndTarget.OPEN -> {}
+            ClientSessionRegistry.EndTarget.FAILED,
+            ClientSessionRegistry.EndTarget.CLOSED,
+            ClientSessionRegistry.EndTarget.FORGOTTEN -> return
+        }
+
+        // Before the detach, so a close that sees the root gone sees the mark. Only the first forget goes on.
+        if (!sessionHolder.markForgotten()) return
+        sessions.markEnding(sessionHolder)
+        val detached = detachEndedSession(sessionHolder) ?: return
+        sessions.settleSessionTree(detached)
+    }
+
+    /**
+     * Detaches the closed or forgotten root's tree and removes the elicitation entries of the ids removed with it, so
+     * a later session of such an id keeps its own. It doesn't suspend, so the close's response hook can run it.
+     *
+     * @return `null` if the tree stayed, see [ClientSessionRegistry.detachSessionTree]
+     */
+    private fun detachEndedSession(sessionHolder: RootSessionHolder): ClientSessionRegistry.DetachedTree? {
+        val detached = sessions.detachSessionTree(sessionHolder) ?: return null
         @OptIn(UnstableApi::class)
         _elicitationToSession.removeBySessions(detached.removedIds)
         return detached
@@ -433,7 +480,7 @@ public class Client(
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the new session
      * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client. To
-     *   load an open session again, close it first.
+     *   load an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
     public suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         val knownId = KnownSessionId(sessionId, replayRequested = true)
@@ -469,7 +516,7 @@ public class Client(
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the loaded session
      * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client. To
-     *   load an open session again, close it first.
+     *   load an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
     public suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operations: ClientSessionOperations): ClientSession {
         val knownId = KnownSessionId(sessionId, replayRequested = true)
@@ -574,7 +621,8 @@ public class Client(
      * [ClientOperationsFactory.createClientOperations]; they must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the resumed session
-     * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client
+     * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client. To
+     *   resume an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
     @UnstableApi
     public suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
@@ -601,7 +649,8 @@ public class Client(
      * @param operations the operations of the session, which must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the resumed session
-     * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client
+     * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client. To
+     *   resume an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
     @UnstableApi
     public suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operations: ClientSessionOperations): ClientSession {

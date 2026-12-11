@@ -6,68 +6,38 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.IdleStopReason
 import com.agentclientprotocol.model.StateUpdate
 import kotlinx.atomicfu.atomic
-import kotlinx.atomicfu.getAndUpdate
 import kotlinx.atomicfu.update
-import kotlinx.atomicfu.updateAndGet
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.Deferred
 
 /**
  * Answers a session's pending permission requests with `cancelled` when the session's work is cancelled or the
- * session is closed.
+ * session ends.
  *
- * Every request races the app's handler against one per-session signal, so completing it answers all of them, and the
- * race is the only answering path. A completed signal also answers the requests that arrive while it stays in place.
+ * Every request races the app's handler against [ended] and the current cancel signal, and the race is the only
+ * answering path. A completed signal also answers the requests that arrive while it stays in place, so [ended] answers
+ * every later one.
+ *
+ * @param ended the session's end signal, owned by its holder
  */
-internal sealed class PendingPermissions {
+internal sealed class PendingPermissions(private val ended: Deferred<Unit>) {
     protected val signal = atomic(CompletableDeferred<Unit>())
 
     /**
-     * Runs [answer], unless the requests are cancelled first: then [answer] is cancelled, and the result is
-     * [cancelledAnswer] once it has finished.
+     * Runs [answer], unless the requests are cancelled or the session ends first: then [answer] is cancelled, and the
+     * result is [cancelledAnswer] once it has finished.
      *
      * [answer] runs in the caller's context, so session context elements stay visible to the app's handler.
      */
-    suspend fun <T> answerUnlessCancelled(cancelledAnswer: () -> T, answer: suspend () -> T): T {
-        val cancelled = signal.value
-        if (cancelled.isCompleted) return cancelledAnswer()
-
-        return coroutineScope {
-            val pending = async { answer() }
-            select {
-                pending.onAwait { it }
-                cancelled.onAwait {
-                    pending.cancel()
-                    cancelledAnswer()
-                }
-            }
-        }
-    }
-
-    /**
-     * Answers every pending and every later request with `cancelled`, permanently.
-     */
-    fun close() {
-        signal.getAndSet(CLOSED).complete(Unit)
-    }
-
-    protected companion object {
-        /*
-         * Marks a closed session and is never replaced. Compare by identity: a root's signal completed by a cancel is
-         * replaced by [RootPendingPermissions.clearCancellation]. It is already completed, so it answers later requests
-         * right away, and sharing it between sessions is safe.
-         */
-        val CLOSED = CompletableDeferred(Unit)
-    }
+    suspend fun <T> answerUnlessCancelled(cancelledAnswer: () -> T, answer: suspend () -> T): T =
+        answerUnlessCompleted(listOf(ended, signal.value), cancelledAnswer, answer)
 }
 
 /**
  * The pending permission requests of a root session: the session cancels them when the client cancels its turn, and
  * clears the cancellation when a new prompt starts.
  */
-internal class RootPendingPermissions : PendingPermissions() {
+internal class RootPendingPermissions(ended: Deferred<Unit>) : PendingPermissions(ended) {
     /**
      * Answers every pending request, and every later one until [clearCancellation], with `cancelled`.
      */
@@ -80,20 +50,20 @@ internal class RootPendingPermissions : PendingPermissions() {
      * requests already waiting on it are still answered by the next cancel.
      */
     fun clearCancellation() {
-        signal.update { current -> if (current.isCompleted && current !== CLOSED) CompletableDeferred() else current }
+        signal.update { current -> if (current.isCompleted) CompletableDeferred() else current }
     }
 }
 
 /**
  * Answers a subagent's pending permission requests with `cancelled` when its work is cancelled, by the client or by
- * the agent, or when it is closed. Requests that arrive after a cancel reach the app.
+ * the agent, or when it ends. Requests that arrive after a cancel reach the app.
  *
  * A subagent has no prompt, so its work is known only from the `state` its parent's stream reports, and ACP asks the
  * client to answer its requests once it reports `idle` with `cancelled`. States are followed at arrival, because the
  * parent's stream can lag behind the requests, and a state that arrives before the root's answer is held back until
  * [onSetup].
  */
-internal class SubagentPendingPermissions : PendingPermissions() {
+internal class SubagentPendingPermissions(ended: Deferred<Unit>) : PendingPermissions(ended) {
     /*
      * Plain fields: only [onState] and [onSetup] use them, called from the read loop or from the first, non-suspending
      * part of a `session/update` handler, and the read loop runs those one at a time. Before the root's answer,
@@ -146,15 +116,15 @@ internal class SubagentPendingPermissions : PendingPermissions() {
     }
 
     /*
-     * Answers the requests pending now, and gives later ones a fresh signal unless the session is closed.
+     * Answers the requests pending now, and gives later ones a fresh signal.
      */
     private fun answerPending() {
-        signal.getAndUpdate { current -> if (current === CLOSED) current else CompletableDeferred() }.complete(Unit)
+        signal.getAndSet(CompletableDeferred()).complete(Unit)
     }
 
     /**
      * Sets the requests pending now aside: completing the returned signal answers them, and not the later ones. The
-     * next cancel or [close] still answers them too.
+     * next cancel or the session's end still answers them too.
      *
      * @return the signal of the requests set aside, or `null` if the signal is completed, so no request waits on it
      */

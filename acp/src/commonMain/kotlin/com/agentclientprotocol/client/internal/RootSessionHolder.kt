@@ -52,9 +52,24 @@ internal class RootSessionHolder(
      */
     val appliesHeldState: Boolean get() = _opening.value?.replayRequested != true
 
+    private val _forgotten = atomic(false)
+
+    /**
+     * Whether [ClientSession.forget] removed this root. Set before the removal and never cleared, so a reader that
+     * sees the root gone from the session map also sees the mark.
+     */
+    val isForgotten: Boolean get() = _forgotten.value
+
+    /**
+     * Marks this root forgotten.
+     *
+     * @return `false` if an earlier forget marked it
+     */
+    fun markForgotten(): Boolean = _forgotten.compareAndSet(false, true)
+
     override val root: RootSessionHolder get() = this
 
-    override val permissions: RootPendingPermissions = RootPendingPermissions()
+    override val permissions: RootPendingPermissions = RootPendingPermissions(ended)
 
     override fun sessionCwd(): String = claimedParameters().cwd
 

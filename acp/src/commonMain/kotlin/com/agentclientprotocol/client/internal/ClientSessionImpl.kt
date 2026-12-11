@@ -67,6 +67,7 @@ internal class ClientSessionImpl(
         content: List<ContentBlock>,
         _meta: JsonElement?,
     ): Flow<Event> = channelFlow {
+        checkNotForgotten()
         val promptSession = PromptSession(Channel(Channel.UNLIMITED))
         if (!activePrompt.compareAndSet(null, promptSession)) error("There is active prompt execution")
         holder.permissions.clearCancellation()
@@ -108,6 +109,7 @@ internal class ClientSessionImpl(
     }
 
     override suspend fun cancel() {
+        checkNotForgotten()
         try {
             AcpMethod.AgentMethods.V1.SessionCancel(protocol, CancelNotification(sessionId))
         } finally {
@@ -117,6 +119,17 @@ internal class ClientSessionImpl(
 
     override suspend fun close(_meta: JsonElement?): CloseSessionResponse =
         client.closeSession(holder, CloseSessionRequest(sessionId, _meta))
+
+    override suspend fun forget() {
+        client.forgetSession(holder)
+    }
+
+    /**
+     * The id may belong to another session by now, so a forgotten session sends nothing.
+     */
+    private fun checkNotForgotten() {
+        check(!holder.isForgotten) { "Session $sessionId was forgotten" }
+    }
 
     @UnstableApi
     override val subagents: List<ClientSubagentSession>
@@ -143,6 +156,7 @@ internal class ClientSessionImpl(
 
 
     override suspend fun setMode(modeId: SessionModeId, _meta: JsonElement?): SetSessionModeResponse {
+        checkNotForgotten()
         return AcpMethod.AgentMethods.V1.SessionSetMode(protocol, SetSessionModeRequest(sessionId, modeId, _meta))
     }
 
@@ -160,6 +174,7 @@ internal class ClientSessionImpl(
 
     @UnstableApi
     override suspend fun setModel(modelId: ModelId, _meta: JsonElement?): SetSessionModelResponse {
+        checkNotForgotten()
         return AcpMethod.AgentMethods.V1.SessionSetModel(protocol, SetSessionModelRequest(sessionId, modelId, _meta))
     }
 
@@ -175,6 +190,7 @@ internal class ClientSessionImpl(
 
     @UnstableApi
     override suspend fun setConfigOption(configId: SessionConfigId, value: SessionConfigOptionValue, _meta: JsonElement?): SetSessionConfigOptionResponse {
+        checkNotForgotten()
         val response = AcpMethod.AgentMethods.V1.SessionSetConfigOption(protocol, SetSessionConfigOptionRequest(sessionId, configId, value, _meta))
         // TODO remove together with the deprecated ClientSession.configOptions.
         _configOptions.value = response.configOptions

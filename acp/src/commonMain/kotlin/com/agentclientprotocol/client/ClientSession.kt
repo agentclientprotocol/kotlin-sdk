@@ -62,13 +62,18 @@ public interface ClientSession : BaseClientSession {
      * The agent must cancel any ongoing work (as if `session/cancel` was called)
      * and then free up any resources associated with the session.
      *
-     * ### Pending permission requests
+     * ### Pending requests
      *
-     * When the close starts, every pending permission request of this session is answered with
-     * [RequestPermissionOutcome.Cancelled] and its handler is cancelled, without waiting for the response and
-     * even if the close then fails. Requests that arrive later are answered `cancelled` without reaching
-     * [operations]. The same holds for every subagent session below this one, in [subagents] and their own
-     * [ClientSubagentSession.subagents].
+     * When the close starts, without waiting for the response and even if the close then fails, the client ends the
+     * agent's requests for this session that are pending:
+     * - a permission request is answered with [RequestPermissionOutcome.Cancelled];
+     * - an `elicitation/create` request is answered with [ElicitationAction.Cancel];
+     * - a file system (`fs/`) or terminal (`terminal/`) request gets a `-32800` (request cancelled) error.
+     *
+     * Their handlers in [operations] are cancelled, and each request is answered once its handler has finished.
+     * Such requests that arrive later, while the client still knows the session, are answered the same way at once,
+     * without reaching [operations]. The same holds for every subagent session below this one, in [subagents] and
+     * their own [ClientSubagentSession.subagents].
      *
      * ### After a successful response
      *
@@ -78,7 +83,7 @@ public interface ClientSession : BaseClientSession {
      * resumes, so updates that the client handles in between still reach it. After the tree is dropped:
      * - later updates for its session ids go to the [GlobalSessionUpdateHandler], and the agent's requests for them
      *   fail;
-     * - a subagent that hasn't finished opening fails, so its waiting requests fail too;
+     * - a subagent that hasn't finished opening fails;
      * - each [ClientSubagentSession] keeps its last values and its [ClientSubagentSession.operations], but its
      *   [ClientSubagentSession.canCancel] is `false` and its [ClientSubagentSession.cancel] throws;
      * - the [subagents] lists stay as they were.
@@ -118,19 +123,74 @@ public interface ClientSession : BaseClientSession {
      * - a call after a failed close sends the request again, and calls made while a close is in flight send their own
      *   requests;
      * - if the opening of this session failed, which a call of [operations] that reads this session from its context
-     *   during the opening can see, this function throws [IllegalStateException] and sends nothing. The client then
-     *   doesn't close the agent's session. It stays open until the connection ends, unless the id is loaded or
-     *   resumed again and then closed.
+     *   during the opening can see, and no close had succeeded before it failed, this function throws
+     *   [IllegalStateException] and sends nothing. The client then doesn't close the agent's session. It stays open until the connection ends,
+     *   unless the id is loaded or resumed again and then closed;
+     * - after [forget], this function throws [IllegalStateException] and sends nothing, see there.
      *
      * Only available if the agent advertises the `session.close` capability.
      *
      * Corresponds to the [com.agentclientprotocol.model.AcpMethod.AgentMethods.V1.SessionClose]
      *
-     * @throws IllegalStateException if the opening of this session failed
+     * @throws IllegalStateException if the opening of this session failed and no close succeeded before, or if this
+     *   session was forgotten
      * @throws com.agentclientprotocol.protocol.JsonRpcException if the agent answers with an error other than
      *   `-32002`
      */
     public suspend fun close(_meta: JsonElement? = null): CloseSessionResponse
+
+    /**
+     * Stops tracking this session in the client, without telling the agent, so its id can be loaded or resumed again.
+     *
+     * Use it when [close] isn't possible: the agent doesn't advertise the `session.close` capability, or a close
+     * failed. The agent keeps the session, and may keep working in it and sending messages for it, until the
+     * connection ends.
+     *
+     * ### What it removes
+     *
+     * The client drops the whole tree, this session and every subagent below it, as a successful [close] does, before
+     * this function returns:
+     * - later updates for its session ids go to the [GlobalSessionUpdateHandler], and the agent's requests for them
+     *   fail with `-32002` (resource not found);
+     * - the id can be opened again with [Client.loadSession] or [Client.resumeSession];
+     * - the subagents are closed, as [close] describes, and the [subagents] lists stay as they were;
+     * - an `elicitation/complete` for an elicitation of the tree is ignored.
+     *
+     * A call of [operations] in progress, and the delivery of an update that the client took before the removal, can
+     * still run after this function returns.
+     *
+     * ### Pending requests
+     *
+     * The client ends the agent's pending requests for the tree as a [close] does when it starts, see there: a
+     * permission request is answered [RequestPermissionOutcome.Cancelled], an `elicitation/create` request
+     * [ElicitationAction.Cancel], and a file system (`fs/`) or terminal (`terminal/`) request gets a `-32800`
+     * (request cancelled) error.
+     *
+     * ### Turn in flight
+     *
+     * This function sends no `session/cancel`, so call [cancel] first to stop the agent's turn. The flow of a [prompt]
+     * in progress gets no further updates and keeps waiting for the agent's response, which then ends it.
+     *
+     * ### After forget
+     *
+     * This object no longer speaks for the session, because the id may belong to another session by then: [prompt],
+     * [cancel], [setMode], [setModel], [setConfigOption] and [close] throw [IllegalStateException] and send nothing.
+     * The flow of [prompt] throws when it is collected. The other members keep their last values.
+     *
+     * ### Repeated and concurrent calls
+     *
+     * - A second call, a call after a successful [close], and a call after the opening of this session failed do
+     *   nothing.
+     * - A [close] in flight still returns the agent's answer, and the session counts as forgotten.
+     *
+     * ### During the opening
+     *
+     * A call of [operations] that reads this session from its context during the opening, before the call that opens
+     * it returns, may forget it, as it may [close] it. The tree is removed at once, and later updates are handled as
+     * above. If the opening then succeeds, it returns this forgotten object. If it fails, it throws as usual, and the
+     * updates it hasn't delivered yet go to the [GlobalSessionUpdateHandler].
+     */
+    public suspend fun forget()
 
     /**
      * The flag indicates whether the agent supports the session mode changing.

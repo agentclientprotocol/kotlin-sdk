@@ -459,6 +459,7 @@ public abstract interface class com/agentclientprotocol/client/ClientSession : c
 	public abstract fun cancel (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun close (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun close$default (Lcom/agentclientprotocol/client/ClientSession;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun forget (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getAvailableModels ()Ljava/util/List;
 	public abstract fun getAvailableModes ()Ljava/util/List;
 	public abstract fun getClient ()Lcom/agentclientprotocol/client/Client;

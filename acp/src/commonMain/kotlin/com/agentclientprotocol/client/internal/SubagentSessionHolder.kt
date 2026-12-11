@@ -71,7 +71,7 @@ internal class SubagentSessionHolder(
 
     private val opening = atomic<OpeningState>(OpeningState.NotStarted)
 
-    override val permissions: SubagentPendingPermissions = SubagentPendingPermissions()
+    override val permissions: SubagentPendingPermissions = SubagentPendingPermissions(ended)
 
     override val root: RootSessionHolder get() = parent.root
 
@@ -175,7 +175,7 @@ internal class SubagentSessionHolder(
 
             // The root's opening can still fail after its answer, failing every holder below, so wait for the parent.
             parent.session.join()
-            if (parent.isFailed) return
+            if (parent.failure != null) return
 
             queue.close()
             /*
