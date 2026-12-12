@@ -53,7 +53,9 @@ import com.agentclientprotocol.protocol.readProtocolVersionOrNull
 import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.protocol.setRequestOutcomeHandler
+import com.agentclientprotocol.protocol.toJsonRpcError
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
@@ -186,10 +188,10 @@ public class Agent(
              * matters, so a send that fails must not replace it or skip releasing the turn. A dead protocol
              * fails here on [Protocol]'s own liveness check, which is what keeps a shutdown silent.
              */
-            fun reportIdle(stopReason: StopReason?) {
+            fun reportIdle(stopReason: StopReason?, error: JsonRpcError? = null) {
                 if (terminalIdleSent) return
                 runCatching {
-                    sendSessionUpdate(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = stopReason)))
+                    sendSessionUpdate(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = stopReason, error = error)))
                 }.onFailure { t ->
                     logger.debug(t) { "Could not report session ${session.sessionId} idle" }
                 }
@@ -271,16 +273,14 @@ public class Agent(
                         throw t
                     }
                     /*
-                    The turn failed for a reason the SDK cannot characterise after insertion. Without a
-                    terminal update the client waits forever on a turn that is already dead, so send one
-                    here — with no stop reason, because none of the defined ones is honest about a failure.
-                    Reporting the real reason stays the implementation's job.
+                    The turn failed after insertion. Report its JSON-RPC error and close the turn so the client
+                    can distinguish a failure from a normal end.
                      */
                     else -> {
                         logger.error(t) {
-                            "Turn for session ${session.sessionId} failed; reporting it idle with no stop reason"
+                            "Turn for session ${session.sessionId} failed; reporting its error"
                         }
-                        reportIdle(stopReason = null)
+                        reportIdle(StopReason.Error, t.toJsonRpcError())
                     }
                 }
             }

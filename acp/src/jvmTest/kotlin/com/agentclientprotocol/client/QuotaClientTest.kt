@@ -136,6 +136,53 @@ class QuotaClientTest {
     }
 
     @Test
+    fun `quota snapshots reach handlers in wire order for v1 and v2`() {
+        val startedV1 = CompletableDeferred<Unit>()
+        val releaseV1 = CompletableDeferred<Unit>()
+        val deliveredV1 = CompletableDeferred<List<String>>()
+        val appliedV1 = mutableListOf<String>()
+        val handlerV1 = QuotaStatusUpdateHandler { notification ->
+            val poolId = notification.pools.single().poolId.value
+            if (poolId == "older") {
+                startedV1.complete(Unit)
+                releaseV1.await()
+            }
+            appliedV1 += poolId
+            if (appliedV1.size == 2) deliveredV1.complete(appliedV1.toList())
+        }
+        withV1Client("{}", handler = handlerV1) { client, transport ->
+            transport.deliverQuotaUpdate("older")
+            startedV1.await()
+            transport.deliverQuotaUpdate("newer")
+            client.quotaStatus()
+            releaseV1.complete(Unit)
+            assertEquals(listOf("older", "newer"), deliveredV1.await())
+        }
+
+        val startedV2 = CompletableDeferred<Unit>()
+        val releaseV2 = CompletableDeferred<Unit>()
+        val deliveredV2 = CompletableDeferred<List<String>>()
+        val appliedV2 = mutableListOf<String>()
+        val handlerV2 = QuotaStatusUpdateHandler { notification ->
+            val poolId = notification.pools.single().poolId.value
+            if (poolId == "older") {
+                startedV2.complete(Unit)
+                releaseV2.await()
+            }
+            appliedV2 += poolId
+            if (appliedV2.size == 2) deliveredV2.complete(appliedV2.toList())
+        }
+        withV2Client("{}", handler = handlerV2) { client, transport ->
+            transport.deliverQuotaUpdate("older")
+            startedV2.await()
+            transport.deliverQuotaUpdate("newer")
+            client.quotaStatus()
+            releaseV2.complete(Unit)
+            assertEquals(listOf("older", "newer"), deliveredV2.await())
+        }
+    }
+
+    @Test
     fun `legacy client and negotiator constructors without quota handler remain compatible`() {
         withClient(
             quotaImplemented = false,
@@ -222,12 +269,12 @@ class QuotaClientTest {
             fireClose()
         }
 
-        fun deliverQuotaUpdate() {
+        fun deliverQuotaUpdate(poolId: String = "plan") {
             fireFrame(
                 TransportFrame.Single(
                     com.agentclientprotocol.rpc.JsonRpcNotification(
                         method = com.agentclientprotocol.rpc.MethodName("quota/status_update"),
-                        params = ACPJson.parseToJsonElement("""{"pools":[{"poolId":"plan","meters":[]}]}"""),
+                        params = ACPJson.parseToJsonElement("""{"pools":[{"poolId":"$poolId","meters":[]}]}"""),
                     )
                 )
             )

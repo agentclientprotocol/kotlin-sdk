@@ -11,7 +11,8 @@ import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 @UnstableApi
 public fun interface QuotaStatusUpdateHandler {
     /**
-     * Handles an updated quota pools snapshot reported by the agent.
+     * Handles a full quota pools snapshot reported by the agent. Notifications arrive in wire order, so each
+     * snapshot replaces the previous one.
      */
     public suspend fun onQuotaStatusUpdate(notification: QuotaStatusUpdateNotification)
 }

@@ -254,6 +254,7 @@ public data class QuotaStatusUpdateNotification(
  * @property poolId unique identifier for the pool
  * @property label human-readable label for the pool
  * @property description optional description explaining the pool or its state
+ * @property url optional page where the user can view the pool's usage or manage its limits
  * @property state current availability state of the pool
  * @property meters meters reported for this pool
  * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
@@ -264,6 +265,7 @@ public data class QuotaPool(
     val poolId: QuotaPoolId,
     val label: String? = null,
     val description: String? = null,
+    val url: String? = null,
     val state: QuotaPoolState? = null,
     val meters: List<QuotaMeter> = emptyList(),
     override val _meta: JsonElement? = null,
@@ -465,6 +467,7 @@ internal object QuotaPoolSerializer : JsonObjectSerializer<QuotaPool>(
             poolId = poolId,
             label = obj["label"].stringOrNull(),
             description = obj["description"].stringOrNull(),
+            url = obj["url"].stringOrNull(),
             state = obj.decodeOrNull(json, "state", QuotaPoolState.serializer()),
             meters = meters,
             _meta = obj.lenientMeta(),
@@ -475,6 +478,7 @@ internal object QuotaPoolSerializer : JsonObjectSerializer<QuotaPool>(
         put("poolId", JsonPrimitive(value.poolId.value))
         value.label?.let { put("label", JsonPrimitive(it)) }
         value.description?.let { put("description", JsonPrimitive(it)) }
+        value.url?.let { put("url", JsonPrimitive(it)) }
         value.state?.let { put("state", json.encodeToJsonElement(QuotaPoolState.serializer(), it)) }
         put("meters", JsonArray(value.meters.map { json.encodeToJsonElement(QuotaMeter.serializer(), it) }))
         value._meta?.let { put("_meta", it) }
