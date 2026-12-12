@@ -263,6 +263,7 @@ public fun AgentCapabilities.toV1(): V1AgentCapabilities {
         nes = nes,
         positionEncoding = positionEncoding,
         providers = providers,
+        quota = quota,
         _meta = _meta,
     )
 }
@@ -288,6 +289,7 @@ public fun V1AgentCapabilities.toV2(): AgentCapabilities = AgentCapabilities(
     providers = providers,
     nes = nes,
     positionEncoding = positionEncoding,
+    quota = quota,
     _meta = _meta,
 )
 

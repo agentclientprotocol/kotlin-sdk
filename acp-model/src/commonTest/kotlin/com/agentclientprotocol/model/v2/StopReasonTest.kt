@@ -24,6 +24,7 @@ class StopReasonTest {
         assertEquals(StopReason.MaxTurnRequests, decode("\"max_turn_requests\""))
         assertEquals(StopReason.Refusal, decode("\"refusal\""))
         assertEquals(StopReason.Cancelled, decode("\"cancelled\""))
+        assertEquals(StopReason.Error, decode("\"error\""))
     }
 
     @Test
@@ -33,6 +34,7 @@ class StopReasonTest {
         assertEquals("\"max_turn_requests\"", encode(StopReason.MaxTurnRequests))
         assertEquals("\"refusal\"", encode(StopReason.Refusal))
         assertEquals("\"cancelled\"", encode(StopReason.Cancelled))
+        assertEquals("\"error\"", encode(StopReason.Error))
     }
 
     // Unknown values (forward compatibility)
@@ -72,7 +74,12 @@ class StopReasonTest {
     }
 
     @Test
-    fun `converting Unknown to v1 fails instead of losing data`() {
+    fun `converting Error or Unknown to v1 fails instead of losing data`() {
+        val errorException = assertFailsWith<ProtocolConversionException> {
+            StopReason.Error.toV1()
+        }
+        assertEquals("v2 StopReason variant `error` cannot be represented in v1", errorException.message)
+
         val exception = assertFailsWith<ProtocolConversionException> {
             StopReason.Unknown("max_cost").toV1()
         }

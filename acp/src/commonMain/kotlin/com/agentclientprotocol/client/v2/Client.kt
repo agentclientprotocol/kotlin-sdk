@@ -2,10 +2,14 @@ package com.agentclientprotocol.client.v2
 
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.annotations.UnstableApi
+import com.agentclientprotocol.client.QuotaStatusUpdateHandler
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
+import com.agentclientprotocol.model.QuotaStatusRequest
+import com.agentclientprotocol.model.QuotaStatusResponse
+import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.CompleteElicitationNotification
@@ -55,6 +59,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -82,7 +88,17 @@ private val logger = KotlinLogging.logger {}
 public class Client(
     public val protocol: Protocol,
     private val elicitation: ElicitationHandler? = null,
+    private val quotaStatusUpdateHandler: QuotaStatusUpdateHandler?,
 ) {
+    public constructor(
+        protocol: Protocol,
+        elicitation: ElicitationHandler? = null,
+    ) : this(
+        protocol = protocol,
+        elicitation = elicitation,
+        quotaStatusUpdateHandler = null,
+    )
+    private val quotaDelivery = Mutex()
     /**
      * The client-side inbox for one session.
      *
@@ -229,6 +245,11 @@ public class Client(
                 return@setNotificationHandler
             }
             handler.elicitationCompleted(params.elicitationId, params._meta)
+        }
+
+        protocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
+            val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
+            quotaDelivery.withLock { handler.onQuotaStatusUpdate(params) }
         }
     }
 
@@ -416,6 +437,26 @@ public class Client(
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
         return method(protocol, StatusAuthRequest(_meta))
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * Queries the agent's current quota snapshot across all pools and meters.
+     *
+     * Requires a completed [initialize] call and `capabilities.quota != null`.
+     * Unadvertised calls fail locally without sending a request. No session is required.
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse {
+        val method = AcpMethod.AgentMethods.V2.QuotaStatus
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.quota == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise quota")
+        }
+        return method(protocol, QuotaStatusRequest(_meta))
     }
 
     /** Fails unless [initialize] finished and the agent advertised authentication; returns what it advertised. */

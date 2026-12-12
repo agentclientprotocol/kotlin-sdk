@@ -12,6 +12,7 @@ import com.agentclientprotocol.model.decodeMaybeUndefined
 import com.agentclientprotocol.model.decodeMaybeUndefinedList
 import com.agentclientprotocol.model.decodeSkippingInvalid
 import com.agentclientprotocol.model.putMaybeUndefined
+import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -248,6 +249,8 @@ public sealed class StateUpdate {
 
     /**
      * The agent is not currently processing work in the session.
+     *
+     * @property error JSON-RPC error details when [stopReason] is [StopReason.Error]; omitted and `null` are equivalent
      */
     @Serializable
     public data class Idle(
@@ -270,7 +273,33 @@ public sealed class StateUpdate {
         @property:UnstableApi
         val usage: Usage? = null,
         override val _meta: JsonElement? = null,
+        @property:UnstableApi
+        val error: JsonRpcError? = null,
     ) : StateUpdate(), AcpWithMeta {
+        @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+        public constructor(
+            stopReason: StopReason? = null,
+            usage: Usage? = null,
+            _meta: JsonElement? = null,
+        ) : this(
+            stopReason = stopReason,
+            usage = usage,
+            _meta = _meta,
+            error = null,
+        )
+
+        @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
+        public fun copy(
+            stopReason: StopReason? = this.stopReason,
+            usage: Usage? = this.usage,
+            _meta: JsonElement? = this._meta,
+        ): Idle = copy(
+            stopReason = stopReason,
+            usage = usage,
+            _meta = _meta,
+            error = this.error,
+        )
+
         public companion object {
             internal const val DISCRIMINATOR: String = "idle"
         }

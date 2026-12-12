@@ -142,6 +142,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                     DisableProvidersResponse.serializer()
                 )
 
+            @UnstableApi
+            public object QuotaStatus : AcpRequestResponseMethod<QuotaStatusRequest, QuotaStatusResponse>(
+                "quota/status",
+                QuotaStatusRequest.serializer(),
+                QuotaStatusResponse.serializer()
+            )
+
             public object SessionNew : AcpRequestResponseMethod<NewSessionRequest, NewSessionResponse>(
                 "session/new",
                 NewSessionRequest.serializer(),
@@ -390,6 +397,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                     V2DisableProviderRequest.serializer(),
                     V2DisableProviderResponse.serializer(),
                 )
+
+            @UnstableApi
+            public object QuotaStatus : AcpRequestResponseMethod<QuotaStatusRequest, QuotaStatusResponse>(
+                "quota/status",
+                QuotaStatusRequest.serializer(),
+                QuotaStatusResponse.serializer(),
+            )
         }
 
         @Deprecated(
@@ -616,6 +630,12 @@ public open class AcpMethod(public val methodName: MethodName) {
                 "elicitation/complete",
                 V2CompleteElicitationNotification.serializer(),
             )
+
+            @UnstableApi
+            public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
+                "quota/status_update",
+                QuotaStatusUpdateNotification.serializer(),
+            )
         }
 
         /** Client-side methods as they exist in protocol v1. */
@@ -693,6 +713,12 @@ public open class AcpMethod(public val methodName: MethodName) {
             public object ElicitationComplete : AcpNotificationMethod<CompleteElicitationNotification>(
                 "elicitation/complete",
                 CompleteElicitationNotification.serializer()
+            )
+
+            @UnstableApi
+            public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
+                "quota/status_update",
+                QuotaStatusUpdateNotification.serializer()
             )
         }
 

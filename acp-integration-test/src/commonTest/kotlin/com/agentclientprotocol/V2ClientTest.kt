@@ -30,6 +30,7 @@ import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.ElicitationContentValue
@@ -691,8 +692,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
     @Test
     fun `a turn that fails for any other reason still ends with an idle update`() = testWithProtocols { clientProtocol, agentProtocol ->
         // The lifecycle needs a terminal idle update to close a turn, and the agent is the only party that
-        // can send one — so a flow that dies without reporting must not leave the client waiting. There is
-        // no stop reason for a failure, so the SDK reports none rather than misinform the client.
+        // can send one — so a flow that dies without reporting must not leave the client waiting.
         // https://agentclientprotocol.com/protocol/v2/prompt-lifecycle
         V2Agent(agentProtocol, FailingSupport())
         val client = V2Client(clientProtocol)
@@ -706,7 +706,8 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         assertIs<SessionUpdate.UserMessage>(updates[0].update)
         assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[1].update).state)
         val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[2].update).state)
-        assertNull(idle.stopReason, "the SDK cannot characterise the failure, so it reports no reason")
+        assertEquals(StopReason.Error, idle.stopReason)
+        assertEquals(JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "the turn broke"), idle.error)
         assertEquals(listOf(null, trace, null), updates.map { it._meta })
     }
 
