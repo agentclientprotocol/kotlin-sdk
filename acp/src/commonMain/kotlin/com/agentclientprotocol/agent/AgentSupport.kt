@@ -12,8 +12,11 @@ import com.agentclientprotocol.model.ListProvidersResponse
 import com.agentclientprotocol.model.ListSessionsResponse
 import com.agentclientprotocol.model.LlmProtocol
 import com.agentclientprotocol.model.LogoutResponse
+import com.agentclientprotocol.model.SessionConfigOption
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionInfo
+import com.agentclientprotocol.model.SessionOptionsRequest
+import com.agentclientprotocol.model.SessionOptionsResponse
 import com.agentclientprotocol.model.SetProvidersResponse
 import com.agentclientprotocol.model.StartNesRequest
 import com.agentclientprotocol.protocol.jsonRpcMethodNotFound
@@ -132,6 +135,27 @@ public interface AgentSupport {
      *
      * This capability is not part of the spec yet, and may be removed or changed at any point.
      *
+     * Returns the modes and configuration options a session would start with, without creating
+     * or resuming a session, sending `session/update` notifications, or adding to `session/list`.
+     *
+     * When [SessionOptionsRequest.sessionId] is non-null and unknown, throw
+     * `JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, ...)` (`-32002`).
+     * Omit [SessionConfigOption.BooleanOption] unless `ClientInfo.capabilities.session?.configOptions?.boolean`
+     * is non-null. Before [initialize], treat this capability as absent. The SDK forwards the response unchanged.
+     *
+     * @param request workspace and optional session context to resolve options for
+     * @return initial modes and config options the session would start with
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse {
+        jsonRpcMethodNotFound("session/options is not implemented by this agent")
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * This capability is not part of the spec yet, and may be removed or changed at any point.
+     *
      * Lists existing sessions with optional filtering and pagination.
      * Pagination is automatically handled by [com.agentclientprotocol.util.SequenceToPaginatedResponseAdapter].
      *
@@ -189,6 +213,10 @@ public interface AgentSupport {
     /**
      * Creates a new session with the specified parameters.
      *
+     * Apply initial values as documented by [SessionCreationParameters.configOptions].
+     * Omit [SessionConfigOption.BooleanOption] from the session's options unless the client advertised
+     * `session.configOptions.boolean` in the [ClientInfo] passed to [initialize].
+     *
      * @param sessionParameters parameters for creating the session
      * @return an [AgentSession] instance for the new session
      */
@@ -198,6 +226,9 @@ public interface AgentSupport {
      * Loads an existing session with the specified id and parameters.
      *
      * If a session with this id is still open, the returned session replaces it, see [AgentSubagents].
+     *
+     * Apply initial values as documented by [SessionCreationParameters.configOptions].
+     * The session's options follow the boolean capability rule in [createSession].
      *
      * @param sessionId the id of the session to load
      * @param sessionParameters parameters for loading the session
@@ -221,6 +252,9 @@ public interface AgentSupport {
      * client only when the fork is loaded later, announced from the fork's [AgentSession.replayHistory] through
      * [AgentSubagents.announce].
      *
+     * Apply initial values as documented by [SessionCreationParameters.configOptions].
+     * The session's options follow the boolean capability rule in [createSession].
+     *
      * @param sessionId the id of the session to fork
      * @param sessionParameters parameters for the forked session
      * @return an [AgentSession] instance for the forked session
@@ -238,6 +272,9 @@ public interface AgentSupport {
      * Resumes an existing session without replaying message history.
      *
      * If a session with this id is still open, the returned session replaces it, see [AgentSubagents].
+     *
+     * Apply initial values as documented by [SessionCreationParameters.configOptions].
+     * The session's options follow the boolean capability rule in [createSession].
      *
      * @param sessionId the id of the session to resume
      * @param sessionParameters parameters for resuming the session

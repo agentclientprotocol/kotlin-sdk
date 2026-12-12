@@ -438,10 +438,54 @@ public class Client(
     }
 
     /**
+     * **UNSTABLE**
+     *
+     * This capability is not part of the spec yet, and may be removed or changed at any point.
+     *
+     * Queries the modes and configuration options a session would start with, without creating
+     * or resuming a session.
+     *
+     * Requires a completed [initialize] call and `agentCapabilities.sessionCapabilities.options`.
+     * When [sessionId] is provided, the agent must also advertise `loadSession`,
+     * `sessionCapabilities.resume`, or `sessionCapabilities.fork`.
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(
+        cwd: String,
+        additionalDirectories: List<String> = emptyList(),
+        sessionId: SessionId? = null,
+        _meta: JsonElement? = null,
+    ): SessionOptionsResponse {
+        val method = AcpMethod.AgentMethods.V1.SessionOptions
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        val capabilities = _agentInfo.await().capabilities
+        if (capabilities.sessionCapabilities.options == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise sessionCapabilities.options")
+        }
+        if (sessionId != null &&
+            !capabilities.loadSession &&
+            capabilities.sessionCapabilities.resume == null &&
+            capabilities.sessionCapabilities.fork == null
+        ) {
+            acpFail(
+                "Cannot pass sessionId to ${method.methodName.name}: the agent did not advertise " +
+                    "loadSession, sessionCapabilities.resume, or sessionCapabilities.fork"
+            )
+        }
+        return method(protocol, SessionOptionsRequest(cwd, additionalDirectories, sessionId, _meta))
+    }
+
+    /**
      * Creates a new session with specified [sessionParameters].
      *
      * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
+     *
+     * Nonempty [SessionCreationParameters.configOptions] require completed [initialize], the agent's
+     * `sessionCapabilities.options` capability, and unique ids. Boolean values also require this client's
+     * `session.configOptions.boolean` capability. Failed checks throw `AcpExpectedError` locally before sending.
      *
      * @param sessionParameters parameters for creating a new session
      * @param operationsFactory creates the operations of the new session after the answer, see
@@ -460,7 +504,8 @@ public class Client(
                     sessionParameters.cwd,
                     sessionParameters.mcpServers,
                     sessionParameters.additionalDirectories,
-                    sessionParameters._meta
+                    sessionParameters._meta,
+                    sessionParameters.configOptions,
                 ),
                 onResponse,
             )
@@ -474,7 +519,7 @@ public class Client(
      * also says when the call fails and what happens to the session's updates then.
      *
      * @param sessionId the id of the existing session to load
-     * @param sessionParameters parameters for loading the session
+     * @param sessionParameters parameters for loading the session. Config option requirements are the same as [newSession].
      * @param operationsFactory creates the operations of the new session after the answer, see
      * [ClientOperationsFactory.createClientOperations]; they must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
@@ -511,7 +556,7 @@ public class Client(
      * `notify` is logged, as for any live update.
      *
      * @param sessionId the id of the existing session to load
-     * @param sessionParameters parameters for loading the session
+     * @param sessionParameters parameters for loading the session. Config option requirements are the same as [newSession].
      * @param operations the operations of the session, which must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the loaded session
@@ -577,7 +622,7 @@ public class Client(
      * also says when the call fails and what happens to the session's updates then.
      *
      * @param sessionId the id of the session to fork
-     * @param sessionParameters parameters for the forked session
+     * @param sessionParameters parameters for the forked session. Config option requirements are the same as [newSession].
      * @param operationsFactory creates the operations of the new session after the answer, see
      * [ClientOperationsFactory.createClientOperations]; they must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
@@ -596,7 +641,8 @@ public class Client(
                     sessionParameters.cwd,
                     sessionParameters.mcpServers,
                     sessionParameters.additionalDirectories,
-                    sessionParameters._meta
+                    sessionParameters._meta,
+                    sessionParameters.configOptions,
                 ),
                 onResponse,
             )
@@ -616,7 +662,7 @@ public class Client(
      * This method is only available if the agent advertises the `session.resume` capability.
      *
      * @param sessionId the id of the session to resume
-     * @param sessionParameters parameters for resuming the session
+     * @param sessionParameters parameters for resuming the session. Config option requirements are the same as [newSession].
      * @param operationsFactory creates the operations of the session after the answer, see
      * [ClientOperationsFactory.createClientOperations]; they must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
@@ -645,7 +691,7 @@ public class Client(
      * This method is only available if the agent advertises the `session.resume` capability.
      *
      * @param sessionId the id of the session to resume
-     * @param sessionParameters parameters for resuming the session
+     * @param sessionParameters parameters for resuming the session. Config option requirements are the same as [newSession].
      * @param operations the operations of the session, which must also implement the interfaces of the extra
      * capabilities the client declares, like file system or terminal support
      * @return a [ClientSession] instance for the resumed session
@@ -723,6 +769,7 @@ public class Client(
         factory: ClientOperationsFactory? = null,
         request: suspend (onResponse: (R) -> Unit) -> R,
     ): ClientSession = sessions.withOpeningCall { call ->
+        requireInitialConfigOptionsSupport(sessionParameters.configOptions)
         val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
         coroutineScope {
             val earlyDelivery = earlyOperations?.let { operations ->
@@ -755,13 +802,38 @@ public class Client(
         }
     }
 
+    private suspend fun requireInitialConfigOptionsSupport(configOptions: List<InitialSessionConfigOption>) {
+        if (configOptions.isEmpty()) return
+
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot send configOptions before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.sessionCapabilities.options == null) {
+            acpFail("Cannot send configOptions: the agent did not advertise sessionCapabilities.options")
+        }
+        if (configOptions.any { it.value is SessionConfigOptionValue.BoolValue }) {
+            requireBooleanConfigOptionSupport()
+        }
+        val seen = HashSet<String>(configOptions.size)
+        for (option in configOptions) {
+            if (!seen.add(option.configId.value)) acpFail("Duplicate configId '${option.configId.value}' in configOptions")
+        }
+    }
+
+    internal fun requireBooleanConfigOptionSupport() {
+        if (!_clientInfo.isCompleted || clientInfo.capabilities.session?.configOptions?.boolean == null) {
+            acpFail("Cannot send boolean configOptions: client did not advertise session.configOptions.boolean")
+        }
+    }
+
     private fun loadSessionRequest(sessionId: SessionId, sessionParameters: SessionCreationParameters): LoadSessionRequest =
         LoadSessionRequest(
             sessionId,
             sessionParameters.cwd,
             sessionParameters.mcpServers,
             sessionParameters.additionalDirectories,
-            sessionParameters._meta
+            sessionParameters._meta,
+            sessionParameters.configOptions,
         )
 
     private fun resumeSessionRequest(sessionId: SessionId, sessionParameters: SessionCreationParameters): ResumeSessionRequest =
@@ -770,7 +842,8 @@ public class Client(
             sessionParameters.cwd,
             sessionParameters.mcpServers,
             sessionParameters.additionalDirectories,
-            sessionParameters._meta
+            sessionParameters._meta,
+            sessionParameters.configOptions,
         )
 
     /**

@@ -291,6 +291,8 @@ public interface ClientSession : BaseClientSession {
      * This capability is not part of the spec yet, and may be removed or changed at any point.
      *
      * Sets a configuration option for the session.
+     * Boolean values require this client to advertise `session.configOptions.boolean`; failure occurs locally
+     * before the request is sent.
      *
      * @param configId the id of the configuration option to set
      * @param value the value to set for the configuration option

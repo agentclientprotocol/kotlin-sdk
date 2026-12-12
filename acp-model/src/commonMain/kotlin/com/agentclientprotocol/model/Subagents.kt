@@ -3,16 +3,9 @@
 package com.agentclientprotocol.model
 
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.nullable
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 
@@ -97,19 +90,4 @@ internal object SubagentSessionCapabilitiesSerializer : JsonObjectSerializer<Sub
  * Serializer for `ClientCapabilities.subagents`: a malformed value decodes as `null` instead of failing the
  * enclosing capabilities, since a client that advertises something unreadable has not opted in.
  */
-internal object LenientSubagentCapabilitiesSerializer : KSerializer<SubagentCapabilities?> {
-    private val delegate: KSerializer<SubagentCapabilities> = SubagentCapabilities.serializer()
-
-    override val descriptor: SerialDescriptor = delegate.nullable.descriptor
-
-    override fun serialize(encoder: Encoder, value: SubagentCapabilities?) {
-        if (value == null) encoder.encodeNull() else encoder.encodeSerializableValue(delegate, value)
-    }
-
-    override fun deserialize(decoder: Decoder): SubagentCapabilities? {
-        val jsonDecoder = decoder as JsonDecoder
-        val element = jsonDecoder.decodeJsonElement()
-        if (element is JsonNull) return null
-        return jsonDecoder.json.decodeLenientlyOrNull(delegate, element)
-    }
-}
+internal object LenientSubagentCapabilitiesSerializer : LenientObjectSerializer<SubagentCapabilities>(SubagentCapabilities.serializer())

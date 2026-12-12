@@ -6,6 +6,7 @@ import com.agentclientprotocol.agent.*
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientInfo
+import com.agentclientprotocol.client.ClientOperationsFactory
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.Event
@@ -2527,6 +2528,156 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
         assertTrue(update is SessionUpdate.AvailableCommandsUpdate)
         val command = (update as SessionUpdate.AvailableCommandsUpdate).availableCommands.single()
         assertEquals("help", command.name)
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun `v1 sessionOptions and setup configOptions round trip`() {
+        val seenSetup = mutableListOf<Pair<String, List<InitialSessionConfigOption>>>()
+        val support = object : AgentSupport {
+            private var supportsBooleanOptions = false
+
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
+                supportsBooleanOptions = clientInfo.capabilities.session?.configOptions?.boolean != null
+                return AgentInfo(
+                    clientInfo.protocolVersion,
+                    capabilities = AgentCapabilities(
+                        loadSession = true,
+                        sessionCapabilities = SessionCapabilities(
+                            fork = SessionForkCapabilities(),
+                            resume = SessionResumeCapabilities(),
+                            options = SessionOptionsCapabilities(),
+                        ),
+                    ),
+                )
+            }
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse {
+                return SessionOptionsResponse(
+                    modes = SessionModeState(SessionModeId("ask"), listOf(SessionMode(SessionModeId("ask"), "Ask"))),
+                    configOptions = buildList {
+                        add(
+                            SessionConfigOption.select(
+                                id = "mode",
+                                name = "Mode",
+                                currentValue = "ask",
+                                options = SessionConfigSelectOptions.Flat(
+                                    listOf(
+                                        SessionConfigSelectOption(SessionConfigValueId("ask"), "Ask"),
+                                        SessionConfigSelectOption(SessionConfigValueId("code"), "Code"),
+                                    ),
+                                ),
+                            ),
+                        )
+                        if (supportsBooleanOptions) add(SessionConfigOption.boolean("verbose", "Verbose", false))
+                    },
+                )
+            }
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "new" to sessionParameters.configOptions
+                return TestAgentSession()
+            }
+
+            override suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "load" to sessionParameters.configOptions
+                return sessionWithId(sessionId)
+            }
+
+            override suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "fork" to sessionParameters.configOptions
+                return sessionWithId(SessionId("forked"))
+            }
+
+            override suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "resume" to sessionParameters.configOptions
+                return sessionWithId(sessionId)
+            }
+
+            private fun sessionWithId(id: SessionId): AgentSession = object : AgentSession by TestAgentSession() {
+                override val sessionId: SessionId = id
+            }
+        }
+
+        val initial = listOf(
+            InitialSessionConfigOption(SessionConfigId("mode"), SessionConfigOptionValue.StringValue("code")),
+            InitialSessionConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.BoolValue(true)),
+        )
+        val opsFactory = ClientOperationsFactory { _, _ -> TestClientSessionOperations() }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+            val unoptedOptions = client.sessionOptions("/work", listOf("/lib"))
+            assertEquals(SessionModeId("ask"), unoptedOptions.modes?.currentModeId)
+            assertEquals(listOf("mode"), unoptedOptions.configOptions?.map { it.id.value })
+
+            val gatedErr = assertFailsWith<AcpExpectedError> {
+                client.newSession(SessionCreationParameters("/work", emptyList(), configOptions = initial), opsFactory)
+            }
+            assertTrue(gatedErr.message.contains("session.configOptions.boolean"))
+            assertTrue(seenSetup.isEmpty())
+        }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(
+                ClientInfo(
+                    protocolVersion = LATEST_PROTOCOL_VERSION,
+                    capabilities = ClientCapabilities(
+                        session = ClientSessionCapabilities(
+                            configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+                        ),
+                    ),
+                ),
+            )
+            val queried = client.sessionOptions("/work", listOf("/lib"))
+            assertEquals(listOf("mode", "verbose"), queried.configOptions?.map { it.id.value })
+
+            val params = SessionCreationParameters("/work", emptyList(), configOptions = initial)
+            client.newSession(params, opsFactory)
+            client.loadSession(SessionId("s-load"), params, opsFactory)
+            client.forkSession(SessionId("s-load"), params, opsFactory)
+            client.resumeSession(SessionId("s-resume"), params, opsFactory)
+
+            assertEquals(
+                listOf("new" to initial, "load" to initial, "fork" to initial, "resume" to initial),
+                seenSetup,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun `v1 sessionOptions propagates unknown session errors`() {
+        val support = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo = AgentInfo(
+                clientInfo.protocolVersion,
+                capabilities = AgentCapabilities(
+                    loadSession = true,
+                    sessionCapabilities = SessionCapabilities(options = SessionOptionsCapabilities()),
+                ),
+            )
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse =
+                throw JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, "Unknown session")
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession =
+                error("session creation is not used by this test")
+        }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+
+            val error = assertFailsWith<JsonRpcException> {
+                client.sessionOptions("/work", sessionId = SessionId("missing"))
+            }
+            assertEquals(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, error.code)
+        }
     }
 
 }

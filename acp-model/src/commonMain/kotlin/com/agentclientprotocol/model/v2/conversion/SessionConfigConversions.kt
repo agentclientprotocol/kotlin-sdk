@@ -4,11 +4,13 @@ package com.agentclientprotocol.model.v2.conversion
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.SessionConfigValueId
+import com.agentclientprotocol.model.InitialSessionConfigOption as V1InitialSessionConfigOption
 import com.agentclientprotocol.model.SessionConfigOption as V1SessionConfigOption
 import com.agentclientprotocol.model.SessionConfigOptionCategory as V1SessionConfigOptionCategory
 import com.agentclientprotocol.model.SessionConfigOptionValue as V1SessionConfigOptionValue
 import com.agentclientprotocol.model.SessionConfigSelectGroup as V1SessionConfigSelectGroup
 import com.agentclientprotocol.model.SessionConfigSelectOptions as V1SessionConfigSelectOptions
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigKind
 import com.agentclientprotocol.model.v2.SessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigOptionCategory
@@ -174,3 +176,30 @@ public fun V1SessionConfigOptionValue.toV2(): SessionConfigOptionValue = when (t
     is V1SessionConfigOptionValue.UnknownValue ->
         throw removedV1EnumVariant("SessionConfigOptionValue", "UnknownValue")
 }
+
+/**
+ * Converts this v2 initial config option to its v1 equivalent.
+ *
+ * @throws ProtocolConversionException if [InitialSessionConfigOption.value] is an
+ * [SessionConfigOptionValue.Unknown] value, which cannot be represented in v1 without data loss
+ */
+@UnstableApi
+public fun InitialSessionConfigOption.toV1(): V1InitialSessionConfigOption = V1InitialSessionConfigOption(
+    configId = configId,
+    value = value.toV1(),
+    _meta = _meta,
+)
+
+/**
+ * Converts this v1 initial config option to its v2 equivalent.
+ *
+ * @throws ProtocolConversionException if [V1InitialSessionConfigOption.value] is a
+ * [V1SessionConfigOptionValue.UnknownValue] — its raw untagged payload has no faithful
+ * representation in v2's tagged value objects
+ */
+@UnstableApi
+public fun V1InitialSessionConfigOption.toV2(): InitialSessionConfigOption = InitialSessionConfigOption(
+    configId = configId,
+    value = value.toV2(),
+    _meta = _meta,
+)

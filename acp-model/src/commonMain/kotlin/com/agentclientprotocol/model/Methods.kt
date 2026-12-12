@@ -37,6 +37,8 @@ import com.agentclientprotocol.model.v2.PromptRequest as V2PromptRequest
 import com.agentclientprotocol.model.v2.RequestPermissionRequest as V2RequestPermissionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionRequest as V2ResumeSessionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionResponse as V2ResumeSessionResponse
+import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionRequest as V2SetSessionConfigOptionRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionResponse as V2SetSessionConfigOptionResponse
 import com.agentclientprotocol.model.v2.RequestPermissionResponse as V2RequestPermissionResponse
@@ -208,6 +210,13 @@ public open class AcpMethod(public val methodName: MethodName) {
             )
 
             @UnstableApi
+            public object SessionOptions : AcpRequestResponseMethod<SessionOptionsRequest, SessionOptionsResponse>(
+                "session/options",
+                SessionOptionsRequest.serializer(),
+                SessionOptionsResponse.serializer()
+            )
+
+            @UnstableApi
             public object SessionSetConfigOption :
                 AcpSessionRequestResponseMethod<SetSessionConfigOptionRequest, SetSessionConfigOptionResponse>(
                     "session/set_config_option",
@@ -369,6 +378,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                 "session/fork",
                 V2ForkSessionRequest.serializer(),
                 V2ForkSessionResponse.serializer(),
+            )
+
+            @UnstableApi
+            public object SessionOptions : AcpRequestResponseMethod<V2SessionOptionsRequest, V2SessionOptionsResponse>(
+                "session/options",
+                V2SessionOptionsRequest.serializer(),
+                V2SessionOptionsResponse.serializer(),
             )
 
             public object ProvidersList : AcpRequestResponseMethod<V2ListProvidersRequest, V2ListProvidersResponse>(
