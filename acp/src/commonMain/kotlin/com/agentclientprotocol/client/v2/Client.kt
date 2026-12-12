@@ -62,6 +62,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -99,6 +101,7 @@ public class Client(
         elicitation = elicitation,
         quotaStatusUpdateHandler = null,
     )
+    private val quotaDelivery = Mutex()
     /**
      * The client-side inbox for one session.
      *
@@ -248,7 +251,8 @@ public class Client(
         }
 
         protocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
-            quotaStatusUpdateHandler?.onQuotaStatusUpdate(params)
+            val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
+            quotaDelivery.withLock { handler.onQuotaStatusUpdate(params) }
         }
     }
 

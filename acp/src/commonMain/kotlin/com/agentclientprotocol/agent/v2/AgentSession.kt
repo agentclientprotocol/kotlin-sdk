@@ -9,6 +9,7 @@ import com.agentclientprotocol.model.v2.SessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigOptionValue
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.StateUpdate
+import com.agentclientprotocol.model.v2.StopReason
 import com.agentclientprotocol.protocol.acpFail
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -65,10 +66,9 @@ public interface AgentSession {
      * case, the SDK sends no idle update. Updates emitted before the rejection have already been sent, so
      * to reject a prompt, throw before reporting anything.
      *
-     * If the flow fails after insertion, the SDK closes the turn with a terminal [StateUpdate.Idle]
-     * whose `stopReason` is `null`. This keeps the client from waiting on a failed turn, but does not replace
-     * explicit reporting. None of the defined stop reasons describes a failure, so only the implementation
-     * can say why its turn ended.
+     * If the flow fails after insertion without reporting an idle update, the SDK closes the turn with a
+     * terminal [StateUpdate.Idle] whose `stopReason` is [StopReason.Error] and whose `error` contains the
+     * failure mapped to a JSON-RPC error. Cancellation is reported with [StopReason.Cancelled].
      */
     public fun prompt(content: List<ContentBlock>, _meta: JsonElement? = null): Flow<UpdateWithMeta>
 

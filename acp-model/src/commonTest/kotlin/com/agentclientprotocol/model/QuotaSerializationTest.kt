@@ -218,10 +218,19 @@ class QuotaSerializationTest {
         val omittedPool = ACPJson.decodeFromString(QuotaPool.serializer(), """{"poolId":"credits","meters":[]}""")
         val nulledPool = ACPJson.decodeFromString(
             QuotaPool.serializer(),
-            """{"poolId":"credits","label":null,"description":null,"state":null,"meters":[],"_meta":null}""",
+            """{"poolId":"credits","label":null,"description":null,"url":null,"state":null,"meters":[],"_meta":null}""",
         )
         assertEquals(QuotaPool(QuotaPoolId("credits")), omittedPool)
         assertEquals(omittedPool, nulledPool)
+    }
+
+    @Test
+    fun `quota pool url round trips`() {
+        val wire =
+            """{"poolId":"credits","description":"Credit balance","url":"https://example.com/usage","state":"available","meters":[]}"""
+        val pool = ACPJson.decodeFromString(QuotaPool.serializer(), wire)
+        assertEquals("https://example.com/usage", pool.url)
+        assertEquals(wire, ACPJson.encodeToString(QuotaPool.serializer(), pool))
     }
 
     @Test
@@ -236,6 +245,7 @@ class QuotaSerializationTest {
                   "poolId": "plan",
                   "label": 7,
                   "description": false,
+                  "url": 42,
                   "state": 1,
                   "_meta": "bad",
                   "meters": [

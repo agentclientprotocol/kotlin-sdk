@@ -23,6 +23,8 @@ import kotlinx.atomicfu.update
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -60,6 +62,7 @@ public class Client(
         globalSessionUpdateHandler = globalSessionUpdateHandler,
         quotaStatusUpdateHandler = null,
     )
+    private val quotaDelivery = Mutex()
     private val sessions = ClientSessionRegistry(globalSessionUpdateHandler, protocol, protocol.newConnectionScope("Subagent sessions"))
     private val _nesSessions = atomic(persistentMapOf<SessionId, ClientNesSessionImpl>())
     @OptIn(UnstableApi::class)
@@ -293,7 +296,8 @@ public class Client(
 
         @OptIn(UnstableApi::class)
         protocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
-            quotaStatusUpdateHandler?.onQuotaStatusUpdate(params)
+            val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
+            quotaDelivery.withLock { handler.onQuotaStatusUpdate(params) }
         }
     }
 
