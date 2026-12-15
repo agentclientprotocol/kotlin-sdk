@@ -68,7 +68,14 @@ public interface AgentSession {
      *
      * If the flow fails after insertion without reporting an idle update, the SDK closes the turn with a
      * terminal [StateUpdate.Idle] whose `stopReason` is [StopReason.Error] and whose `error` contains the
-     * failure mapped to a JSON-RPC error. Cancellation is reported with [StopReason.Cancelled].
+     * failure mapped to a JSON-RPC error:
+     * - [com.agentclientprotocol.protocol.JsonRpcException] keeps its code, message, and data;
+     * - [com.agentclientprotocol.protocol.AcpExpectedError] maps to `-32602`;
+     * - [kotlinx.serialization.SerializationException] maps to `-32700`;
+     * - another exception maps to `-32603` with its message, or `Internal error` if it has no message.
+     *
+     * A [kotlinx.coroutines.CancellationException] after insertion reports [StopReason.Cancelled] and rethrows
+     * cancellation. Before insertion, cancellation rejects the request without an idle update.
      */
     public fun prompt(content: List<ContentBlock>, _meta: JsonElement? = null): Flow<UpdateWithMeta>
 

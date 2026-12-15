@@ -159,7 +159,6 @@ class QuotaSerializationTest {
     fun `quota status request and update notification wire shapes and methods match`() {
         assertEquals("{}", ACPJson.encodeToString(QuotaStatusRequest.serializer(), QuotaStatusRequest()))
         assertEquals(QuotaStatusRequest(), ACPJson.decodeFromString(QuotaStatusRequest.serializer(), "{}"))
-        assertEquals(QuotaStatusRequest(), ACPJson.decodeFromString(QuotaStatusRequest.serializer(), "null"))
         assertEquals(
             QuotaStatusRequest(_meta = meta),
             ACPJson.decodeFromString(QuotaStatusRequest.serializer(), """{"_meta":{"k":"v"}}"""),
@@ -256,8 +255,8 @@ class QuotaSerializationTest {
                       "meterId": "weekly",
                       "label": 12,
                       "usedPercent": "64",
-                      "used": true,
-                      "limit": "100",
+                      "used": 1e9999,
+                      "limit": -1e9999,
                       "remaining": {},
                       "unit": 99,
                       "window": false,

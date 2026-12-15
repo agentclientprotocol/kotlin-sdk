@@ -253,7 +253,7 @@ public class Agent(
                      - Job active and a cancel was requested: still `idle(cancelled)`. The app aborted its
                        work in response to the client's cancel, and aborted calls often throw.
                      - Job active and no cancel was requested: treat it like the `else` branch below, an
-                       error log and `idle(stopReason = null)`, and don't rethrow.
+                       error log and `idle(error)`, and don't rethrow.
                      A job-state check alone is not enough, and it would regress the second case.
                      `cancel()` here only calls `session.cancel()` and never cancels the turn's job, so after
                      a real client cancel the job is still active. The turn needs a cancel-requested flag,

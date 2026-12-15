@@ -101,7 +101,7 @@ public class Client(
         elicitation = elicitation,
         quotaStatusUpdateHandler = null,
     )
-    private val quotaDelivery = Mutex()
+    private val quotaDeliveryLock = Mutex()
     /**
      * The client-side inbox for one session.
      *
@@ -252,7 +252,7 @@ public class Client(
 
         protocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
             val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
-            quotaDelivery.withLock { handler.onQuotaStatusUpdate(params) }
+            quotaDeliveryLock.withLock { handler.onQuotaStatusUpdate(params) }
         }
     }
 

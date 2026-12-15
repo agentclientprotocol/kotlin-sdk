@@ -156,51 +156,64 @@ public class ClientNegotiator(
 
     private suspend fun negotiateOnce(): NegotiatedClient {
         try {
-            val rawResponse = requestInitialize()
-            val offeredVersion = readProtocolVersionOrNull(rawResponse)
-                ?: acpFail("The agent's initialize response is missing the required `protocolVersion` field")
-            return when (offeredVersion) {
-                PROTOCOL_VERSION_V2 if v2 != null -> initializeV2(rawResponse)
-                LATEST_PROTOCOL_VERSION -> initializeV1(rawResponse)
-                else -> throw UnsupportedProtocolVersionException(
-                    requestedVersion = v2?.clientInfo?.protocolVersion ?: v1.clientInfo.protocolVersion,
-                    offeredVersion = offeredVersion,
-                    supportedVersions = if (v2 == null) {
-                        setOf(LATEST_PROTOCOL_VERSION)
-                    } else {
-                        setOf(LATEST_PROTOCOL_VERSION, PROTOCOL_VERSION_V2)
-                    },
-                )
+            var negotiated: Result<NegotiatedClient>? = null
+            requestInitialize { rawResponse ->
+                negotiated = runCatching { initialize(rawResponse) }
             }
+            return checkNotNull(negotiated) { "Initialize response hook did not run" }.getOrThrow()
         } catch (cause: Throwable) {
             runCatching { protocol.close() }.onFailure(cause::addSuppressed)
             throw cause
         }
     }
 
-    private suspend fun requestInitialize(): JsonElement {
+    private fun initialize(rawResponse: JsonElement): NegotiatedClient {
+        val offeredVersion = readProtocolVersionOrNull(rawResponse)
+            ?: acpFail("The agent's initialize response is missing the required `protocolVersion` field")
+        return when (offeredVersion) {
+            PROTOCOL_VERSION_V2 if v2 != null -> initializeV2(rawResponse)
+            LATEST_PROTOCOL_VERSION -> initializeV1(rawResponse)
+            else -> throw UnsupportedProtocolVersionException(
+                requestedVersion = v2?.clientInfo?.protocolVersion ?: v1.clientInfo.protocolVersion,
+                offeredVersion = offeredVersion,
+                supportedVersions = if (v2 == null) {
+                    setOf(LATEST_PROTOCOL_VERSION)
+                } else {
+                    setOf(LATEST_PROTOCOL_VERSION, PROTOCOL_VERSION_V2)
+                },
+            )
+        }
+    }
+
+    private suspend fun requestInitialize(onResponse: (JsonElement) -> Unit) {
         val v2Config = v2
         if (v2Config != null) {
             val method = AcpMethod.AgentMethods.V2.Initialize
             val info = v2Config.clientInfo
-            return protocol.sendRequestRaw(
+            protocol.sendRequestRaw(
                 method.methodName,
                 ACPJson.encodeToJsonElement(
                     method.requestSerializer,
                     V2InitializeRequest(info.protocolVersion, info.implementation, info.capabilities),
                 ),
+                sessionId = null,
+                onResponse = onResponse,
             )
+            return
         }
 
         val method = AcpMethod.AgentMethods.V1.Initialize
         val info = v1.clientInfo
-        return protocol.sendRequestRaw(
+        protocol.sendRequestRaw(
             method.methodName,
             ACPJson.encodeToJsonElement(
                 method.requestSerializer,
                 V1InitializeRequest(info.protocolVersion, info.capabilities, info.implementation),
             ),
+            sessionId = null,
+            onResponse = onResponse,
         )
+        return
     }
 
     private fun initializeV1(rawResponse: JsonElement): NegotiatedClient.V1 {

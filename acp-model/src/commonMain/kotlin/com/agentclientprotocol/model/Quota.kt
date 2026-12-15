@@ -8,19 +8,10 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.builtins.nullable
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.descriptors.buildClassSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonEncoder
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -230,6 +221,8 @@ public data class QuotaStatusResponse(
  *
  * Notification `quota/status_update` sent by the agent with an updated quota pools snapshot.
  *
+ * An agent MUST NOT send this notification unless it advertised quota support.
+ *
  * Malformed pool entries are skipped during deserialization so one bad entry does not discard
  * the snapshot.
  *
@@ -330,7 +323,7 @@ public data class QuotaExceededErrorData(
 // === Serializers ===
 
 @OptIn(UnstableApi::class)
-internal object QuotaPoolStateSerializer : StrictOpenStringEnumSerializer<QuotaPoolState>(
+internal object QuotaPoolStateSerializer : OpenStringEnumSerializer<QuotaPoolState>(
     serialName = "com.agentclientprotocol.model.QuotaPoolState",
     knownValues = listOf(QuotaPoolState.Available, QuotaPoolState.Exhausted, QuotaPoolState.Unavailable),
     wireValue = QuotaPoolState::value,
@@ -338,39 +331,12 @@ internal object QuotaPoolStateSerializer : StrictOpenStringEnumSerializer<QuotaP
 )
 
 @OptIn(UnstableApi::class)
-internal object QuotaMeterStatusSerializer : StrictOpenStringEnumSerializer<QuotaMeterStatus>(
+internal object QuotaMeterStatusSerializer : OpenStringEnumSerializer<QuotaMeterStatus>(
     serialName = "com.agentclientprotocol.model.QuotaMeterStatus",
     knownValues = listOf(QuotaMeterStatus.Ok, QuotaMeterStatus.Warning, QuotaMeterStatus.Exceeded),
     wireValue = QuotaMeterStatus::value,
     unknown = QuotaMeterStatus::Unknown,
 )
-
-/*
- * Explicit JSON-string check so ACPJson (`isLenient = true`) cannot coerce numbers or booleans into strings,
- * allowing `decodeOrNull` to fall back to `null` as `DefaultOnError` requires.
- */
-internal abstract class StrictOpenStringEnumSerializer<T : Any>(
-    serialName: String,
-    knownValues: List<T>,
-    private val wireValue: (T) -> String,
-    private val unknown: (String) -> T,
-) : KSerializer<T> {
-    private val known: Map<String, T> = knownValues.associateBy(wireValue)
-
-    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor(serialName, PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: T) {
-        encoder.encodeString(wireValue(value))
-    }
-
-    override fun deserialize(decoder: Decoder): T {
-        val jsonDecoder = decoder as? JsonDecoder
-            ?: throw SerializationException("${descriptor.serialName} supports only JSON decoding")
-        val raw = jsonDecoder.decodeJsonElement().stringOrNull()
-            ?: throw SerializationException("${descriptor.serialName} must be a JSON string")
-        return known[raw] ?: unknown(raw)
-    }
-}
 
 @OptIn(UnstableApi::class)
 internal object QuotaCapabilitiesSerializer : JsonObjectSerializer<QuotaCapabilities>(
@@ -385,45 +351,18 @@ internal object QuotaCapabilitiesSerializer : JsonObjectSerializer<QuotaCapabili
 }
 
 @OptIn(UnstableApi::class)
-internal object LenientQuotaCapabilitiesSerializer : KSerializer<QuotaCapabilities?> {
-    private val delegate: KSerializer<QuotaCapabilities> = QuotaCapabilities.serializer()
-
-    override val descriptor: SerialDescriptor = delegate.nullable.descriptor
-
-    override fun serialize(encoder: Encoder, value: QuotaCapabilities?) {
-        if (value == null) encoder.encodeNull() else encoder.encodeSerializableValue(delegate, value)
-    }
-
-    override fun deserialize(decoder: Decoder): QuotaCapabilities? {
-        val jsonDecoder = decoder as JsonDecoder
-        val element = jsonDecoder.decodeJsonElement()
-        if (element is JsonNull) return null
-        return jsonDecoder.json.decodeLenientlyOrNull(delegate, element)
-    }
-}
+internal object LenientQuotaCapabilitiesSerializer :
+    LenientObjectSerializer<QuotaCapabilities>(QuotaCapabilities.serializer())
 
 @OptIn(UnstableApi::class)
-internal object QuotaStatusRequestSerializer : KSerializer<QuotaStatusRequest> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("com.agentclientprotocol.model.QuotaStatusRequest")
+internal object QuotaStatusRequestSerializer : JsonObjectSerializer<QuotaStatusRequest>(
+    "com.agentclientprotocol.model.QuotaStatusRequest",
+) {
+    override fun decode(json: Json, obj: JsonObject): QuotaStatusRequest =
+        QuotaStatusRequest(_meta = obj.lenientMeta())
 
-    override fun serialize(encoder: Encoder, value: QuotaStatusRequest) {
-        val jsonEncoder = encoder as? JsonEncoder
-            ?: throw SerializationException("${descriptor.serialName} supports only JSON encoding")
-        jsonEncoder.encodeJsonElement(
-            buildJsonObject {
-                value._meta?.let { put("_meta", it) }
-            }
-        )
-    }
-
-    override fun deserialize(decoder: Decoder): QuotaStatusRequest {
-        val jsonDecoder = decoder as? JsonDecoder
-            ?: throw SerializationException("${descriptor.serialName} supports only JSON decoding")
-        return when (val element = jsonDecoder.decodeJsonElement()) {
-            is JsonNull -> QuotaStatusRequest()
-            is JsonObject -> QuotaStatusRequest(_meta = element.lenientMeta())
-            else -> throw SerializationException("${descriptor.serialName} must be a JSON object or null")
-        }
+    override fun encode(json: Json, value: QuotaStatusRequest): JsonObject = buildJsonObject {
+        value._meta?.let { put("_meta", it) }
     }
 }
 

@@ -300,6 +300,17 @@ and the final idle update to report how the turn ended. Import `com.agentclientp
 to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
 The `_meta` argument to `prompt` carries the incoming request’s metadata.
 
+If the flow fails after insertion without emitting an idle update, the SDK sends an `idle` update with
+`stopReason = error` and a JSON-RPC error. A `JsonRpcException` keeps its code, message, and data.
+
+### Quota status (unstable)
+
+Agents advertise quota support with `quota: {}` in their initialize capabilities. V1 uses
+`agentCapabilities.quota`; V2 uses `capabilities.quota`. Clients can then call `quotaStatus()` without
+opening a session. Agents answer through `AgentSupport.quotaStatus` and can send full snapshots through
+`AgentSupport.notifyQuotaStatusUpdate`. Client handlers receive snapshots in wire order. These APIs require
+`@OptIn(UnstableApi::class)`.
+
 ### Authentication status (unstable)
 
 An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.

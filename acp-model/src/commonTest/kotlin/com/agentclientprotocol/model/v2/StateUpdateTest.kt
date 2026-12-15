@@ -72,6 +72,18 @@ class StateUpdateTest {
     }
 
     @Test
+    fun `malformed idle error details do not discard the idle state`() {
+        assertEquals(
+            StateUpdate.Idle(stopReason = StopReason.Error),
+            decode("""{"state":"idle","stopReason":"error","error":42}"""),
+        )
+        assertEquals(
+            StateUpdate.Idle(stopReason = StopReason.Error),
+            decode("""{"state":"idle","stopReason":"error","error":{"code":"bad","message":false}}"""),
+        )
+    }
+
+    @Test
     fun `idle preserves an unknown stop reason`() {
         val decoded = decode("""{"state":"idle","stopReason":"_vendor_stop"}""")
 

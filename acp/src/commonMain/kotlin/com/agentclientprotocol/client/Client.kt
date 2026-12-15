@@ -62,7 +62,7 @@ public class Client(
         globalSessionUpdateHandler = globalSessionUpdateHandler,
         quotaStatusUpdateHandler = null,
     )
-    private val quotaDelivery = Mutex()
+    private val quotaDeliveryLock = Mutex()
     private val sessions = ClientSessionRegistry(globalSessionUpdateHandler, protocol, protocol.newConnectionScope("Subagent sessions"))
     private val _nesSessions = atomic(persistentMapOf<SessionId, ClientNesSessionImpl>())
     @OptIn(UnstableApi::class)
@@ -297,7 +297,7 @@ public class Client(
         @OptIn(UnstableApi::class)
         protocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
             val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
-            quotaDelivery.withLock { handler.onQuotaStatusUpdate(params) }
+            quotaDeliveryLock.withLock { handler.onQuotaStatusUpdate(params) }
         }
     }
 

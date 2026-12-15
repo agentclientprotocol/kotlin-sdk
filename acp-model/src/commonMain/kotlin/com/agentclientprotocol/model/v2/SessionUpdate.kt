@@ -6,6 +6,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.Cost
 import com.agentclientprotocol.model.LenientListSerializer
+import com.agentclientprotocol.model.LenientObjectSerializer
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.Usage
@@ -265,6 +266,7 @@ public sealed class StateUpdate {
         val usage: Usage? = null,
         override val _meta: JsonElement? = null,
         @property:UnstableApi
+        @Serializable(with = LenientJsonRpcErrorSerializer::class)
         val error: JsonRpcError? = null,
     ) : StateUpdate(), AcpWithMeta {
         @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -318,6 +320,8 @@ public sealed class StateUpdate {
      */
     public data class Unknown(val state: String, val rawJson: JsonObject) : StateUpdate()
 }
+
+internal object LenientJsonRpcErrorSerializer : LenientObjectSerializer<JsonRpcError>(JsonRpcError.serializer())
 
 @OptIn(UnstableApi::class)
 internal object StateUpdateSerializer : OpenTaggedUnionSerializer<StateUpdate>(
