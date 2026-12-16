@@ -1234,6 +1234,47 @@ class AgentTest {
     }
 
     /*
+     * A CancellationException thrown by the app's own flow, such as an uncaught withTimeout, is a failure,
+     * not a client cancel. https://github.com/agentclientprotocol/kotlin-sdk/issues/166
+     */
+    @Test
+    fun `a turn that throws a CancellationException without a cancel answers with an error`() {
+        val promptHandler: PromptHandler = {
+            throw CancellationException("app timeout")
+        }
+
+        withTestAgentSession(promptHandler = promptHandler) { testAgent, session ->
+            testAgent.firePrompt(session.sessionId, "first", RequestId.create(401))
+            val message = assertNotNull(testAgent.transport.receiveTestMessages(1).singleOrNull(), "No reply to the prompt")
+            val error = assertIs<JsonRpcErrorResponse>(message)
+            assertEquals(RequestId.create(401), error.id)
+            assertEquals(JsonRpcErrorCode.INTERNAL_ERROR.code, error.error.code)
+            assertEquals("Prompt flow threw CancellationException", error.error.message)
+        }
+    }
+
+    @Test
+    fun `a turn that throws a CancellationException after a cancel answers cancelled`() {
+        val started = CompletableDeferred<Unit>()
+        val stopTurn = CompletableDeferred<Unit>()
+        val promptHandler: PromptHandler = {
+            started.complete(Unit)
+            stopTurn.await()
+            throw CancellationException("app aborted")
+        }
+        val cancelHandler: CancelHandler = {
+            stopTurn.complete(Unit)
+        }
+
+        withTestAgentSession(promptHandler = promptHandler, cancelHandler = cancelHandler) { testAgent, session ->
+            testAgent.firePrompt(session.sessionId, "first", RequestId.create(402))
+            withTimeout(5.seconds) { started.await() }
+            testAgent.testCancel(CancelNotification(session.sessionId))
+            assertEquals(StopReason.CANCELLED, testAgent.receivePromptResponse(RequestId.create(402)).stopReason)
+        }
+    }
+
+    /*
      * A session/cancel can arrive just after the turn has answered, and AgentSession.cancel() may still suspend.
      * The client may start the next turn meanwhile, and that turn was never asked to stop: it must not be
      * cancelled.
