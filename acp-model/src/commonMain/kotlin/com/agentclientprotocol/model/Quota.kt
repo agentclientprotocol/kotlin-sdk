@@ -222,6 +222,8 @@ public data class QuotaStatusResponse(
  * Notification `quota/status_update` sent by the agent with an updated quota pools snapshot.
  *
  * An agent MUST NOT send this notification unless it advertised quota support.
+ * Applications receive it through a typed `Protocol` notification handler registered before initialization.
+ * Store the snapshot before suspending in the handler to preserve wire-order state updates.
  *
  * Malformed pool entries are skipped during deserialization so one bad entry does not discard
  * the snapshot.

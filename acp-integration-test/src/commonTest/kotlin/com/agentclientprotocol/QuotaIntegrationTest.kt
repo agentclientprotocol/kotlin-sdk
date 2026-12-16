@@ -10,7 +10,6 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.client.ClientNegotiator
 import com.agentclientprotocol.client.NegotiatedClient
-import com.agentclientprotocol.client.QuotaStatusUpdateHandler
 import com.agentclientprotocol.client.V1ClientConfig
 import com.agentclientprotocol.client.V2ClientConfig
 import com.agentclientprotocol.common.SessionCreationParameters
@@ -36,6 +35,7 @@ import com.agentclientprotocol.model.v2.SessionCapabilities as V2SessionCapabili
 import com.agentclientprotocol.protocol.JsonRpcCall
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.invoke
+import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
@@ -148,8 +148,9 @@ abstract class QuotaIntegrationTest(protocolDriver: ProtocolDriver) : ProtocolDr
         val responseMeta = buildJsonObject { put("trace", "v1-res") }
         val updateMeta = buildJsonObject { put("trace", "v1-upd") }
         val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { receivedUpdate.complete(it) }
 
-        val agent = Agent(
+        Agent(
             agentProtocol,
             object : AgentSupport {
                 override suspend fun initialize(clientInfo: ClientInfo): AgentInfo = AgentInfo(
@@ -167,20 +168,16 @@ abstract class QuotaIntegrationTest(protocolDriver: ProtocolDriver) : ProtocolDr
             },
         )
 
-        val negotiated = ClientNegotiator(
-            clientProtocol,
-            v1 = V1ClientConfig(
-                quotaStatusUpdateHandler = QuotaStatusUpdateHandler { notification ->
-                    receivedUpdate.complete(notification)
-                },
-            ),
-        ).negotiate()
+        val negotiated = ClientNegotiator(clientProtocol, v1 = V1ClientConfig()).negotiate()
         val client = assertIs<NegotiatedClient.V1>(negotiated).client
 
         val snapshot = client.quotaStatus(requestMeta)
         assertEquals(QuotaStatusResponse(pools = listOf(quotaPool), _meta = responseMeta), snapshot)
 
-        agent.notifyQuotaStatusUpdate(listOf(quotaPool), updateMeta)
+        AcpMethod.ClientMethods.V1.QuotaStatusUpdate(
+            agentProtocol,
+            QuotaStatusUpdateNotification(listOf(quotaPool), updateMeta),
+        )
         assertEquals(QuotaStatusUpdateNotification(listOf(quotaPool), updateMeta), receivedUpdate.await())
     }
 
@@ -190,8 +187,9 @@ abstract class QuotaIntegrationTest(protocolDriver: ProtocolDriver) : ProtocolDr
         val responseMeta = buildJsonObject { put("trace", "v2-res") }
         val updateMeta = buildJsonObject { put("trace", "v2-upd") }
         val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { receivedUpdate.complete(it) }
 
-        val agent = V2Agent(
+        V2Agent(
             agentProtocol,
             object : V2AgentSupport {
                 override suspend fun initialize(clientInfo: V2ClientInfo): V2AgentInfo = V2AgentInfo(
@@ -216,19 +214,17 @@ abstract class QuotaIntegrationTest(protocolDriver: ProtocolDriver) : ProtocolDr
 
         val negotiated = ClientNegotiator(
             clientProtocol,
-            v2 = V2ClientConfig(
-                clientInfo = V2ClientInfo(PROTOCOL_VERSION_V2, Implementation("client", "1")),
-                quotaStatusUpdateHandler = QuotaStatusUpdateHandler { notification ->
-                    receivedUpdate.complete(notification)
-                },
-            ),
+            v2 = V2ClientConfig(clientInfo = V2ClientInfo(PROTOCOL_VERSION_V2, Implementation("client", "1"))),
         ).negotiate()
         val client = assertIs<NegotiatedClient.V2>(negotiated).client
 
         val snapshot = client.quotaStatus(requestMeta)
         assertEquals(QuotaStatusResponse(pools = listOf(quotaPool), _meta = responseMeta), snapshot)
 
-        agent.notifyQuotaStatusUpdate(listOf(quotaPool), updateMeta)
+        AcpMethod.ClientMethods.V2.QuotaStatusUpdate(
+            agentProtocol,
+            QuotaStatusUpdateNotification(listOf(quotaPool), updateMeta),
+        )
         assertEquals(QuotaStatusUpdateNotification(listOf(quotaPool), updateMeta), receivedUpdate.await())
     }
 }

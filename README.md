@@ -307,9 +307,11 @@ If the flow fails after insertion without emitting an idle update, the SDK sends
 
 Agents advertise quota support with `quota: {}` in their initialize capabilities. V1 uses
 `agentCapabilities.quota`; V2 uses `capabilities.quota`. Clients can then call `quotaStatus()` without
-opening a session. Agents answer through `AgentSupport.quotaStatus` and can send full snapshots through
-`AgentSupport.notifyQuotaStatusUpdate`. Client handlers receive snapshots in wire order. These APIs require
-`@OptIn(UnstableApi::class)`.
+opening a session. Agents answer through `AgentSupport.quotaStatus` and send snapshots with
+`AcpMethod.ClientMethods.V1.QuotaStatusUpdate` or `AcpMethod.ClientMethods.V2.QuotaStatusUpdate`.
+Applications receive notifications with a typed `Protocol` handler registered before `initialize` or
+`ClientNegotiator.negotiate`. Apply each snapshot before suspending in the handler; later notification handlers
+can start after the previous handler suspends. These APIs require `@OptIn(UnstableApi::class)`.
 
 ### Authentication status (unstable)
 

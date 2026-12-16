@@ -2,14 +2,12 @@ package com.agentclientprotocol.client.v2
 
 import com.agentclientprotocol.agent.v2.AgentInfo
 import com.agentclientprotocol.annotations.UnstableApi
-import com.agentclientprotocol.client.QuotaStatusUpdateHandler
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.QuotaStatusRequest
 import com.agentclientprotocol.model.QuotaStatusResponse
-import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.CompleteElicitationNotification
@@ -62,8 +60,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.consumeAsFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -91,17 +87,7 @@ private val logger = KotlinLogging.logger {}
 public class Client(
     public val protocol: Protocol,
     private val elicitation: ElicitationHandler? = null,
-    private val quotaStatusUpdateHandler: QuotaStatusUpdateHandler?,
 ) {
-    public constructor(
-        protocol: Protocol,
-        elicitation: ElicitationHandler? = null,
-    ) : this(
-        protocol = protocol,
-        elicitation = elicitation,
-        quotaStatusUpdateHandler = null,
-    )
-    private val quotaDeliveryLock = Mutex()
     /**
      * The client-side inbox for one session.
      *
@@ -250,10 +236,6 @@ public class Client(
             handler.elicitationCompleted(params.elicitationId, params._meta)
         }
 
-        protocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
-            val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
-            quotaDeliveryLock.withLock { handler.onQuotaStatusUpdate(params) }
-        }
     }
 
     /**

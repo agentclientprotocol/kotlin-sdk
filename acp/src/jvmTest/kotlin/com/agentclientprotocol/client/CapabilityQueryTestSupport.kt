@@ -20,7 +20,6 @@ import com.agentclientprotocol.transport.BaseTransport
 import com.agentclientprotocol.transport.Transport
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -33,7 +32,6 @@ internal fun withV1CapabilityQueryClient(
     responseForQuery: (Int) -> JsonElement,
     queryImplemented: Boolean = true,
     initialize: Boolean = true,
-    quotaStatusUpdateHandler: QuotaStatusUpdateHandler? = null,
     block: suspend (Client, CapabilityQueryTransport) -> Unit,
 ) = withCapabilityQueryProtocol(
     initialization = buildJsonObject {
@@ -44,7 +42,7 @@ internal fun withV1CapabilityQueryClient(
     responseForQuery = responseForQuery,
     queryImplemented = queryImplemented,
 ) { protocol, transport ->
-    val client = Client(protocol, quotaStatusUpdateHandler = quotaStatusUpdateHandler)
+    val client = Client(protocol)
     if (initialize) client.initialize(ClientInfo())
     block(client, transport)
 }
@@ -55,7 +53,6 @@ internal fun withV2CapabilityQueryClient(
     responseForQuery: (Int) -> JsonElement,
     queryImplemented: Boolean = true,
     initialize: Boolean = true,
-    quotaStatusUpdateHandler: QuotaStatusUpdateHandler? = null,
     block: suspend (V2Client, CapabilityQueryTransport) -> Unit,
 ) = withCapabilityQueryProtocol(
     initialization = buildJsonObject {
@@ -70,7 +67,7 @@ internal fun withV2CapabilityQueryClient(
     responseForQuery = responseForQuery,
     queryImplemented = queryImplemented,
 ) { protocol, transport ->
-    val client = V2Client(protocol, quotaStatusUpdateHandler = quotaStatusUpdateHandler)
+    val client = V2Client(protocol)
     if (initialize) client.initialize(V2ClientInfo(PROTOCOL_VERSION_V2, Implementation("client", "1")))
     block(client, transport)
 }
@@ -115,24 +112,6 @@ internal class CapabilityQueryTransport(
         fireFrame(TransportFrame.Single(JsonRpcNotification(MethodName(method), params)))
     }
 
-    fun deliverQuotaUpdate(poolId: String = "plan") {
-        deliverNotification(
-            "quota/status_update",
-            buildJsonObject {
-                put(
-                    "pools",
-                    JsonArray(
-                        listOf(
-                            buildJsonObject {
-                                put("poolId", poolId)
-                                put("meters", JsonArray(emptyList()))
-                            }
-                        )
-                    ),
-                )
-            },
-        )
-    }
 
     override fun send(frame: TransportFrame) {
         val request = (frame as TransportFrame.Single).message as JsonRpcRequest

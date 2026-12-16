@@ -3,9 +3,6 @@
 package com.agentclientprotocol.client
 
 import com.agentclientprotocol.client.v2.Client as V2Client
-import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
-import com.agentclientprotocol.model.Implementation
-import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.QuotaMeter
 import com.agentclientprotocol.model.QuotaMeterId
 import com.agentclientprotocol.model.QuotaMeterStatus
@@ -13,17 +10,14 @@ import com.agentclientprotocol.model.QuotaPool
 import com.agentclientprotocol.model.QuotaPoolId
 import com.agentclientprotocol.model.QuotaPoolState
 import com.agentclientprotocol.model.QuotaStatusResponse
-import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QuotaClientTest {
@@ -110,92 +104,10 @@ class QuotaClientTest {
         }
     }
 
-    @Test
-    fun `quotaStatusUpdateHandler receives quota status update notifications in v1 and v2`() {
-        val deliveredV1 = CompletableDeferred<QuotaStatusUpdateNotification>()
-        withV1Client("{}", handler = QuotaStatusUpdateHandler { deliveredV1.complete(it) }) { _, transport ->
-            transport.deliverQuotaUpdate()
-            assertEquals(1, deliveredV1.await().pools.size)
-        }
-
-        val deliveredV2 = CompletableDeferred<QuotaStatusUpdateNotification>()
-        withV2Client("{}", handler = QuotaStatusUpdateHandler { deliveredV2.complete(it) }) { _, transport ->
-            transport.deliverQuotaUpdate()
-            assertEquals(1, deliveredV2.await().pools.size)
-        }
-    }
-
-    @Test
-    fun `quota snapshots reach handlers in wire order for v1 and v2`() {
-        val startedV1 = CompletableDeferred<Unit>()
-        val releaseV1 = CompletableDeferred<Unit>()
-        val deliveredV1 = CompletableDeferred<List<String>>()
-        val appliedV1 = mutableListOf<String>()
-        val handlerV1 = QuotaStatusUpdateHandler { notification ->
-            val poolId = notification.pools.single().poolId.value
-            if (poolId == "older") {
-                startedV1.complete(Unit)
-                releaseV1.await()
-            }
-            appliedV1 += poolId
-            if (appliedV1.size == 2) deliveredV1.complete(appliedV1.toList())
-        }
-        withV1Client("{}", handler = handlerV1) { client, transport ->
-            transport.deliverQuotaUpdate("older")
-            startedV1.await()
-            transport.deliverQuotaUpdate("newer")
-            client.quotaStatus()
-            releaseV1.complete(Unit)
-            assertEquals(listOf("older", "newer"), deliveredV1.await())
-        }
-
-        val startedV2 = CompletableDeferred<Unit>()
-        val releaseV2 = CompletableDeferred<Unit>()
-        val deliveredV2 = CompletableDeferred<List<String>>()
-        val appliedV2 = mutableListOf<String>()
-        val handlerV2 = QuotaStatusUpdateHandler { notification ->
-            val poolId = notification.pools.single().poolId.value
-            if (poolId == "older") {
-                startedV2.complete(Unit)
-                releaseV2.await()
-            }
-            appliedV2 += poolId
-            if (appliedV2.size == 2) deliveredV2.complete(appliedV2.toList())
-        }
-        withV2Client("{}", handler = handlerV2) { client, transport ->
-            transport.deliverQuotaUpdate("older")
-            startedV2.await()
-            transport.deliverQuotaUpdate("newer")
-            client.quotaStatus()
-            releaseV2.complete(Unit)
-            assertEquals(listOf("older", "newer"), deliveredV2.await())
-        }
-    }
-
-    @Test
-    fun `legacy client and negotiator constructors without quota handler remain compatible`() {
-        withV1CapabilityQueryClient(
-            capabilities = ACPJson.parseToJsonElement("{}").jsonObject,
-            method = "quota/status",
-            responseForQuery = { error("Not queried") },
-            queryImplemented = false,
-            initialize = false,
-        ) { v1Client, _ ->
-            val v1Config = V1ClientConfig()
-            val v2Client = V2Client(v1Client.protocol)
-            val v2Config = V2ClientConfig(V2ClientInfo(PROTOCOL_VERSION_V2, Implementation("client", "1")))
-            assertNull(v1Client.quotaStatusUpdateHandler)
-            assertNull(v1Config.quotaStatusUpdateHandler)
-            assertNull(v2Config.quotaStatusUpdateHandler)
-            assertEquals(v1Client.protocol, v2Client.protocol)
-        }
-    }
-
     private fun withV1Client(
         quotaJson: String?,
         initialize: Boolean = true,
         quotaImplemented: Boolean = true,
-        handler: QuotaStatusUpdateHandler? = null,
         block: suspend (Client, CapabilityQueryTransport) -> Unit,
     ) = withV1CapabilityQueryClient(
         capabilities = capabilities(quotaJson),
@@ -203,7 +115,6 @@ class QuotaClientTest {
         responseForQuery = { quotaStatusResponse() },
         queryImplemented = quotaImplemented,
         initialize = initialize,
-        quotaStatusUpdateHandler = handler,
         block = block,
     )
 
@@ -211,7 +122,6 @@ class QuotaClientTest {
         quotaJson: String?,
         initialize: Boolean = true,
         quotaImplemented: Boolean = true,
-        handler: QuotaStatusUpdateHandler? = null,
         block: suspend (V2Client, CapabilityQueryTransport) -> Unit,
     ) = withV2CapabilityQueryClient(
         capabilities = capabilities(quotaJson),
@@ -219,7 +129,6 @@ class QuotaClientTest {
         responseForQuery = { quotaStatusResponse() },
         queryImplemented = quotaImplemented,
         initialize = initialize,
-        quotaStatusUpdateHandler = handler,
         block = block,
     )
 

@@ -23,8 +23,6 @@ import kotlinx.atomicfu.update
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 
 private val logger = KotlinLogging.logger {}
@@ -49,20 +47,7 @@ public class Client(
     public val globalElicitationHandler: GlobalElicitationHandler? = null,
     @property:UnstableApi
     public val globalSessionUpdateHandler: GlobalSessionUpdateHandler? = null,
-    @property:UnstableApi
-    public val quotaStatusUpdateHandler: QuotaStatusUpdateHandler?,
 ) {
-    public constructor(
-        protocol: Protocol,
-        globalElicitationHandler: GlobalElicitationHandler? = null,
-        globalSessionUpdateHandler: GlobalSessionUpdateHandler? = null,
-    ) : this(
-        protocol = protocol,
-        globalElicitationHandler = globalElicitationHandler,
-        globalSessionUpdateHandler = globalSessionUpdateHandler,
-        quotaStatusUpdateHandler = null,
-    )
-    private val quotaDeliveryLock = Mutex()
     private val sessions = ClientSessionRegistry(globalSessionUpdateHandler, protocol, protocol.newConnectionScope("Subagent sessions"))
     private val _nesSessions = atomic(persistentMapOf<SessionId, ClientNesSessionImpl>())
     @OptIn(UnstableApi::class)
@@ -294,11 +279,6 @@ public class Client(
             }
         }
 
-        @OptIn(UnstableApi::class)
-        protocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { params: QuotaStatusUpdateNotification ->
-            val handler = quotaStatusUpdateHandler ?: return@setNotificationHandler
-            quotaDeliveryLock.withLock { handler.onQuotaStatusUpdate(params) }
-        }
     }
 
     public val clientInfo: ClientInfo

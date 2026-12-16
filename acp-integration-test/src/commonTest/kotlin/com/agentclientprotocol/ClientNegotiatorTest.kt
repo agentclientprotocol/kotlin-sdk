@@ -16,7 +16,6 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.client.ClientNegotiator
 import com.agentclientprotocol.client.NegotiatedClient
-import com.agentclientprotocol.client.QuotaStatusUpdateHandler
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.client.V1ClientConfig
 import com.agentclientprotocol.client.V2ClientConfig
@@ -41,6 +40,7 @@ import com.agentclientprotocol.model.v2.InitializeResponse as V2InitializeRespon
 import com.agentclientprotocol.protocol.RequestOutcome
 import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.invoke
+import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestOutcomeHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -118,7 +118,7 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
     }
 
     @Test
-    fun `v1 negotiated quota handler receives an immediate update`() = testWithProtocols { clientProtocol, agentProtocol ->
+    fun `v1 protocol handler receives an immediate quota update`() = testWithProtocols { clientProtocol, agentProtocol ->
         val snapshot = QuotaStatusUpdateNotification(
             pools = listOf(
                 QuotaPool(
@@ -128,6 +128,7 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
             ),
         )
         val v1Update = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { v1Update.complete(it) }
         agentProtocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V1.Initialize) {
             RequestOutcome(
                 V1InitializeResponse(
@@ -140,24 +141,19 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
             )
         }
         val v1Config = v1Config()
-        val v1Negotiated = ClientNegotiator(
-            clientProtocol,
-            V1ClientConfig(
-                clientInfo = v1Config.clientInfo,
-                quotaStatusUpdateHandler = QuotaStatusUpdateHandler { v1Update.complete(it) },
-            ),
-        ).negotiate()
+        val v1Negotiated = ClientNegotiator(clientProtocol, v1Config).negotiate()
 
         assertIs<NegotiatedClient.V1>(v1Negotiated)
         assertEquals(snapshot, v1Update.await())
     }
 
     @Test
-    fun `v2 negotiated quota handler receives an immediate update`() = testWithProtocols { clientProtocol, agentProtocol ->
+    fun `v2 protocol handler receives an immediate quota update`() = testWithProtocols { clientProtocol, agentProtocol ->
         val snapshot = QuotaStatusUpdateNotification(
             pools = listOf(QuotaPool(poolId = QuotaPoolId("credits"))),
         )
         val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { receivedUpdate.complete(it) }
         agentProtocol.setRequestOutcomeHandler(AcpMethod.AgentMethods.V2.Initialize) {
             RequestOutcome(
                 V2InitializeResponse(
@@ -174,10 +170,7 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
         val negotiated = ClientNegotiator(
             clientProtocol,
             v1Config(),
-            V2ClientConfig(
-                clientInfo = config.clientInfo,
-                quotaStatusUpdateHandler = QuotaStatusUpdateHandler { receivedUpdate.complete(it) },
-            ),
+            V2ClientConfig(clientInfo = config.clientInfo),
         ).negotiate()
 
         assertIs<NegotiatedClient.V2>(negotiated)

@@ -415,16 +415,6 @@ public class Agent(
     }
 
     /**
-     * **UNSTABLE**
-     *
-     * Sends a `quota/status_update` notification with the current quota pools snapshot.
-     */
-    @UnstableApi
-    public fun notifyQuotaStatusUpdate(pools: List<QuotaPool>, _meta: JsonElement? = null) {
-        AcpMethod.ClientMethods.V1.QuotaStatusUpdate(protocol, QuotaStatusUpdateNotification(pools, _meta))
-    }
-
-    /**
      * Opens a root session. [replayHistory] is given only for `session/load`: it runs before the response, in the
      * replay window of the new session.
      */
