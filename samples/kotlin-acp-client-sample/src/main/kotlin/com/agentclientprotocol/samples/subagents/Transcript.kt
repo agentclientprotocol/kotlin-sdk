@@ -31,8 +31,12 @@ data class TranscriptLine(
     val text: String,
     val update: SessionUpdate? = null,
 ) {
-    fun render(): String = "${side.name.lowercase().padEnd(6)} ${(sessionId?.value ?: "-").padEnd(14)} $text"
+    fun render(): String =
+        "${side.name.lowercase().padEnd(SIDE_WIDTH)} ${(sessionId?.value ?: "-").padEnd(SESSION_ID_WIDTH)} $text"
 }
+
+private const val SIDE_WIDTH = 6
+private const val SESSION_ID_WIDTH = 14
 
 internal fun StateUpdate?.describe(): String = when (this) {
     null -> "no confirmed state"

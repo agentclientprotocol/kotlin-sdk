@@ -9,7 +9,7 @@ Modern Kotlin toolkit for building software that speaks the [Agent Client Protoc
 
 ## What is ACP Kotlin SDK?
 
-ACP standardises how AI agents and clients exchange messages, negotiate capabilities, and move files. This SDK provides a Kotlin implementation of that spec:
+ACP standardizes how AI agents and clients exchange messages, negotiate capabilities, and move files. This SDK provides a Kotlin implementation of that spec:
 
 - Type-safe models for every ACP message and capability
 - Agent and client connection stacks (JSON-RPC over STDIO)
