@@ -7,6 +7,7 @@ import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.AcpMethod
+import com.agentclientprotocol.model.ForkSessionResponse
 import com.agentclientprotocol.model.LoadSessionResponse
 import com.agentclientprotocol.model.NewSessionResponse
 import com.agentclientprotocol.model.ResumeSessionResponse
@@ -498,6 +499,84 @@ class ClientEarlySessionUpdatesTest {
         retryAfterFailure(early) { client.loadSession(early, parameters, it) }
         val factory = SessionId("retry-factory")
         retryAfterFailure(factory) { operations -> client.loadSession(factory, parameters) { _, _ -> operations } }
+    }
+
+    @Test
+    fun `new session with operations delivers buffered updates and setup after the answer`() = withScriptedClient { (client, agent) ->
+        val sessionId = SessionId("new-with-operations")
+        val operations = RecordingOperations()
+        val newSession = async { client.newSession(parameters, operations) }
+
+        val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
+        val before = listOf(text("before-1"), text("before-2"))
+        before.forEach { agent.sendUpdate(sessionId, it) }
+        agent.awaitHandled()
+        assertTrue(operations.events.value.isEmpty(), "the operations wait for the answer")
+
+        agent.answer(request, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(sessionId))
+        val session = newSession.await()
+        assertSame(operations, session.operations)
+        operations.awaitEvents(before.size + 1)
+        assertEquals(listOf<Any>(before[0], before[1], RecordingOperations.SETUP), operations.events.value)
+
+        val later = text("after-answer")
+        agent.sendUpdate(sessionId, later)
+        operations.awaitUpdate(later)
+        assertEquals(before + later, operations.updates.value)
+    }
+
+    @Test
+    fun `fork session with operations delivers buffered updates after the answer`() = withScriptedClient { (client, agent) ->
+        val sessionId = SessionId("fork-with-operations")
+        val operations = RecordingOperations()
+        val fork = async { client.forkSession(SessionId("parent"), parameters, operations) }
+
+        val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionFork.methodName)
+        val before = text("before-fork")
+        agent.sendUpdate(sessionId, before)
+        agent.awaitHandled()
+        assertTrue(operations.events.value.isEmpty(), "the operations wait for the answer")
+
+        agent.answer(request, AcpMethod.AgentMethods.V1.SessionFork.responseSerializer, ForkSessionResponse(sessionId))
+        val session = fork.await()
+        assertSame(operations, session.operations)
+        operations.awaitEvents(2)
+        assertEquals(listOf<Any>(before, RecordingOperations.SETUP), operations.events.value)
+
+        val later = text("after-fork")
+        agent.sendUpdate(sessionId, later)
+        operations.awaitUpdate(later)
+        assertEquals(listOf(before, later), operations.updates.value)
+    }
+
+    @Test
+    fun `a failing notify in the new session operations releases the id for a retry`() = withScriptedClient { (client, agent, unconnected) ->
+        val sessionId = SessionId("failing-new-operations")
+        val failure = IllegalStateException("notify failed")
+        val failedOperations = RecordingOperations(beforeEach = { throw failure })
+        val newSession = async { runCatching { client.newSession(parameters, failedOperations) } }
+
+        val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
+        val buffered = text("buffered")
+        agent.sendUpdate(sessionId, buffered)
+        agent.awaitHandled()
+        agent.answer(request, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(sessionId))
+        assertEquals(failure.message, newSession.await().exceptionOrNull()?.message)
+
+        val afterFailure = text("after-failure")
+        agent.sendUpdate(sessionId, afterFailure)
+        unconnected.await(sessionId, afterFailure)
+
+        val operations = RecordingOperations()
+        val retry = async { client.newSession(parameters, operations) }
+        val retryRequest = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionNew.methodName)
+        val retryBuffered = text("retry-buffered")
+        agent.sendUpdate(sessionId, retryBuffered)
+        agent.awaitHandled()
+        agent.answer(retryRequest, AcpMethod.AgentMethods.V1.SessionNew.responseSerializer, NewSessionResponse(sessionId))
+        retry.await()
+        operations.awaitEvents(2)
+        assertEquals(listOf<Any>(retryBuffered, RecordingOperations.SETUP), operations.events.value)
     }
 
     private fun modes() = SessionModeState(
