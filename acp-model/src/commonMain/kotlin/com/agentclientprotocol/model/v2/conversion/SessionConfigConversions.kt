@@ -166,8 +166,8 @@ public fun SessionConfigOptionValue.toV1(): V1SessionConfigOptionValue = when (t
  * Converts this v1 option value to its v2 equivalent.
  *
  * @throws ProtocolConversionException if this is a
- * [V1SessionConfigOptionValue.UnknownValue] — its raw untagged payload has no faithful
- * representation in v2's tagged value objects
+ * [V1SessionConfigOptionValue.UnknownValue] — its unknown `type` or non-string payload has no
+ * faithful representation in v2's tagged value objects
  */
 @UnstableApi
 public fun V1SessionConfigOptionValue.toV2(): SessionConfigOptionValue = when (this) {
