@@ -12,7 +12,8 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 
 /**
- * Decodes known string values and preserves unknown strings for forward compatibility.
+ * Decodes known string values and preserves unknown strings for forward compatibility. A non-string value fails with
+ * `SerializationException`.
  *
  * See the v2 [Enum Variant Extension](https://agentclientprotocol.com/rfds/v2/enum-variant-extension) RFD.
  */

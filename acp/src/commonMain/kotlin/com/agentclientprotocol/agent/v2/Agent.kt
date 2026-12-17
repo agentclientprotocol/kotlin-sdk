@@ -233,9 +233,17 @@ public class Agent(
                         reportIdle(StopReason.Cancelled)
                     }
                     /*
-                    FIXME: An app-thrown CancellationException without a client cancel is still reported as
-                    cancellation. Distinguish app cancellation from SDK cancellation before changing this branch;
-                    cancelRequested currently classifies other failures after client cancellation.
+                    Local cancellation: `close()` or `cancelPendingIncomingRequest(s)` discards the rest of this
+                    turn, which is still owed the idle update that ends it.
+
+                    FIXME: this branch treats every CancellationException as a cancellation. An app CE that
+                     nobody requested (no client cancel, and the turn's job still active), such as a
+                     `TimeoutCancellationException` from `withTimeout` in `AgentSession.prompt`, should report
+                     `idle(error)` and not be rethrown, because ACP reserves `cancelled` for stops the client
+                     chose. Before insertion, such a CE fails the receipt, and `Protocol` answers `-32800` to a
+                     prompt nobody cancelled; it should answer `-32603`. The SDK's own "Prompt cancelled before
+                     user message insertion" CE is also thrown in an active job, so it needs its own branch to
+                     keep answering `-32800`.
                      */
                     is CancellationException -> {
                         logger.debug(t) { "Reporting a locally cancelled turn for session ${session.sessionId}" }
@@ -243,11 +251,13 @@ public class Agent(
                         throw t
                     }
                     /*
-                    The turn failed after insertion. Report its JSON-RPC error and close the turn so the client
-                    can distinguish a failure from a normal end.
+                    The turn failed after insertion. A turn that was asked to stop, by `session/cancel`,
+                    `session/close` or a local cancel of its job, often fails while stopping, so report
+                    `cancelled`. Otherwise report the failure as `error` with its JSON-RPC error.
                      */
                     else -> {
-                        if (_turn.value?.let { it.job === turn && it.cancelRequested } == true) {
+                        val cancelRequested = _turn.value?.let { it.job === turn && it.cancelRequested } == true
+                        if (!turn.isActive || cancelRequested) {
                             logger.debug(t) { "Reporting a cancelled turn for session ${session.sessionId}" }
                             reportIdle(StopReason.Cancelled)
                         } else {
@@ -263,6 +273,8 @@ public class Agent(
 
         /**
          * Tells the session to stop, and then gets out of the way.
+         *
+         * Marks the active turn as asked to stop, so a later failure of its flow reports `cancelled`.
          *
          * Deliberately *not* cancelling the running turn, unlike the v1 wrapper. v2 puts the report of a
          * cancelled turn in the implementation's hands: after aborting its work it MUST send an idle

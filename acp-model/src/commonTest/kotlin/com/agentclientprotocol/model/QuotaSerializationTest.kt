@@ -17,8 +17,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import com.agentclientprotocol.model.v2.AgentCapabilities as V2AgentCapabilities
-import com.agentclientprotocol.model.v2.StateUpdate as V2StateUpdate
-import com.agentclientprotocol.model.v2.StopReason as V2StopReason
 
 class QuotaSerializationTest {
     private val meta = buildJsonObject { put("k", JsonPrimitive("v")) }
@@ -373,46 +371,5 @@ class QuotaSerializationTest {
         assertIs<QuotaCapabilities>(
             ACPJson.decodeFromString(AgentCapabilities.serializer(), """{"quota":{"_meta":42}}""").quota,
         )
-    }
-
-    @Test
-    fun `positional construction copy and meta destructuring remain source compatible`() {
-        val v1Caps = AgentCapabilities(
-            true,
-            PromptCapabilities(),
-            McpCapabilities(),
-            SessionCapabilities(),
-            AgentAuthCapabilities(),
-            null,
-            null,
-            null,
-            meta,
-        )
-        val (_, _, _, _, _, _, _, _, v1Meta) = v1Caps
-        assertEquals(meta, v1Meta)
-        assertNull(v1Caps.quota)
-        val updatedMeta = buildJsonObject { put("k2", JsonPrimitive("v2")) }
-        val v1Copied = v1Caps.copy(
-            false,
-            PromptCapabilities(),
-            McpCapabilities(),
-            SessionCapabilities(),
-            AgentAuthCapabilities(),
-            null,
-            null,
-            null,
-            updatedMeta,
-        )
-        assertEquals(updatedMeta, v1Copied._meta)
-
-        val v2Caps = V2AgentCapabilities(null, null, null, null, null, meta)
-        val (_, _, _, _, _, v2Meta) = v2Caps
-        assertEquals(meta, v2Meta)
-        assertEquals(updatedMeta, v2Caps.copy(null, null, null, null, null, updatedMeta)._meta)
-
-        val idle = V2StateUpdate.Idle(V2StopReason.EndTurn, null, meta)
-        val (_, _, idleMeta) = idle
-        assertEquals(meta, idleMeta)
-        assertEquals(updatedMeta, idle.copy(V2StopReason.EndTurn, null, updatedMeta)._meta)
     }
 }

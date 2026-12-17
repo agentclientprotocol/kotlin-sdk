@@ -18,7 +18,7 @@ import kotlin.jvm.JvmInline
  * Used to indicate the relative importance or urgency of different
  * tasks in the execution plan.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Plan Entries](https://agentclientprotocol.com/protocol/v2/agent-plan#plan-entries)
@@ -92,7 +92,7 @@ internal object PlanEntryPrioritySerializer : OpenStringEnumSerializer<PlanEntry
  *
  * Tracks the lifecycle of each task from planning through completion.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Plan Entries](https://agentclientprotocol.com/protocol/v2/agent-plan#plan-entries)

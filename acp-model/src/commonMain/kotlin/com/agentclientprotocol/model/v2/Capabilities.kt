@@ -217,47 +217,11 @@ public data class AgentCapabilities(
     val providers: ProvidersCapabilities? = null,
     val nes: NesCapabilities? = null,
     val positionEncoding: PositionEncodingKind? = null,
-    override val _meta: JsonElement? = null,
     @property:UnstableApi
     @Serializable(with = LenientQuotaCapabilitiesSerializer::class)
     val quota: QuotaCapabilities? = null,
-) : AcpCapabilities, AcpWithMeta {
-    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public constructor(
-        session: SessionCapabilities? = null,
-        auth: AgentAuthCapabilities? = null,
-        providers: ProvidersCapabilities? = null,
-        nes: NesCapabilities? = null,
-        positionEncoding: PositionEncodingKind? = null,
-        _meta: JsonElement? = null,
-    ) : this(
-        session = session,
-        auth = auth,
-        providers = providers,
-        nes = nes,
-        positionEncoding = positionEncoding,
-        _meta = _meta,
-        quota = null,
-    )
-
-    @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
-    public fun copy(
-        session: SessionCapabilities? = this.session,
-        auth: AgentAuthCapabilities? = this.auth,
-        providers: ProvidersCapabilities? = this.providers,
-        nes: NesCapabilities? = this.nes,
-        positionEncoding: PositionEncodingKind? = this.positionEncoding,
-        _meta: JsonElement? = this._meta,
-    ): AgentCapabilities = copy(
-        session = session,
-        auth = auth,
-        providers = providers,
-        nes = nes,
-        positionEncoding = positionEncoding,
-        _meta = _meta,
-        quota = this.quota,
-    )
-}
+    override val _meta: JsonElement? = null,
+) : AcpCapabilities, AcpWithMeta
 
 // === Client capabilities ===
 

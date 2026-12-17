@@ -50,7 +50,7 @@ public value class QuotaMeterId(public val value: String) {
  *
  * High-level availability state of a quota pool.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -112,7 +112,7 @@ public sealed class QuotaPoolState {
  *
  * Threshold status of an individual quota meter.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

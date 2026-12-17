@@ -122,7 +122,6 @@ class AgentTest {
         }
     }
 
-
     @Test
     fun `v2 agent answers repeated status queries with request and response metadata`() {
         val requestMeta = buildJsonObject { put("request", "v2") }

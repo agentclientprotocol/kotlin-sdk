@@ -238,6 +238,60 @@ class PromptReceiptTest {
     }
 
     @Test
+    fun `failure after session close reports cancelled before the close response`() {
+        val cancelRequested = CompletableDeferred<Unit>()
+        val session = object : Session({
+            flow {
+                emit(userMessage())
+                cancelRequested.await()
+                error("failed while closing")
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelRequested.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            assertEquals(listOf(userMessage()), transport.nextTurn(updates = 1).second)
+
+            transport.receive(transport.closeSession())
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+            assertIs<JsonRpcSuccessResponse>(transport.nextMessage())
+        }
+    }
+
+    @Test
+    fun `failure after local cancellation reports cancelled`() {
+        val inserted = CompletableDeferred<Unit>()
+        val session = Session { number ->
+            flow {
+                emit(userMessage())
+                if (number == 1) {
+                    inserted.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } catch (_: CancellationException) {
+                        // An app that wraps the cancellation while it stops.
+                        error("failed while stopping")
+                    }
+                }
+                emit(idle(StopReason.EndTurn))
+            }
+        }
+        test(session) { transport, protocol ->
+            transport.receive(transport.prompt())
+            assertEquals(listOf(userMessage()), transport.nextTurn(updates = 1).second)
+            inserted.await()
+
+            protocol.cancelPendingIncomingRequests()
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+
+            transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
     fun `failure after an emitted idle does not send a second idle`() {
         val session = Session {
             flow {

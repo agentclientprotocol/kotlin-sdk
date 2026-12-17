@@ -70,7 +70,8 @@ public interface AgentSession {
      * terminal [StateUpdate.Idle]:
      * - [com.agentclientprotocol.protocol.AcpRequestCancelledException] or
      *   [kotlinx.coroutines.CancellationException] reports [StopReason.Cancelled];
-     * - after `session/cancel` or `session/close` requests the active turn to stop, another failure also reports
+     * - after `session/cancel` or `session/close` requests the active turn to stop, or after the turn's job is
+     *   cancelled locally, such as by `Protocol.cancelPendingIncomingRequests`, another failure also reports
      *   [StopReason.Cancelled];
      * - otherwise, the stop reason is [StopReason.Error], and `error` contains the failure mapped to a JSON-RPC error:
      *   - [com.agentclientprotocol.protocol.JsonRpcException] keeps its code, message, and data;

@@ -46,7 +46,7 @@ public class Client(
     @property:UnstableApi
     public val globalElicitationHandler: GlobalElicitationHandler? = null,
     @property:UnstableApi
-    public val globalSessionUpdateHandler: GlobalSessionUpdateHandler? = null,
+    public val globalSessionUpdateHandler: GlobalSessionUpdateHandler? = null
 ) {
     private val sessions = ClientSessionRegistry(globalSessionUpdateHandler, protocol, protocol.newConnectionScope("Subagent sessions"))
     private val _nesSessions = atomic(persistentMapOf<SessionId, ClientNesSessionImpl>())
@@ -278,7 +278,6 @@ public class Client(
                 session.executeWithSession { ops.completeElicitation(params) }
             }
         }
-
     }
 
     public val clientInfo: ClientInfo

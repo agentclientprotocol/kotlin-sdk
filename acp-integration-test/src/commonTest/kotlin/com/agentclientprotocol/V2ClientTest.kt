@@ -28,6 +28,8 @@ import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.protocol.JsonRpcCall
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
+import com.agentclientprotocol.protocol.invoke
+import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.JsonRpcError
@@ -40,12 +42,19 @@ import com.agentclientprotocol.model.LATEST_PROTOCOL_VERSION
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.PermissionOptionId
+import com.agentclientprotocol.model.QuotaCapabilities
+import com.agentclientprotocol.model.QuotaPool
+import com.agentclientprotocol.model.QuotaPoolId
+import com.agentclientprotocol.model.QuotaPoolState
+import com.agentclientprotocol.model.QuotaStatusResponse
+import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
 import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.ToolCallId
+import com.agentclientprotocol.model.v2.AgentCapabilities as V2AgentCapabilities
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock
@@ -1494,6 +1503,41 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
 
         client.disableProvider(ProviderId("side"))
         assertEquals(ProviderId("side"), support.disabled)
+    }
+
+    @Test
+    fun `quota status and status updates reach the client`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val pools = listOf(QuotaPool(poolId = QuotaPoolId("credits"), state = QuotaPoolState.Available))
+        val requestMeta = buildJsonObject { put("trace", "v2-req") }
+        val responseMeta = buildJsonObject { put("trace", "v2-res") }
+        val updateMeta = buildJsonObject { put("trace", "v2-upd") }
+        var receivedMeta: JsonElement? = null
+        val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { receivedUpdate.complete(it) }
+
+        V2Agent(agentProtocol, object : V2AgentSupport {
+            override suspend fun initialize(clientInfo: V2ClientInfo) = V2AgentInfo(
+                implementation = Implementation(name = "test-agent", version = "1.0.0"),
+                capabilities = V2AgentCapabilities(quota = QuotaCapabilities()),
+            )
+
+            override suspend fun createSession(
+                parameters: V2SessionCreationParameters,
+                client: V2ClientOperations,
+            ): V2AgentSession = EchoV2Session(SessionId("v2-1"))
+
+            override suspend fun quotaStatus(_meta: JsonElement?): QuotaStatusResponse {
+                receivedMeta = _meta
+                return QuotaStatusResponse(pools = pools, _meta = responseMeta)
+            }
+        })
+        val client = V2Client(clientProtocol)
+        assertNotNull(client.initialize(v2ClientInfo()).capabilities.quota)
+        AcpMethod.ClientMethods.V2.QuotaStatusUpdate(agentProtocol, QuotaStatusUpdateNotification(pools, updateMeta))
+
+        assertEquals(QuotaStatusResponse(pools = pools, _meta = responseMeta), client.quotaStatus(requestMeta))
+        assertEquals(requestMeta, receivedMeta)
+        assertEquals(QuotaStatusUpdateNotification(pools, updateMeta), receivedUpdate.await())
     }
 
     @Test

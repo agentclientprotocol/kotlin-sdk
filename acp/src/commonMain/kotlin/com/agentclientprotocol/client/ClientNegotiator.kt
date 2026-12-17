@@ -44,7 +44,6 @@ public class V2ClientConfig(
     public val clientInfo: V2ClientInfo,
     public val elicitationHandler: V2ElicitationHandler? = null,
 ) {
-
     init {
         require(clientInfo.protocolVersion == PROTOCOL_VERSION_V2) {
             "V2ClientConfig requires protocolVersion=$PROTOCOL_VERSION_V2, got ${clientInfo.protocolVersion}"
@@ -182,20 +181,14 @@ public class ClientNegotiator(
     }
 
     private fun initializeV1(rawResponse: JsonElement): NegotiatedClient.V1 {
-        val client = Client(
-            protocol,
-            globalElicitationHandler = v1.globalElicitationHandler,
-        )
+        val client = Client(protocol, globalElicitationHandler = v1.globalElicitationHandler)
         val agentInfo = client.completeInitialize(v1.clientInfo, rawResponse)
         return NegotiatedClient.V1(client, agentInfo)
     }
 
     private fun initializeV2(rawResponse: JsonElement): NegotiatedClient.V2 {
         val config = checkNotNull(v2)
-        val client = V2Client(
-            protocol,
-            elicitation = config.elicitationHandler,
-        )
+        val client = V2Client(protocol, elicitation = config.elicitationHandler)
         val agentInfo = client.completeInitialize(config.clientInfo, rawResponse)
         return NegotiatedClient.V2(client, agentInfo)
     }

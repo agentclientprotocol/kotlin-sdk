@@ -23,7 +23,7 @@ import kotlinx.serialization.json.jsonObject
 /**
  * Theme an icon is designed for.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

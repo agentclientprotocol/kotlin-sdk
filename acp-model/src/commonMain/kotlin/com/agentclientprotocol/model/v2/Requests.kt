@@ -238,7 +238,7 @@ internal object McpServerSerializer : OpenTaggedUnionSerializer<McpServer>(
 /**
  * Reasons why an agent stops active session work.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Stop Reasons](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle#stop-reasons)
@@ -341,7 +341,7 @@ internal object StopReasonSerializer : OpenStringEnumSerializer<StopReason>(
  *
  * Helps clients choose appropriate icons and UI treatment.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -427,7 +427,7 @@ internal object PermissionOptionKindSerializer : OpenStringEnumSerializer<Permis
  *
  * Agents and clients MUST handle unknown protocol identifiers gracefully.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

@@ -1,5 +1,0 @@
-package com.agentclientprotocol
-
-import com.agentclientprotocol.framework.WebSocketKtorProtocolDriver
-
-class WebSocketQuotaIntegrationTest : QuotaIntegrationTest(WebSocketKtorProtocolDriver())

@@ -235,7 +235,6 @@ public class Client(
             }
             handler.elicitationCompleted(params.elicitationId, params._meta)
         }
-
     }
 
     /**

@@ -28,7 +28,6 @@ import com.agentclientprotocol.model.LATEST_PROTOCOL_VERSION
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.protocol.acpFail
-import com.agentclientprotocol.protocol.invoke
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -103,7 +102,6 @@ abstract class ClientNegotiatorTest(protocolDriver: ProtocolDriver) : ProtocolDr
         assertEquals(LATEST_PROTOCOL_VERSION, negotiated.protocolVersion)
         assertEquals(listOf(LATEST_PROTOCOL_VERSION), support.initializedVersions)
     }
-
 
     /** Performs one handshake for concurrent and repeated negotiation calls. */
     @Test

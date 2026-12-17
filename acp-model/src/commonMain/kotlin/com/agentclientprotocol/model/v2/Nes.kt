@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * What triggered the suggestion request.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -84,7 +84,7 @@ internal object NesTriggerKindSerializer : OpenStringEnumSerializer<NesTriggerKi
 /**
  * The reason a suggestion was rejected.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -162,7 +162,7 @@ internal object NesRejectReasonSerializer : OpenStringEnumSerializer<NesRejectRe
 /**
  * Severity of a diagnostic.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

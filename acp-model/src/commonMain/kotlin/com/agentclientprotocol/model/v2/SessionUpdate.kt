@@ -265,35 +265,11 @@ public sealed class StateUpdate {
          */
         @property:UnstableApi
         val usage: Usage? = null,
-        override val _meta: JsonElement? = null,
         @property:UnstableApi
         @Serializable(with = LenientJsonRpcErrorSerializer::class)
         val error: JsonRpcError? = null,
+        override val _meta: JsonElement? = null,
     ) : StateUpdate(), AcpWithMeta {
-        @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
-        public constructor(
-            stopReason: StopReason? = null,
-            usage: Usage? = null,
-            _meta: JsonElement? = null,
-        ) : this(
-            stopReason = stopReason,
-            usage = usage,
-            _meta = _meta,
-            error = null,
-        )
-
-        @Deprecated(message = "Preserved for binary compatibility", level = DeprecationLevel.HIDDEN)
-        public fun copy(
-            stopReason: StopReason? = this.stopReason,
-            usage: Usage? = this.usage,
-            _meta: JsonElement? = this._meta,
-        ): Idle = copy(
-            stopReason = stopReason,
-            usage = usage,
-            _meta = _meta,
-            error = this.error,
-        )
-
         public companion object {
             internal const val DISCRIMINATOR: String = "idle"
         }
@@ -542,7 +518,7 @@ public data class Notice(
 /**
  * Severity of a session notice.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -632,7 +608,7 @@ internal object CompactionUpdateSerializer : KSerializer<CompactionUpdate> {
 /**
  * Status of a context compaction operation.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
