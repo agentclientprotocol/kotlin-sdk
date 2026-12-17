@@ -300,8 +300,10 @@ and the final idle update to report how the turn ended. Import `com.agentclientp
 to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
 The `_meta` argument to `prompt` carries the incoming request’s metadata.
 
-If the flow fails after insertion without emitting an idle update, the SDK sends an `idle` update with
-`stopReason = error` and a JSON-RPC error. A `JsonRpcException` keeps its code, message, and data.
+If the flow fails after insertion without emitting an idle update, the SDK sends a terminal `idle` update.
+An `AcpRequestCancelledException` or `CancellationException` reports `cancelled`. A client `session/cancel` or
+`session/close` also makes another failure report `cancelled`. Other failures report `error` with a JSON-RPC error;
+a `JsonRpcException` keeps its code, message, and data.
 
 ### Quota status (unstable)
 

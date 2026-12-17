@@ -197,6 +197,47 @@ class PromptReceiptTest {
     }
 
     @Test
+    fun `failure after client cancel reports cancelled while uncancelled failure reports error`() {
+        val cancelRequested = CompletableDeferred<Unit>()
+        val session = object : Session({ number ->
+            flow {
+                emit(userMessage())
+                if (number == 1) cancelRequested.await()
+                error(if (number == 1) "failed while stopping" else "failed without cancel")
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelRequested.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (cancelledReceipt, cancelledUpdates) = transport.nextTurn(updates = 1)
+            assertEquals(messageId, cancelledReceipt)
+            assertEquals(listOf(userMessage()), cancelledUpdates)
+            transport.receive(TransportFrame.Single(JsonRpcNotification(
+                AcpMethod.AgentMethods.V2.SessionCancel.methodName,
+                ACPJson.encodeToJsonElement(CancelSessionNotification(sessionId)),
+            )))
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+
+            transport.receive(transport.prompt())
+            val (failedReceipt, failedUpdates) = transport.nextTurn(updates = 2)
+            assertEquals(messageId, failedReceipt)
+            assertEquals(userMessage(), failedUpdates[0])
+            assertEquals(
+                SessionUpdate.StateUpdate(
+                    StateUpdate.Idle(
+                        stopReason = StopReason.Error,
+                        error = JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "failed without cancel"),
+                    ),
+                ),
+                failedUpdates[1],
+            )
+        }
+    }
+
+    @Test
     fun `failure after an emitted idle does not send a second idle`() {
         val session = Session {
             flow {

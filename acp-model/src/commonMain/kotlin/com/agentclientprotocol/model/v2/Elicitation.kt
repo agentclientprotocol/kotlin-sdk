@@ -9,6 +9,7 @@ import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.ElicitationSchemaType
 import com.agentclientprotocol.model.ElicitationScope
 import com.agentclientprotocol.model.EnumOption
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer

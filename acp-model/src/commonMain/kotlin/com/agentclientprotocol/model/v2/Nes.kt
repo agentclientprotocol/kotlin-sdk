@@ -5,6 +5,7 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.NesPosition
 import com.agentclientprotocol.model.NesTextEdit
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject

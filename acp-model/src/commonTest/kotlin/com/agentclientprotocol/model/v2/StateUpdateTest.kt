@@ -91,6 +91,13 @@ class StateUpdateTest {
         assertEquals(StopReason.Unknown("_vendor_stop"), decoded.stopReason)
     }
 
+    @Test
+    fun `idle rejects a non-string stop reason`() {
+        assertFailsWith<SerializationException> {
+            decode("""{"state":"idle","stopReason":5}""")
+        }
+    }
+
     // Open union behaviour
 
     @Test

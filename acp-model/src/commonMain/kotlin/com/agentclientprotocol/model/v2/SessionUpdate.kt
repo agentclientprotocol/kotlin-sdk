@@ -9,6 +9,7 @@ import com.agentclientprotocol.model.LenientListSerializer
 import com.agentclientprotocol.model.LenientObjectSerializer
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.MessageId
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.Usage
 import com.agentclientprotocol.model.decodeMaybeUndefined
 import com.agentclientprotocol.model.decodeMaybeUndefinedList

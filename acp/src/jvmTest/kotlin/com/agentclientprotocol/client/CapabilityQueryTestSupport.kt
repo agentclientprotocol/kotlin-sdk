@@ -11,10 +11,8 @@ import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.rpc.JsonRpcErrorResponse
 import com.agentclientprotocol.rpc.JsonRpcMessage
-import com.agentclientprotocol.rpc.JsonRpcNotification
 import com.agentclientprotocol.rpc.JsonRpcRequest
 import com.agentclientprotocol.rpc.JsonRpcSuccessResponse
-import com.agentclientprotocol.rpc.MethodName
 import com.agentclientprotocol.rpc.TransportFrame
 import com.agentclientprotocol.transport.BaseTransport
 import com.agentclientprotocol.transport.Transport
@@ -107,11 +105,6 @@ internal class CapabilityQueryTransport(
         _state.value = Transport.State.CLOSED
         fireClose()
     }
-
-    fun deliverNotification(method: String, params: JsonElement) {
-        fireFrame(TransportFrame.Single(JsonRpcNotification(MethodName(method), params)))
-    }
-
 
     override fun send(frame: TransportFrame) {
         val request = (frame as TransportFrame.Single).message as JsonRpcRequest

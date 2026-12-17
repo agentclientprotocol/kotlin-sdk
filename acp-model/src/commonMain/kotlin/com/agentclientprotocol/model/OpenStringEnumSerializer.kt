@@ -12,7 +12,9 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 
 /**
- * Decodes open enum values while rejecting non-string JSON values.
+ * Decodes known string values and preserves unknown strings for forward compatibility.
+ *
+ * See the v2 [Enum Variant Extension](https://agentclientprotocol.com/rfds/v2/enum-variant-extension) RFD.
  */
 internal abstract class OpenStringEnumSerializer<T : Any>(
     serialName: String,

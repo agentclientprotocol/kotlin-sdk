@@ -8,6 +8,7 @@ import com.agentclientprotocol.model.AuthEnvVar
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.EnvVariable
 import com.agentclientprotocol.model.HttpHeader
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.PermissionOptionId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException

@@ -67,12 +67,16 @@ public interface AgentSession {
      * to reject a prompt, throw before reporting anything.
      *
      * If the flow fails after insertion without reporting an idle update, the SDK closes the turn with a
-     * terminal [StateUpdate.Idle] whose `stopReason` is [StopReason.Error] and whose `error` contains the
-     * failure mapped to a JSON-RPC error:
-     * - [com.agentclientprotocol.protocol.JsonRpcException] keeps its code, message, and data;
-     * - [com.agentclientprotocol.protocol.AcpExpectedError] maps to `-32602`;
-     * - [kotlinx.serialization.SerializationException] maps to `-32700`;
-     * - another exception maps to `-32603` with its message, or `Internal error` if it has no message.
+     * terminal [StateUpdate.Idle]:
+     * - [com.agentclientprotocol.protocol.AcpRequestCancelledException] or
+     *   [kotlinx.coroutines.CancellationException] reports [StopReason.Cancelled];
+     * - after `session/cancel` or `session/close` requests the active turn to stop, another failure also reports
+     *   [StopReason.Cancelled];
+     * - otherwise, the stop reason is [StopReason.Error], and `error` contains the failure mapped to a JSON-RPC error:
+     *   - [com.agentclientprotocol.protocol.JsonRpcException] keeps its code, message, and data;
+     *   - [com.agentclientprotocol.protocol.AcpExpectedError] maps to `-32602`;
+     *   - [kotlinx.serialization.SerializationException] maps to `-32700`;
+     *   - another exception maps to `-32603` with its message, or `Internal error` if it has no message.
      *
      * A [kotlinx.coroutines.CancellationException] after insertion reports [StopReason.Cancelled] and rethrows
      * cancellation. Before insertion, cancellation rejects the request without an idle update.

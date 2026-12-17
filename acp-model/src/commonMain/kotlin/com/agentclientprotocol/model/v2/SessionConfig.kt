@@ -7,6 +7,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.InitialConfigOptionListSerializer
 import com.agentclientprotocol.model.JsonObjectSerializer
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.SessionConfigGroupId
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
