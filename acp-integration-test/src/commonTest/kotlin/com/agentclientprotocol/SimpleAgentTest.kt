@@ -2534,6 +2534,7 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
     @OptIn(UnstableApi::class)
     fun `v1 sessionOptions and setup configOptions round trip`() {
         val seenSetup = mutableListOf<Pair<String, List<InitialSessionConfigOption>>>()
+        val seenSet = mutableListOf<Pair<SessionConfigId, SessionConfigOptionValue>>()
         val support = object : AgentSupport {
             private var supportsBooleanOptions = false
 
@@ -2596,6 +2597,17 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
 
             private fun sessionWithId(id: SessionId): AgentSession = object : AgentSession by TestAgentSession() {
                 override val sessionId: SessionId = id
+                override val configOptions: List<SessionConfigOption> =
+                    listOf(SessionConfigOption.boolean("verbose", "Verbose", false))
+
+                override suspend fun setConfigOption(
+                    configId: SessionConfigId,
+                    value: SessionConfigOptionValue,
+                    _meta: JsonElement?,
+                ): SetSessionConfigOptionResponse {
+                    seenSet += configId to value
+                    return SetSessionConfigOptionResponse(configOptions)
+                }
             }
         }
 
@@ -2638,13 +2650,19 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
 
             val params = SessionCreationParameters("/work", emptyList(), configOptions = initial)
             client.newSession(params, opsFactory)
-            client.loadSession(SessionId("s-load"), params, opsFactory)
+            val loaded = client.loadSession(SessionId("s-load"), params, opsFactory)
             client.forkSession(SessionId("s-load"), params, opsFactory)
             client.resumeSession(SessionId("s-resume"), params, opsFactory)
 
             assertEquals(
                 listOf("new" to initial, "load" to initial, "fork" to initial, "resume" to initial),
                 seenSetup,
+            )
+
+            loaded.setConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.BoolValue(false))
+            assertEquals<List<Pair<SessionConfigId, SessionConfigOptionValue>>>(
+                listOf(SessionConfigId("verbose") to SessionConfigOptionValue.BoolValue(false)),
+                seenSet,
             )
         }
     }

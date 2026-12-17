@@ -243,7 +243,11 @@ public sealed class SessionConfigOptionValue {
 
     /**
      * An unknown value type, used for forward compatibility with future protocol extensions.
-     * Contains the raw JSON element that could not be mapped to a known type.
+     *
+     * The shape of [rawElement] depends on where the value appears:
+     * - in setup `configOptions` entries and in `session/set_config_option`, it is the JSON object of the entry's
+     *   `type` (when sent) and `value` fields, such as `{"type":"future","value":{"a":1}}`;
+     * - elsewhere, it is the raw JSON value that could not be mapped to a known type.
      */
     public data class UnknownValue(val rawElement: JsonElement) : SessionConfigOptionValue()
 

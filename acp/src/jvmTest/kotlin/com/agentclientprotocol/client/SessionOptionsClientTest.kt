@@ -56,27 +56,30 @@ class SessionOptionsClientTest {
     }
 
     @Test
-    fun `session options sends request for a loadable session`() = withScriptedClient { (client, agent) ->
-        initialize(client, agent, agentInfo(options = true, load = true))
-        val result = async { client.sessionOptions("/work", listOf("/extra"), SessionId("s1")) }
-        val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionOptions.methodName)
-        assertEquals(
-            ACPJson.parseToJsonElement("""{"cwd":"/work","additionalDirectories":["/extra"],"sessionId":"s1"}"""),
-            request.params,
+    fun `session options sends request for a loadable or resumable session`() {
+        val cases = listOf<Triple<AgentInfo, suspend (Client) -> SessionOptionsResponse, String>>(
+            Triple(
+                agentInfo(options = true, load = true),
+                { client -> client.sessionOptions("/work", listOf("/extra"), SessionId("s1")) },
+                """{"cwd":"/work","additionalDirectories":["/extra"],"sessionId":"s1"}""",
+            ),
+            Triple(
+                agentInfo(options = true, resume = true),
+                { client -> client.sessionOptions("/work", sessionId = SessionId("s1")) },
+                """{"cwd":"/work","sessionId":"s1"}""",
+            ),
         )
-        agent.answer(request, AcpMethod.AgentMethods.V1.SessionOptions.responseSerializer, SessionOptionsResponse())
-        result.await()
-    }
+        for ((info, call, expectedParams) in cases) {
+            withScriptedClient { (client, agent) ->
+                initialize(client, agent, info)
+                val result = async { call(client) }
+                val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionOptions.methodName)
 
-    @Test
-    fun `session options sends request for a resumable session`() = withScriptedClient { (client, agent) ->
-        initialize(client, agent, agentInfo(options = true, resume = true))
-        val result = async { client.sessionOptions("/work", sessionId = SessionId("s1")) }
-        val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.SessionOptions.methodName)
-
-        assertEquals(ACPJson.parseToJsonElement("""{"cwd":"/work","sessionId":"s1"}"""), request.params)
-        agent.answer(request, AcpMethod.AgentMethods.V1.SessionOptions.responseSerializer, SessionOptionsResponse())
-        result.await()
+                assertEquals(ACPJson.parseToJsonElement(expectedParams), request.params)
+                agent.answer(request, AcpMethod.AgentMethods.V1.SessionOptions.responseSerializer, SessionOptionsResponse())
+                result.await()
+            }
+        }
     }
 
     @Test
@@ -135,6 +138,7 @@ class SessionOptionsClientTest {
             agent.assertNoRequest()
         }
     }
+
     private suspend fun CoroutineScope.initialize(client: Client, agent: ScriptedAgentTransport, info: AgentInfo) {
         val initializing = async { client.initialize(ClientInfo()) }
         val request = agent.receiveRequest(AcpMethod.AgentMethods.V1.Initialize.methodName)

@@ -130,10 +130,12 @@ public data class AvailableCommand(
 ) : AcpWithMeta
 
 /**
- * The command list of the session setup responses, decoded as leniently as the schema asks.
+ * The command list of the session setup and `session/options` responses, decoded as leniently as
+ * the schema asks.
  *
  * `null` or a value that is not an array decodes as an empty list, and an item that fails to
- * decode is skipped, so a bad command never fails `session/new`, `session/resume`, or `session/fork`.
+ * decode is skipped, so a bad command never fails `session/new`, `session/resume`, `session/fork`,
+ * or `session/options`.
  */
 @OptIn(UnstableApi::class)
 internal object AvailableCommandListSerializer : LenientListSerializer<AvailableCommand>(

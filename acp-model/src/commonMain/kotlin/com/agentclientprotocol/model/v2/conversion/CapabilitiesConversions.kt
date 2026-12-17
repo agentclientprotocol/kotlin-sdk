@@ -349,6 +349,9 @@ public fun ClientCapabilities.toV1(): V1ClientCapabilities = V1ClientCapabilitie
 /**
  * Converts these v1 client capabilities to their v2 equivalent.
  *
+ * Boolean config options are baseline in v2, so a v1 client without `session.configOptions.boolean`
+ * becomes a v2 client that supports them: the missing opt-in has no v2 representation.
+ *
  * @throws ProtocolConversionException if `fs`, `terminal`, `plan` or `subagents` advertise
  * support — the `fs` and `terminal` method families were removed in v2, `plan_update` became
  * baseline, and v2 does not model subagents yet, so none of the four has anywhere to go

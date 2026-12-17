@@ -777,37 +777,41 @@ public class Client(
         earlyOperations: ClientSessionOperations? = null,
         factory: ClientOperationsFactory? = null,
         request: suspend (onResponse: (R) -> Unit) -> R,
-    ): ClientSession = sessions.withOpeningCall { call ->
+    ): ClientSession {
+        // Before the opening call, so a call that sends nothing never buffers updates for unknown ids.
         requireInitialConfigOptionsSupport(sessionParameters.configOptions)
-        val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
-        coroutineScope {
-            val earlyDelivery = earlyOperations?.let { operations ->
-                val sessionHolder = checkNotNull(claimedBeforeRequest)
-                // Without `callApp`, the app's cancellation would end this child without failing the scope.
-                async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
-            }
 
-            val sessionResponse = request { response ->
-                val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
-                sessionHolder?.let { sessions.markSetUp(it, response) }
-            }
-            val sessionId = sessionIdOf(sessionResponse)
-            // A normal return means the hook has run.
-            val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
+        return sessions.withOpeningCall { call ->
+            val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
+            coroutineScope {
+                val earlyDelivery = earlyOperations?.let { operations ->
+                    val sessionHolder = checkNotNull(claimedBeforeRequest)
+                    // Without `callApp`, the app's cancellation would end this child without failing the scope.
+                    async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
+                }
 
-            val operations = earlyOperations ?: callApp("createClientOperations") {
-                checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
+                val sessionResponse = request { response ->
+                    val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
+                    sessionHolder?.let { sessions.markSetUp(it, response) }
+                }
+                val sessionId = sessionIdOf(sessionResponse)
+                // A normal return means the hook has run.
+                val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
+
+                val operations = earlyOperations ?: callApp("createClientOperations") {
+                    checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
+                }
+                val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
+                val setup = if (earlyDelivery != null) {
+                    val setup = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
+                    sessionHolder.applyEarlyState(session)
+                    setup
+                } else {
+                    sessionHolder.drainHistory(session)
+                }
+                sessionHolder.completeOpening(session, setup)
+                session
             }
-            val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
-            val setup = if (earlyDelivery != null) {
-                val setup = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
-                sessionHolder.applyEarlyState(session)
-                setup
-            } else {
-                sessionHolder.drainHistory(session)
-            }
-            sessionHolder.completeOpening(session, setup)
-            session
         }
     }
 

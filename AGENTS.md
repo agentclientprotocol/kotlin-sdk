@@ -244,7 +244,6 @@ ACP model changes must be traceable to the upstream schema or an intentional SDK
 - Update serializers and serialization tests together with model changes.
 - Preserve wire names, optionality, nullability, tagged-union behavior, and unknown-value behavior required by ACP.
 - Verify related stable/v2 conversions when a field exists on both sides.
-- Pass initial session option values to `AgentSupport`; implementations apply them before the setup response and before replayed history on v1 load or v2 resume.
 - Regenerate and review `acp-model/api/acp-model.api` for public model changes.
 
 Do not infer wire compatibility from similar Kotlin types. Confirm serialized JSON shapes with tests.

@@ -194,8 +194,8 @@ public fun InitialSessionConfigOption.toV1(): V1InitialSessionConfigOption = V1I
  * Converts this v1 initial config option to its v2 equivalent.
  *
  * @throws ProtocolConversionException if [V1InitialSessionConfigOption.value] is a
- * [V1SessionConfigOptionValue.UnknownValue] — its raw untagged payload has no faithful
- * representation in v2's tagged value objects
+ * [V1SessionConfigOptionValue.UnknownValue] — its unknown `type` or non-string payload has no
+ * faithful representation in v2's tagged value objects
  */
 @UnstableApi
 public fun V1InitialSessionConfigOption.toV2(): InitialSessionConfigOption = InitialSessionConfigOption(
