@@ -48,6 +48,7 @@ import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionMode
 import com.agentclientprotocol.model.SessionModeId
 import com.agentclientprotocol.model.SessionNotification
+import com.agentclientprotocol.model.SessionOptionsRequest
 import com.agentclientprotocol.model.SessionUpdate
 import com.agentclientprotocol.model.SetSessionConfigOptionRequest
 import com.agentclientprotocol.model.SetSessionModeRequest
@@ -382,6 +383,21 @@ class AgentSubagentsTest {
             TestSubagent()
         })
         assertTrue(checked)
+    }
+
+    @Test
+    fun `session options rejects a subagent id`() = withSubagents { f ->
+        f.rootSubagents.announce(childId, announcing())
+        f.nextNotification()
+
+        val response = assertIs<JsonRpcErrorResponse>(
+            f.request(
+                AcpMethod.AgentMethods.V1.SessionOptions,
+                SessionOptionsRequest(cwd = ".", sessionId = childId),
+            ),
+        )
+        assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, response.error.code)
+        assertTrue(response.error.message.contains("subagent"))
     }
 
     // Announcement

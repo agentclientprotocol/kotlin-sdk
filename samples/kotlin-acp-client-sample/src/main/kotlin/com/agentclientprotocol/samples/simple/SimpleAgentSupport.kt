@@ -18,12 +18,13 @@ import kotlinx.serialization.json.JsonElement
 private val logger = KotlinLogging.logger {}
 
 class SimpleAgentSession(
-    override val sessionId: SessionId
+    override val sessionId: SessionId,
+    private val supportsBooleanOptions: Boolean,
 ) : AgentSession {
 
-    // Example: Expose boolean and select config options for the session
+    // Example: Expose boolean config options only when the client supports them.
     override val configOptions: List<SessionConfigOption>
-        get() = listOf(
+        get() = if (supportsBooleanOptions) listOf(
             SessionConfigOption.boolean(
                 id = "auto_approve",
                 name = "Auto Approve",
@@ -36,7 +37,7 @@ class SimpleAgentSession(
                 currentValue = true,
                 description = "Enable verbose logging output"
             )
-        )
+        ) else emptyList()
 
     override suspend fun setConfigOption(
         configId: SessionConfigId,
@@ -235,8 +236,11 @@ class SimpleAgentSession(
  * Note: This agent needs a way to send updates back to the client.
  */
 class SimpleAgentSupport : AgentSupport {
+    private var supportsBooleanOptions = false
+
     override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
         logger.info { "Initializing agent with protocol version ${clientInfo.protocolVersion}" }
+        supportsBooleanOptions = clientInfo.capabilities.session?.configOptions?.boolean != null
 
         return AgentInfo(
             protocolVersion = LATEST_PROTOCOL_VERSION,
@@ -254,13 +258,13 @@ class SimpleAgentSupport : AgentSupport {
 
     override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
         val sessionId = SessionId("session-${System.currentTimeMillis()}")
-        return SimpleAgentSession(sessionId)
+        return SimpleAgentSession(sessionId, supportsBooleanOptions)
     }
 
     override suspend fun loadSession(
         sessionId: SessionId,
         sessionParameters: SessionCreationParameters,
     ): AgentSession {
-        return SimpleAgentSession(sessionId)
+        return SimpleAgentSession(sessionId, supportsBooleanOptions)
     }
 }

@@ -15,6 +15,7 @@ import com.agentclientprotocol.model.v2.DeleteSessionResponse
 import com.agentclientprotocol.model.v2.DisableProviderRequest
 import com.agentclientprotocol.model.v2.DisableProviderResponse
 import com.agentclientprotocol.model.v2.ForkSessionRequest
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeRequest
 import com.agentclientprotocol.model.v2.ListProvidersRequest
 import com.agentclientprotocol.model.v2.ListProvidersResponse
@@ -32,6 +33,8 @@ import com.agentclientprotocol.model.v2.ReplayFrom
 import com.agentclientprotocol.model.v2.RequestPermissionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionRequest
 import com.agentclientprotocol.model.v2.SessionConfigOption
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetProviderRequest
 import com.agentclientprotocol.model.v2.SetProviderResponse
 import com.agentclientprotocol.model.v2.StatusAuthRequest
@@ -233,25 +236,58 @@ public class Client(
     }
 
     /**
+     * Queries the config options and advisory commands a session would start with, without creating
+     * or resuming a session.
+     *
+     * Requires a completed [initialize] call and `capabilities.session.options`.
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(
+        cwd: String,
+        additionalDirectories: List<String> = emptyList(),
+        sessionId: SessionId? = null,
+        _meta: JsonElement? = null,
+    ): SessionOptionsResponse {
+        val method = AcpMethod.AgentMethods.V2.SessionOptions
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.session?.options == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise session.options")
+        }
+        return method(protocol, SessionOptionsRequest(cwd, additionalDirectories, sessionId, _meta))
+    }
+
+    /**
      * Creates a session.
      *
      * Updates the agent sends before this call returns are kept and delivered through the returned session's
      * [ClientSession.updates], so the beginning of a session is not lost to the round trip.
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun newSession(
         cwd: String,
         mcpServers: List<McpServer> = emptyList(),
         additionalDirectories: List<String> = emptyList(),
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val response = AcpMethod.AgentMethods.V2.SessionNew(
                 protocol,
-                NewSessionRequest(cwd, mcpServers, additionalDirectories, _meta)
+                NewSessionRequest(
+                    cwd = cwd,
+                    mcpServers = mcpServers,
+                    additionalDirectories = additionalDirectories,
+                    configOptions = configOptions,
+                    _meta = _meta,
+                ),
             )
             register(response.sessionId, response.configOptions, operations)
         }
@@ -269,6 +305,8 @@ public class Client(
      * open session keeps receiving its updates, including any that arrived while the call was in flight.
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun resumeSession(
         sessionId: SessionId,
@@ -277,15 +315,25 @@ public class Client(
         additionalDirectories: List<String> = emptyList(),
         replayFrom: ReplayFrom? = null,
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val reserved = reserveInbox(sessionId)
             try {
                 val response = AcpMethod.AgentMethods.V2.SessionResume(
                     protocol,
-                    ResumeSessionRequest(sessionId, cwd, additionalDirectories, mcpServers, replayFrom, _meta)
+                    ResumeSessionRequest(
+                        sessionId = sessionId,
+                        cwd = cwd,
+                        additionalDirectories = additionalDirectories,
+                        mcpServers = mcpServers,
+                        replayFrom = replayFrom,
+                        configOptions = configOptions,
+                        _meta = _meta,
+                    ),
                 )
                 register(sessionId, response.configOptions, operations)
             } finally {
@@ -300,6 +348,8 @@ public class Client(
      * The returned session has the **new** id the agent minted, not [sessionId].
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun forkSession(
         sessionId: SessionId,
@@ -307,13 +357,22 @@ public class Client(
         mcpServers: List<McpServer> = emptyList(),
         additionalDirectories: List<String> = emptyList(),
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val response = AcpMethod.AgentMethods.V2.SessionFork(
                 protocol,
-                ForkSessionRequest(sessionId, cwd, additionalDirectories, mcpServers, _meta)
+                ForkSessionRequest(
+                    sessionId = sessionId,
+                    cwd = cwd,
+                    additionalDirectories = additionalDirectories,
+                    mcpServers = mcpServers,
+                    configOptions = configOptions,
+                    _meta = _meta,
+                ),
             )
             register(response.sessionId, response.configOptions, operations)
         }
@@ -332,6 +391,21 @@ public class Client(
         }
         if (_agentInfo.await().capabilities.session?.additionalDirectories == null) {
             acpFail("Cannot send additionalDirectories: the agent did not advertise session.additionalDirectories")
+        }
+    }
+
+    private suspend fun requireInitialConfigOptionsSupport(configOptions: List<InitialSessionConfigOption>) {
+        if (configOptions.isEmpty()) return
+
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot send configOptions before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.session?.options == null) {
+            acpFail("Cannot send configOptions: the agent did not advertise session.options")
+        }
+        val seen = HashSet<String>(configOptions.size)
+        for (option in configOptions) {
+            if (!seen.add(option.configId.value)) acpFail("Duplicate configId '${option.configId.value}' in configOptions")
         }
     }
 

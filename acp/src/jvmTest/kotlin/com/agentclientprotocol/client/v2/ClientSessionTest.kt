@@ -9,7 +9,10 @@ import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PermissionOptionId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
+import com.agentclientprotocol.model.SessionConfigId
+import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.CancelRequestNotification
 import com.agentclientprotocol.model.v2.AgentCapabilities
 import com.agentclientprotocol.model.v2.CloseSessionResponse
@@ -17,6 +20,7 @@ import com.agentclientprotocol.model.v2.ContentBlock
 import com.agentclientprotocol.model.v2.ContentChunk
 import com.agentclientprotocol.model.v2.DeleteSessionResponse
 import com.agentclientprotocol.model.v2.ForkSessionResponse
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeResponse
 import com.agentclientprotocol.model.v2.NewSessionResponse
 import com.agentclientprotocol.model.v2.PromptResponse
@@ -26,6 +30,7 @@ import com.agentclientprotocol.model.v2.RequestPermissionRequest
 import com.agentclientprotocol.model.v2.RequestPermissionResponse
 import com.agentclientprotocol.model.v2.ResumeSessionResponse
 import com.agentclientprotocol.model.v2.SessionCapabilities
+import com.agentclientprotocol.model.v2.SessionConfigOptionValue
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
 import com.agentclientprotocol.protocol.AcpExpectedError
@@ -555,6 +560,58 @@ class ClientSessionTest {
         assertEquals(open, client.getSession(SessionId("session-1")))
     }
 
+    @Test
+    fun `session options requires initialization and advertised support`() {
+        withV2Client(initialize = false) { client, agent, _ ->
+            val error = assertFailsWith<AcpExpectedError> { client.sessionOptions("/work") }
+
+            assertEquals("Cannot call session/options before initialization completes", error.message)
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client { client, agent, _ ->
+            val error = assertFailsWith<AcpExpectedError> { client.sessionOptions("/work") }
+
+            assertEquals("Cannot call session/options: the agent did not advertise session.options", error.message)
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+    }
+
+    @Test
+    fun `config options require initialization agent support and unique ids`() {
+        val option = InitialSessionConfigOption(
+            SessionConfigId("mode"),
+            SessionConfigOptionValue.Id(SessionConfigValueId("code")),
+        )
+        val duplicateOptions = listOf(option, option.copy(value = SessionConfigOptionValue.Id(SessionConfigValueId("ask"))))
+        val validOptionCalls = configOptionSetupCalls(listOf(option))
+        val duplicateOptionCalls = configOptionSetupCalls(duplicateOptions)
+
+        withV2Client(initialize = false) { client, agent, _ ->
+            for (call in validOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Cannot send configOptions before initialization completes", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client { client, agent, _ ->
+            for (call in validOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Cannot send configOptions: the agent did not advertise session.options", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client(capabilities = sessionOptionsCapabilities) { client, agent, _ ->
+            for (call in duplicateOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Duplicate configId 'mode' in configOptions", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+    }
+
     /**
      * Refuses additional directories locally when the agent did not advertise support for them.
      */
@@ -606,6 +663,17 @@ class ClientSessionTest {
         repeat(3) { assertEquals(null, agent.requests.receive().params!!.jsonObject["additionalDirectories"]) }
     }
 
+    @Test
+    fun `setup omits empty config options without the capability`() = withV2Client { client, agent, _ ->
+        agent.onNewSession(SessionId("opened")) { }
+        agent.onResumeSession { }
+        agent.onForkSession(SessionId("forked")) { }
+
+        client.setUpSessions(configOptions = emptyList())
+
+        repeat(3) { assertEquals(null, agent.requests.receive().params!!.jsonObject["configOptions"]) }
+    }
+
     /**
      * Forwards additional directories as given once the agent has advertised support for them.
      */
@@ -629,13 +697,28 @@ private val additionalDirectoriesCapabilities = AgentCapabilities(
     session = SessionCapabilities(additionalDirectories = SessionAdditionalDirectoriesCapabilities()),
 )
 
+private val sessionOptionsCapabilities = AgentCapabilities(
+    session = SessionCapabilities(options = SessionOptionsCapabilities()),
+)
+
+private fun configOptionSetupCalls(
+    options: List<InitialSessionConfigOption>,
+): List<suspend (Client) -> ClientSession> = listOf(
+    { client -> client.newSession(cwd = "/work", configOptions = options) },
+    { client -> client.resumeSession(SessionId("saved"), cwd = "/work", configOptions = options) },
+    { client -> client.forkSession(SessionId("saved"), cwd = "/work", configOptions = options) },
+)
+
 /**
  * Opens a session with each of the three setup calls in turn, passing [roots] as the additional directories.
  */
-private suspend fun Client.setUpSessions(roots: List<String>) {
-    newSession(cwd = "/work", additionalDirectories = roots)
-    resumeSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots)
-    forkSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots)
+private suspend fun Client.setUpSessions(
+    roots: List<String> = emptyList(),
+    configOptions: List<InitialSessionConfigOption> = emptyList(),
+) {
+    newSession(cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
+    resumeSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
+    forkSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
 }
 
 /**

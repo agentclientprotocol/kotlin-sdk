@@ -6,16 +6,19 @@ package com.agentclientprotocol.model
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.rpc.ACPJson
 import com.agentclientprotocol.rpc.RequestId
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Polymorphic
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
@@ -393,7 +396,11 @@ public data class NewSessionRequest(
     val mcpServers: List<@Polymorphic McpServer>,
     @property:UnstableApi
     val additionalDirectories: List<String>? = null,
-    override val _meta: JsonElement? = null
+    @property:UnstableApi
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
+    override val _meta: JsonElement? = null,
 ) : AcpRequest
 
 /**
@@ -411,7 +418,11 @@ public data class LoadSessionRequest(
     val mcpServers: List<@Polymorphic McpServer>,
     @property:UnstableApi
     val additionalDirectories: List<String>? = null,
-    override val _meta: JsonElement? = null
+    @property:UnstableApi
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
+    override val _meta: JsonElement? = null,
 ) : AcpRequest, AcpWithSessionId
 
 
@@ -943,7 +954,10 @@ public data class ForkSessionRequest(
     val cwd: String,
     val mcpServers: List<McpServer>,
     val additionalDirectories: List<String>? = null,
-    override val _meta: JsonElement? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
+    override val _meta: JsonElement? = null,
 ) : AcpRequest, AcpWithSessionId
 
 /**
@@ -964,6 +978,53 @@ public data class ForkSessionResponse(
     override val configOptions: List<SessionConfigOption>? = null,
     override val _meta: JsonElement? = null
 ) : AcpCreatedSessionResponse, AcpResponse, AcpWithSessionId
+
+/**
+ * **UNSTABLE**
+ *
+ * This capability is not part of the spec yet, and may be removed or changed at any point.
+ *
+ * Request parameters for `session/options`, which returns the config options and modes a session
+ * would start with without creating or resuming a session.
+ *
+ * @property cwd the working directory to resolve options for; must be an absolute path
+ * @property additionalDirectories additional workspace roots to resolve options for
+ * @property sessionId optional session to resolve options for; omitted and `null` mean a new session
+ * @property _meta request-scoped metadata; non-object values decode as `null`
+ */
+@UnstableApi
+@Serializable
+public data class SessionOptionsRequest(
+    @Serializable(with = StrictStringSerializer::class)
+    val cwd: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = NullToEmptyStringListSerializer::class)
+    val additionalDirectories: List<String> = emptyList(),
+    @Serializable(with = NullableSessionIdSerializer::class)
+    val sessionId: SessionId? = null,
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null,
+) : AcpRequest
+
+/**
+ * **UNSTABLE**
+ *
+ * This capability is not part of the spec yet, and may be removed or changed at any point.
+ *
+ * Response from `session/options` carrying the initial modes and config options a session would start with.
+ *
+ * @property modes initial session mode state, if supported
+ * @property configOptions initial config options, if any
+ * @property _meta response-scoped metadata; non-object values decode as `null`
+ */
+@UnstableApi
+@Serializable
+public data class SessionOptionsResponse(
+    val modes: SessionModeState? = null,
+    val configOptions: List<SessionConfigOption>? = null,
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null,
+) : AcpResponse
 
 /**
  * **UNSTABLE**
@@ -1012,7 +1073,10 @@ public data class ResumeSessionRequest(
     val cwd: String,
     val mcpServers: List<McpServer> = emptyList(),
     val additionalDirectories: List<String>? = null,
-    override val _meta: JsonElement? = null
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @Serializable(with = InitialSessionConfigOptionListSerializer::class)
+    val configOptions: List<InitialSessionConfigOption> = emptyList(),
+    override val _meta: JsonElement? = null,
 ) : AcpRequest, AcpWithSessionId
 
 /**

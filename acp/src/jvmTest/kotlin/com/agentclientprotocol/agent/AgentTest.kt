@@ -30,6 +30,8 @@ import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
 import com.agentclientprotocol.model.v2.AvailableCommand as V2AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock as V2ContentBlock
 import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
+import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate as V2SessionUpdate
 import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
 import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
@@ -1276,6 +1278,45 @@ class AgentTest {
             assertEquals("second", withTimeout(5.seconds) { started.receive() })
             releaseCancel.complete(Unit)
             assertEquals(StopReason.END_TURN, testAgent.receivePromptResponse(RequestId.create(312)).stopReason)
+        }
+    }
+
+    @Test
+    fun `v1 session options returns method not found when unimplemented`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionOptions.methodName,
+                buildJsonObject { put("cwd", "/work") },
+            )
+            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
+        }
+    }
+
+
+    @Test
+    fun `v1 setup decoding rejects duplicate configIds`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionNew.methodName,
+                ACPJson.parseToJsonElement(
+                    """{"cwd":"/work","mcpServers":[],"configOptions":[{"configId":"mode","value":"a"},{"configId":"mode","value":"b"}]}""",
+                ),
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
         }
     }
 

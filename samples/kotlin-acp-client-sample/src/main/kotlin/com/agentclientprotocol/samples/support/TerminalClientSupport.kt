@@ -158,7 +158,10 @@ suspend fun CoroutineScope.runTerminalClient(transport: Transport) {
                     readTextFile = true,
                     writeTextFile = true
                 ),
-                terminal = true
+                terminal = true,
+                session = ClientSessionCapabilities(
+                    configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+                ),
             )
         )
     )

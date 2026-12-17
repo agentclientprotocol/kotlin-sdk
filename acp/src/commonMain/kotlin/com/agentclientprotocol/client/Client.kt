@@ -438,10 +438,53 @@ public class Client(
     }
 
     /**
+     * **UNSTABLE**
+     *
+     * This capability is not part of the spec yet, and may be removed or changed at any point.
+     *
+     * Queries the modes and configuration options a session would start with, without creating
+     * or resuming a session.
+     *
+     * Requires a completed [initialize] call and `agentCapabilities.sessionCapabilities.options`.
+     * When [sessionId] is provided, the agent must also advertise `loadSession` or
+     * `sessionCapabilities.resume`.
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(
+        cwd: String,
+        additionalDirectories: List<String> = emptyList(),
+        sessionId: SessionId? = null,
+        _meta: JsonElement? = null,
+    ): SessionOptionsResponse {
+        val method = AcpMethod.AgentMethods.V1.SessionOptions
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        val capabilities = _agentInfo.await().capabilities
+        if (capabilities.sessionCapabilities.options == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise sessionCapabilities.options")
+        }
+        if (sessionId != null &&
+            !capabilities.loadSession &&
+            capabilities.sessionCapabilities.resume == null
+        ) {
+            acpFail(
+                "Cannot pass sessionId to ${method.methodName.name}: the agent did not advertise " +
+                    "loadSession or sessionCapabilities.resume"
+            )
+        }
+        return method(protocol, SessionOptionsRequest(cwd, additionalDirectories, sessionId, _meta))
+    }
+
+    /**
      * Creates a new session with specified [sessionParameters].
      *
      * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
+     *
+     * Nonempty [SessionCreationParameters.configOptions] require completed [initialize], the agent's
+     * `sessionCapabilities.options` capability, and unique ids. Boolean values also require this client's
+     * `session.configOptions.boolean` capability. Failed checks throw `AcpExpectedError` locally before sending.
      *
      * @param sessionParameters parameters for creating a new session
      * @param operationsFactory creates the operations of the new session after the answer, see
@@ -457,10 +500,11 @@ public class Client(
             protocol.sendRequest(
                 AcpMethod.AgentMethods.V1.SessionNew,
                 NewSessionRequest(
-                    sessionParameters.cwd,
-                    sessionParameters.mcpServers,
-                    sessionParameters.additionalDirectories,
-                    sessionParameters._meta
+                    cwd = sessionParameters.cwd,
+                    mcpServers = sessionParameters.mcpServers,
+                    additionalDirectories = sessionParameters.additionalDirectories,
+                    configOptions = sessionParameters.configOptions,
+                    _meta = sessionParameters._meta,
                 ),
                 onResponse,
             )
@@ -472,6 +516,8 @@ public class Client(
      *
      * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
+     *
+     * Nonempty `configOptions` have the same local preconditions as [newSession].
      *
      * @param sessionId the id of the existing session to load
      * @param sessionParameters parameters for loading the session
@@ -509,6 +555,8 @@ public class Client(
      * failed load. The updates that [operations] did not receive yet, and all later updates for [sessionId], then go to
      * [globalSessionUpdateHandler], and [sessionId] can be loaded again. After this call has returned, a failure of
      * `notify` is logged, as for any live update.
+     *
+     * Nonempty `configOptions` have the same local preconditions as [newSession].
      *
      * @param sessionId the id of the existing session to load
      * @param sessionParameters parameters for loading the session
@@ -576,6 +624,8 @@ public class Client(
      * The operations get [SessionEvent.Setup] and the buffered updates as [ClientOperationsFactory] describes, which
      * also says when the call fails and what happens to the session's updates then.
      *
+     * Nonempty `configOptions` have the same local preconditions as [newSession].
+     *
      * @param sessionId the id of the session to fork
      * @param sessionParameters parameters for the forked session
      * @param operationsFactory creates the operations of the new session after the answer, see
@@ -592,11 +642,12 @@ public class Client(
             protocol.sendRequest(
                 AcpMethod.AgentMethods.V1.SessionFork,
                 ForkSessionRequest(
-                    sessionId,
-                    sessionParameters.cwd,
-                    sessionParameters.mcpServers,
-                    sessionParameters.additionalDirectories,
-                    sessionParameters._meta
+                    sessionId = sessionId,
+                    cwd = sessionParameters.cwd,
+                    mcpServers = sessionParameters.mcpServers,
+                    additionalDirectories = sessionParameters.additionalDirectories,
+                    configOptions = sessionParameters.configOptions,
+                    _meta = sessionParameters._meta,
                 ),
                 onResponse,
             )
@@ -614,6 +665,8 @@ public class Client(
      * also says when the call fails and what happens to the session's updates then.
      *
      * This method is only available if the agent advertises the `session.resume` capability.
+     *
+     * Nonempty `configOptions` have the same local preconditions as [newSession].
      *
      * @param sessionId the id of the session to resume
      * @param sessionParameters parameters for resuming the session
@@ -643,6 +696,8 @@ public class Client(
      * with a [ClientSessionOperations] argument.
      *
      * This method is only available if the agent advertises the `session.resume` capability.
+     *
+     * Nonempty `configOptions` have the same local preconditions as [newSession].
      *
      * @param sessionId the id of the session to resume
      * @param sessionParameters parameters for resuming the session
@@ -722,55 +777,86 @@ public class Client(
         earlyOperations: ClientSessionOperations? = null,
         factory: ClientOperationsFactory? = null,
         request: suspend (onResponse: (R) -> Unit) -> R,
-    ): ClientSession = sessions.withOpeningCall { call ->
-        val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
-        coroutineScope {
-            val earlyDelivery = earlyOperations?.let { operations ->
-                val sessionHolder = checkNotNull(claimedBeforeRequest)
-                // Without `callApp`, the app's cancellation would end this child without failing the scope.
-                async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
-            }
+    ): ClientSession {
+        // Before the opening call, so a call that sends nothing never buffers updates for unknown ids.
+        requireInitialConfigOptionsSupport(sessionParameters.configOptions)
 
-            val sessionResponse = request { response ->
-                val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
-                sessionHolder?.let { sessions.markSetUp(it, response) }
-            }
-            val sessionId = sessionIdOf(sessionResponse)
-            // A normal return means the hook has run.
-            val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
+        return sessions.withOpeningCall { call ->
+            val claimedBeforeRequest = knownId?.let { sessions.claimBeforeRequest(call, it.sessionId, it.replayRequested, sessionParameters) }
+            coroutineScope {
+                val earlyDelivery = earlyOperations?.let { operations ->
+                    val sessionHolder = checkNotNull(claimedBeforeRequest)
+                    // Without `callApp`, the app's cancellation would end this child without failing the scope.
+                    async { callApp("ClientSessionOperations.notify") { sessionHolder.deliverEarly(operations) } }
+                }
 
-            val operations = earlyOperations ?: callApp("createClientOperations") {
-                checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
+                val sessionResponse = request { response ->
+                    val sessionHolder = claimedBeforeRequest ?: sessions.claimOnAnswer(call, sessionIdOf(response), sessionParameters)
+                    sessionHolder?.let { sessions.markSetUp(it, response) }
+                }
+                val sessionId = sessionIdOf(sessionResponse)
+                // A normal return means the hook has run.
+                val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
+
+                val operations = earlyOperations ?: callApp("createClientOperations") {
+                    checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
+                }
+                val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
+                val setup = if (earlyDelivery != null) {
+                    val setup = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
+                    sessionHolder.applyEarlyState(session)
+                    setup
+                } else {
+                    sessionHolder.drainHistory(session)
+                }
+                sessionHolder.completeOpening(session, setup)
+                session
             }
-            val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)
-            val setup = if (earlyDelivery != null) {
-                val setup = checkNotNull(earlyDelivery.await()) { "The queue of session $sessionId closed before its answer" }
-                sessionHolder.applyEarlyState(session)
-                setup
-            } else {
-                sessionHolder.drainHistory(session)
-            }
-            sessionHolder.completeOpening(session, setup)
-            session
+        }
+    }
+
+    private suspend fun requireInitialConfigOptionsSupport(configOptions: List<InitialSessionConfigOption>) {
+        if (configOptions.isEmpty()) return
+
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot send configOptions before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.sessionCapabilities.options == null) {
+            acpFail("Cannot send configOptions: the agent did not advertise sessionCapabilities.options")
+        }
+        if (configOptions.any { it.value is SessionConfigOptionValue.BoolValue }) {
+            requireBooleanConfigOptionSupport()
+        }
+        val seen = HashSet<String>(configOptions.size)
+        for (option in configOptions) {
+            if (!seen.add(option.configId.value)) acpFail("Duplicate configId '${option.configId.value}' in configOptions")
+        }
+    }
+
+    internal fun requireBooleanConfigOptionSupport() {
+        if (!_clientInfo.isCompleted || clientInfo.capabilities.session?.configOptions?.boolean == null) {
+            acpFail("Cannot send boolean configOptions: client did not advertise session.configOptions.boolean")
         }
     }
 
     private fun loadSessionRequest(sessionId: SessionId, sessionParameters: SessionCreationParameters): LoadSessionRequest =
         LoadSessionRequest(
-            sessionId,
-            sessionParameters.cwd,
-            sessionParameters.mcpServers,
-            sessionParameters.additionalDirectories,
-            sessionParameters._meta
+            sessionId = sessionId,
+            cwd = sessionParameters.cwd,
+            mcpServers = sessionParameters.mcpServers,
+            additionalDirectories = sessionParameters.additionalDirectories,
+            configOptions = sessionParameters.configOptions,
+            _meta = sessionParameters._meta,
         )
 
     private fun resumeSessionRequest(sessionId: SessionId, sessionParameters: SessionCreationParameters): ResumeSessionRequest =
         ResumeSessionRequest(
-            sessionId,
-            sessionParameters.cwd,
-            sessionParameters.mcpServers,
-            sessionParameters.additionalDirectories,
-            sessionParameters._meta
+            sessionId = sessionId,
+            cwd = sessionParameters.cwd,
+            mcpServers = sessionParameters.mcpServers,
+            additionalDirectories = sessionParameters.additionalDirectories,
+            configOptions = sessionParameters.configOptions,
+            _meta = sessionParameters._meta,
         )
 
     /**

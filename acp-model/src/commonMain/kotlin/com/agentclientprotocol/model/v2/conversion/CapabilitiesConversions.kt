@@ -3,8 +3,11 @@
 package com.agentclientprotocol.model.v2.conversion
 
 import com.agentclientprotocol.annotations.UnstableApi
+import com.agentclientprotocol.model.BooleanConfigOptionCapabilities
+import com.agentclientprotocol.model.ClientSessionCapabilities
 import com.agentclientprotocol.model.FileSystemCapability
 import com.agentclientprotocol.model.SessionCloseCapabilities
+import com.agentclientprotocol.model.SessionConfigOptionsCapabilities
 import com.agentclientprotocol.model.SessionDeleteCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
 import com.agentclientprotocol.model.SessionResumeCapabilities
@@ -150,6 +153,7 @@ public fun SessionCapabilities.toV1Parts(): V1SessionCapabilityParts {
             delete = delete?.let { SessionDeleteCapabilities(_meta = it._meta) },
             close = SessionCloseCapabilities(),
             additionalDirectories = additionalDirectories,
+            options = options,
             _meta = _meta,
         ),
         promptCapabilities = (prompt ?: PromptCapabilities()).toV1(),
@@ -193,6 +197,7 @@ public fun SessionCapabilities.Companion.fromV1(
         delete = sessionCapabilities.delete?.let { V2SessionDeleteCapabilities(_meta = it._meta) },
         additionalDirectories = sessionCapabilities.additionalDirectories,
         fork = sessionCapabilities.fork,
+        options = sessionCapabilities.options,
         _meta = sessionCapabilities._meta,
     )
 }
@@ -322,6 +327,7 @@ public fun V1AuthCapabilities.toV2(): AuthCapabilities = AuthCapabilities(
  * The v1-only fields are filled with their "unsupported" values: `fs` is left unset,
  * `terminal` is `false`, and `plan` and `subagents` are left unset. v2 makes `plan_update`
  * baseline, so a v1 agent reading this will fall back to the older `plan` session update type.
+ * Boolean config options are baseline in v2, so the v1 boolean capability is advertised.
  *
  * @throws ProtocolConversionException if a nested capability has no v1 representation
  */
@@ -335,10 +341,16 @@ public fun ClientCapabilities.toV1(): V1ClientCapabilities = V1ClientCapabilitie
     positionEncodings = positionEncodings.takeIf { it.isNotEmpty() },
     elicitation = elicitation,
     _meta = _meta,
+    session = ClientSessionCapabilities(
+        configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+    ),
 )
 
 /**
  * Converts these v1 client capabilities to their v2 equivalent.
+ *
+ * Boolean config options are baseline in v2, so a v1 client without `session.configOptions.boolean`
+ * becomes a v2 client that supports them: the missing opt-in has no v2 representation.
  *
  * @throws ProtocolConversionException if `fs`, `terminal`, `plan` or `subagents` advertise
  * support — the `fs` and `terminal` method families were removed in v2, `plan_update` became
