@@ -1,25 +1,21 @@
-package com.agentclientprotocol.model.v2
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
+package com.agentclientprotocol.model
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 
 /**
- * Base serializer for open string enums in the v2 protocol schema.
- *
- * Open enums list their known values explicitly and capture any unrecognized string in an
- * `Unknown` fallback variant instead of failing deserialization. This keeps older
- * implementations forward-compatible when newer ACP versions or extensions add variants.
+ * Decodes known string values and preserves unknown strings for forward compatibility. A non-string value fails with
+ * `SerializationException`.
  *
  * See the v2 [Enum Variant Extension](https://agentclientprotocol.com/rfds/v2/enum-variant-extension) RFD.
- *
- * @param serialName fully-qualified serial name of the enum type
- * @param knownValues all known values of the enum, excluding the `Unknown` fallback
- * @param wireValue extracts the wire-format string of a value
- * @param unknown creates the fallback variant carrying an unrecognized wire string
  */
 internal abstract class OpenStringEnumSerializer<T : Any>(
     serialName: String,
@@ -29,15 +25,17 @@ internal abstract class OpenStringEnumSerializer<T : Any>(
 ) : KSerializer<T> {
     private val known: Map<String, T> = knownValues.associateBy(wireValue)
 
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor(serialName, PrimitiveKind.STRING)
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor(serialName, PrimitiveKind.STRING)
 
     override fun serialize(encoder: Encoder, value: T) {
         encoder.encodeString(wireValue(value))
     }
 
     override fun deserialize(decoder: Decoder): T {
-        val raw = decoder.decodeString()
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: throw SerializationException("${descriptor.serialName} supports only JSON decoding")
+        val raw = jsonDecoder.decodeJsonElement().stringOrNull()
+            ?: throw SerializationException("${descriptor.serialName} must be a JSON string")
         return known[raw] ?: unknown(raw)
     }
 }

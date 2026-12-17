@@ -7,9 +7,11 @@ import com.agentclientprotocol.model.AcpCapabilities
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.ClientNesCapabilities
 import com.agentclientprotocol.model.ElicitationCapabilities
+import com.agentclientprotocol.model.LenientQuotaCapabilitiesSerializer
 import com.agentclientprotocol.model.NesCapabilities
 import com.agentclientprotocol.model.PositionEncodingKind
 import com.agentclientprotocol.model.ProvidersCapabilities
+import com.agentclientprotocol.model.QuotaCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionForkCapabilities
 import com.agentclientprotocol.model.SessionOptionsCapabilities
@@ -215,6 +217,9 @@ public data class AgentCapabilities(
     val providers: ProvidersCapabilities? = null,
     val nes: NesCapabilities? = null,
     val positionEncoding: PositionEncodingKind? = null,
+    @property:UnstableApi
+    @Serializable(with = LenientQuotaCapabilitiesSerializer::class)
+    val quota: QuotaCapabilities? = null,
     override val _meta: JsonElement? = null,
 ) : AcpCapabilities, AcpWithMeta
 

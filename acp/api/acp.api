@@ -142,6 +142,9 @@ public abstract interface class com/agentclientprotocol/agent/AgentSupport {
 	public static synthetic fun loadSession-nk3TnMc$suspendImpl (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun logout (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun logout$suspendImpl (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun quotaStatus (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$suspendImpl (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun resumeSession-nk3TnMc (Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun resumeSession-nk3TnMc$suspendImpl (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun sessionOptions (Lcom/agentclientprotocol/model/SessionOptionsRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -163,6 +166,8 @@ public final class com/agentclientprotocol/agent/AgentSupport$DefaultImpls {
 	public static fun listSessions (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun loadSession-nk3TnMc (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun logout (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun quotaStatus (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/agent/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun resumeSession-nk3TnMc (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun sessionOptions (Lcom/agentclientprotocol/agent/AgentSupport;Lcom/agentclientprotocol/model/SessionOptionsRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun setProvider-PcC0lbA (Lcom/agentclientprotocol/agent/AgentSupport;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -284,6 +289,9 @@ public abstract interface class com/agentclientprotocol/agent/v2/AgentSupport {
 	public fun logout (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun logout$default (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun logout$suspendImpl (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun quotaStatus (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$suspendImpl (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun resumeSession-8WrnS2s (Ljava/lang/String;Lcom/agentclientprotocol/agent/v2/SessionCreationParameters;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lcom/agentclientprotocol/agent/v2/ClientOperations;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun resumeSession-8WrnS2s$suspendImpl (Lcom/agentclientprotocol/agent/v2/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/agent/v2/SessionCreationParameters;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lcom/agentclientprotocol/agent/v2/ClientOperations;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun sessionOptions (Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -311,6 +319,8 @@ public final class com/agentclientprotocol/agent/v2/AgentSupport$DefaultImpls {
 	public static synthetic fun login-fMnwWJU$default (Lcom/agentclientprotocol/agent/v2/AgentSupport;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun logout (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun logout$default (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun quotaStatus (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun resumeSession-8WrnS2s (Lcom/agentclientprotocol/agent/v2/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/agent/v2/SessionCreationParameters;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lcom/agentclientprotocol/agent/v2/ClientOperations;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun sessionOptions (Lcom/agentclientprotocol/agent/v2/AgentSupport;Lcom/agentclientprotocol/model/v2/SessionOptionsRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun setProvider-IcdA4Ws (Lcom/agentclientprotocol/agent/v2/AgentSupport;Ljava/lang/String;Lcom/agentclientprotocol/model/v2/LlmProtocol;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -383,6 +393,8 @@ public final class com/agentclientprotocol/client/Client {
 	public final fun logout (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun logout$default (Lcom/agentclientprotocol/client/Client;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun newSession (Lcom/agentclientprotocol/common/SessionCreationParameters;Lcom/agentclientprotocol/client/ClientOperationsFactory;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun quotaStatus (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/client/Client;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun resumeSession-wPMwmcM (Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lcom/agentclientprotocol/client/ClientOperationsFactory;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun resumeSession-wPMwmcM (Ljava/lang/String;Lcom/agentclientprotocol/common/SessionCreationParameters;Lcom/agentclientprotocol/common/ClientSessionOperations;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun sessionOptions-YcOUaMU (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -603,6 +615,8 @@ public final class com/agentclientprotocol/client/v2/Client {
 	public static synthetic fun logout$default (Lcom/agentclientprotocol/client/v2/Client;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun newSession (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/client/v2/ClientSessionOperations;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun newSession$default (Lcom/agentclientprotocol/client/v2/Client;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/client/v2/ClientSessionOperations;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun quotaStatus (Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun quotaStatus$default (Lcom/agentclientprotocol/client/v2/Client;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun resumeSession-zLk60XA (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lcom/agentclientprotocol/client/v2/ClientSessionOperations;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun resumeSession-zLk60XA$default (Lcom/agentclientprotocol/client/v2/Client;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/agentclientprotocol/model/v2/ReplayFrom;Lcom/agentclientprotocol/client/v2/ClientSessionOperations;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun sessionOptions-YcOUaMU (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

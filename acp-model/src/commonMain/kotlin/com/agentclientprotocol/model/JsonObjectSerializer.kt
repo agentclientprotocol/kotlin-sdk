@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonObject
  * Base for hand-written serializers that read and write a model as one JSON object.
  *
  * A value that is not a JSON object fails with [SerializationException]. Subclasses decide which
- * of their fields tolerate malformed input.
+ * fields tolerate malformed input.
  */
 internal abstract class JsonObjectSerializer<T : Any>(serialName: String) : KSerializer<T> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor(serialName)

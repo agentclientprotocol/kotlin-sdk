@@ -149,6 +149,15 @@ public enum class JsonRpcErrorCode(public val code: Int, public val message: Str
     /**
      * **UNSTABLE**
      *
+     * A quota or usage limit was exceeded.
+     * The error's `data` MAY hold [com.agentclientprotocol.model.QuotaExceededErrorData].
+     */
+    @UnstableApi
+    QUOTA_EXCEEDED(-32003, "Quota exceeded"),
+
+    /**
+     * **UNSTABLE**
+     *
      * No protocol version the agent supports is at or below the version requested in `initialize`.
      * Defined by protocol v2; the error's `data` holds the `requested` version and the `supported` ones.
      */

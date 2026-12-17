@@ -300,6 +300,21 @@ and the final idle update to report how the turn ended. Import `com.agentclientp
 to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
 The `_meta` argument to `prompt` carries the incoming request’s metadata.
 
+If the flow fails after insertion without emitting an idle update, the SDK sends a terminal `idle` update.
+An `AcpRequestCancelledException` or `CancellationException` reports `cancelled`. A client `session/cancel` or
+`session/close` also makes another failure report `cancelled`. Other failures report `error` with a JSON-RPC error;
+a `JsonRpcException` keeps its code, message, and data.
+
+### Quota status (unstable)
+
+Agents advertise quota support with `quota: {}` in their initialize capabilities. V1 uses
+`agentCapabilities.quota`; V2 uses `capabilities.quota`. Clients can then call `quotaStatus()` without
+opening a session. Agents answer through `AgentSupport.quotaStatus` and send snapshots with
+`AcpMethod.ClientMethods.V1.QuotaStatusUpdate` or `AcpMethod.ClientMethods.V2.QuotaStatusUpdate`.
+Applications receive notifications with a typed `Protocol` handler registered before `initialize` or
+`ClientNegotiator.negotiate`. Apply each snapshot before suspending in the handler; later notification handlers
+can start after the previous handler suspends. These APIs require `@OptIn(UnstableApi::class)`.
+
 ### Authentication status (unstable)
 
 An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.

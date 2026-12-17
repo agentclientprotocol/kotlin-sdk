@@ -28,8 +28,11 @@ import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.protocol.JsonRpcCall
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
+import com.agentclientprotocol.protocol.invoke
+import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.ElicitationContentValue
@@ -39,12 +42,19 @@ import com.agentclientprotocol.model.LATEST_PROTOCOL_VERSION
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.PermissionOptionId
+import com.agentclientprotocol.model.QuotaCapabilities
+import com.agentclientprotocol.model.QuotaPool
+import com.agentclientprotocol.model.QuotaPoolId
+import com.agentclientprotocol.model.QuotaPoolState
+import com.agentclientprotocol.model.QuotaStatusResponse
+import com.agentclientprotocol.model.QuotaStatusUpdateNotification
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
 import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.ToolCallId
+import com.agentclientprotocol.model.v2.AgentCapabilities as V2AgentCapabilities
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock
@@ -698,8 +708,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
     @Test
     fun `a turn that fails for any other reason still ends with an idle update`() = testWithProtocols { clientProtocol, agentProtocol ->
         // The lifecycle needs a terminal idle update to close a turn, and the agent is the only party that
-        // can send one — so a flow that dies without reporting must not leave the client waiting. There is
-        // no stop reason for a failure, so the SDK reports none rather than misinform the client.
+        // can send one — so a flow that dies without reporting must not leave the client waiting.
         // https://agentclientprotocol.com/protocol/v2/prompt-lifecycle
         V2Agent(agentProtocol, FailingSupport())
         val client = V2Client(clientProtocol)
@@ -713,7 +722,8 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         assertIs<SessionUpdate.UserMessage>(updates[0].update)
         assertIs<StateUpdate.Running>(assertIs<SessionUpdate.StateUpdate>(updates[1].update).state)
         val idle = assertIs<StateUpdate.Idle>(assertIs<SessionUpdate.StateUpdate>(updates[2].update).state)
-        assertNull(idle.stopReason, "the SDK cannot characterise the failure, so it reports no reason")
+        assertEquals(StopReason.Error, idle.stopReason)
+        assertEquals(JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "the turn broke"), idle.error)
         assertEquals(listOf(null, trace, null), updates.map { it._meta })
     }
 
@@ -1493,6 +1503,41 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
 
         client.disableProvider(ProviderId("side"))
         assertEquals(ProviderId("side"), support.disabled)
+    }
+
+    @Test
+    fun `quota status and status updates reach the client`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val pools = listOf(QuotaPool(poolId = QuotaPoolId("credits"), state = QuotaPoolState.Available))
+        val requestMeta = buildJsonObject { put("trace", "v2-req") }
+        val responseMeta = buildJsonObject { put("trace", "v2-res") }
+        val updateMeta = buildJsonObject { put("trace", "v2-upd") }
+        var receivedMeta: JsonElement? = null
+        val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V2.QuotaStatusUpdate) { receivedUpdate.complete(it) }
+
+        V2Agent(agentProtocol, object : V2AgentSupport {
+            override suspend fun initialize(clientInfo: V2ClientInfo) = V2AgentInfo(
+                implementation = Implementation(name = "test-agent", version = "1.0.0"),
+                capabilities = V2AgentCapabilities(quota = QuotaCapabilities()),
+            )
+
+            override suspend fun createSession(
+                parameters: V2SessionCreationParameters,
+                client: V2ClientOperations,
+            ): V2AgentSession = EchoV2Session(SessionId("v2-1"))
+
+            override suspend fun quotaStatus(_meta: JsonElement?): QuotaStatusResponse {
+                receivedMeta = _meta
+                return QuotaStatusResponse(pools = pools, _meta = responseMeta)
+            }
+        })
+        val client = V2Client(clientProtocol)
+        assertNotNull(client.initialize(v2ClientInfo()).capabilities.quota)
+        AcpMethod.ClientMethods.V2.QuotaStatusUpdate(agentProtocol, QuotaStatusUpdateNotification(pools, updateMeta))
+
+        assertEquals(QuotaStatusResponse(pools = pools, _meta = responseMeta), client.quotaStatus(requestMeta))
+        assertEquals(requestMeta, receivedMeta)
+        assertEquals(QuotaStatusUpdateNotification(pools, updateMeta), receivedUpdate.await())
     }
 
     @Test

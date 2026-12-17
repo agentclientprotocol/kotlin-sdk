@@ -5,6 +5,7 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.NesPosition
 import com.agentclientprotocol.model.NesTextEdit
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
@@ -13,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * What triggered the suggestion request.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -83,7 +84,7 @@ internal object NesTriggerKindSerializer : OpenStringEnumSerializer<NesTriggerKi
 /**
  * The reason a suggestion was rejected.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -161,7 +162,7 @@ internal object NesRejectReasonSerializer : OpenStringEnumSerializer<NesRejectRe
 /**
  * Severity of a diagnostic.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

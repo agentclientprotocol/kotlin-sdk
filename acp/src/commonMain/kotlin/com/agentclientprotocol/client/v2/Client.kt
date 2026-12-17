@@ -6,6 +6,8 @@ import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
+import com.agentclientprotocol.model.QuotaStatusRequest
+import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.CompleteElicitationNotification
@@ -490,6 +492,26 @@ public class Client(
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
         return method(protocol, StatusAuthRequest(_meta))
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * Queries the agent's current quota snapshot across all pools and meters.
+     *
+     * Requires a completed [initialize] call and `capabilities.quota != null`.
+     * Unadvertised calls fail locally without sending a request. No session is required.
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse {
+        val method = AcpMethod.AgentMethods.V2.QuotaStatus
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.quota == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise quota")
+        }
+        return method(protocol, QuotaStatusRequest(_meta))
     }
 
     /** Fails unless [initialize] finished and the agent advertised authentication; returns what it advertised. */

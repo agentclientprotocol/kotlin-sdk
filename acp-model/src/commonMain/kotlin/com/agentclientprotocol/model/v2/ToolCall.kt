@@ -6,6 +6,7 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.MaybeUndefined
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.ToolCallId
 import com.agentclientprotocol.model.ToolCallLocation
 import com.agentclientprotocol.model.decodeMaybeUndefined
@@ -36,7 +37,7 @@ import kotlinx.serialization.json.jsonObject
  * Tool kinds help clients choose appropriate icons and optimize how they
  * display tool execution progress.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Creating](https://agentclientprotocol.com/protocol/v2/tool-calls#creating)
@@ -169,7 +170,7 @@ internal object ToolKindSerializer : OpenStringEnumSerializer<ToolKind>(
  *
  * Tool calls progress through different statuses during their lifecycle.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Status](https://agentclientprotocol.com/protocol/v2/tool-calls#status)
@@ -258,7 +259,7 @@ internal object ToolCallStatusSerializer : OpenStringEnumSerializer<ToolCallStat
 /**
  * Text patch format used by [ToolCallContent.Diff.patch].
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -312,7 +313,7 @@ internal object DiffPatchFormatSerializer : OpenStringEnumSerializer<DiffPatchFo
 /**
  * Kind of file content represented by a diff change.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

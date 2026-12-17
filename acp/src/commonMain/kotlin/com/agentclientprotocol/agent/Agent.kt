@@ -150,6 +150,11 @@ public class Agent(
             return@setRequestHandler agentSupport.disableProvider(params.id, params._meta)
         }
 
+        @OptIn(UnstableApi::class)
+        protocol.setRequestHandler(AcpMethod.AgentMethods.V1.QuotaStatus) { params: QuotaStatusRequest ->
+            return@setRequestHandler agentSupport.quotaStatus(params._meta)
+        }
+
         // TODO: move batchSize to some global agent/client settings
         val sessionListAdapter = SequenceToPaginatedResponseAdapter<SessionInfo, ListSessionsRequest, ListSessionsResponse>(batchSize = 10)
         protocol.setRequestHandler(AcpMethod.AgentMethods.V1.SessionList) { params: ListSessionsRequest ->

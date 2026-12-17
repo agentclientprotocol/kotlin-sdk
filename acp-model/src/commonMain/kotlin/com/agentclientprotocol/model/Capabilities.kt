@@ -369,5 +369,8 @@ public data class AgentCapabilities(
     val positionEncoding: PositionEncodingKind? = null,
     @property:UnstableApi
     val providers: ProvidersCapabilities? = null,
+    @property:UnstableApi
+    @Serializable(with = LenientQuotaCapabilitiesSerializer::class)
+    val quota: QuotaCapabilities? = null,
     override val _meta: JsonElement? = null
 ) : AcpCapabilities, AcpWithMeta

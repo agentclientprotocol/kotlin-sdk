@@ -13,6 +13,7 @@ import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.*
 import com.agentclientprotocol.protocol.AcpRequestCancelledException
+import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.rpc.*
 import com.agentclientprotocol.transport.BaseTransport
@@ -155,9 +156,159 @@ class PromptReceiptTest {
             val (receipt, updates) = transport.nextTurn(updates = 2)
             assertEquals(messageId, receipt)
             assertIs<SessionUpdate.UserMessage>(updates[0])
-            assertEquals(idle(stopReason = null), updates[1], "no defined stop reason describes a failure")
+            assertEquals(
+                SessionUpdate.StateUpdate(
+                    StateUpdate.Idle(
+                        stopReason = StopReason.Error,
+                        error = JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "failed mid-turn"),
+                    ),
+                ),
+                updates[1],
+            )
 
             transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
+    fun `failed turn preserves JSON-RPC error data in idle update`() {
+        val errorData = buildJsonObject { put("poolId", "credits") }
+        val session = Session {
+            flow {
+                emit(userMessage())
+                throw JsonRpcException(-32003, "Quota exceeded", errorData)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (receipt, updates) = transport.nextTurn(updates = 2)
+            assertEquals(messageId, receipt)
+            assertEquals(userMessage(), updates[0])
+            assertEquals(
+                SessionUpdate.StateUpdate(
+                    StateUpdate.Idle(
+                        stopReason = StopReason.Error,
+                        error = JsonRpcError(-32003, "Quota exceeded", errorData),
+                    ),
+                ),
+                updates[1],
+            )
+        }
+    }
+
+    @Test
+    fun `failure after client cancel reports cancelled while uncancelled failure reports error`() {
+        val cancelRequested = CompletableDeferred<Unit>()
+        val session = object : Session({ number ->
+            flow {
+                emit(userMessage())
+                if (number == 1) cancelRequested.await()
+                error(if (number == 1) "failed while stopping" else "failed without cancel")
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelRequested.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (cancelledReceipt, cancelledUpdates) = transport.nextTurn(updates = 1)
+            assertEquals(messageId, cancelledReceipt)
+            assertEquals(listOf(userMessage()), cancelledUpdates)
+            transport.receive(TransportFrame.Single(JsonRpcNotification(
+                AcpMethod.AgentMethods.V2.SessionCancel.methodName,
+                ACPJson.encodeToJsonElement(CancelSessionNotification(sessionId)),
+            )))
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+
+            transport.receive(transport.prompt())
+            val (failedReceipt, failedUpdates) = transport.nextTurn(updates = 2)
+            assertEquals(messageId, failedReceipt)
+            assertEquals(userMessage(), failedUpdates[0])
+            assertEquals(
+                SessionUpdate.StateUpdate(
+                    StateUpdate.Idle(
+                        stopReason = StopReason.Error,
+                        error = JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "failed without cancel"),
+                    ),
+                ),
+                failedUpdates[1],
+            )
+        }
+    }
+
+    @Test
+    fun `failure after session close reports cancelled before the close response`() {
+        val cancelRequested = CompletableDeferred<Unit>()
+        val session = object : Session({
+            flow {
+                emit(userMessage())
+                cancelRequested.await()
+                error("failed while closing")
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelRequested.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            assertEquals(listOf(userMessage()), transport.nextTurn(updates = 1).second)
+
+            transport.receive(transport.closeSession())
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+            assertIs<JsonRpcSuccessResponse>(transport.nextMessage())
+        }
+    }
+
+    @Test
+    fun `failure after local cancellation reports cancelled`() {
+        val inserted = CompletableDeferred<Unit>()
+        val session = Session { number ->
+            flow {
+                emit(userMessage())
+                if (number == 1) {
+                    inserted.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } catch (_: CancellationException) {
+                        // An app that wraps the cancellation while it stops.
+                        error("failed while stopping")
+                    }
+                }
+                emit(idle(StopReason.EndTurn))
+            }
+        }
+        test(session) { transport, protocol ->
+            transport.receive(transport.prompt())
+            assertEquals(listOf(userMessage()), transport.nextTurn(updates = 1).second)
+            inserted.await()
+
+            protocol.cancelPendingIncomingRequests()
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+
+            transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
+    fun `failure after an emitted idle does not send a second idle`() {
+        val session = Session {
+            flow {
+                emit(userMessage())
+                emit(idle(StopReason.EndTurn))
+                error("failed after idle")
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (receipt, updates) = transport.nextTurn(updates = 2)
+            assertEquals(messageId, receipt)
+            assertEquals(listOf(userMessage(), idle(StopReason.EndTurn)), updates)
+
+            transport.receive(transport.closeSession())
+            assertIs<JsonRpcSuccessResponse>(transport.nextMessage())
+            assertTrue(transport.sent.tryReceive().isFailure)
         }
     }
 

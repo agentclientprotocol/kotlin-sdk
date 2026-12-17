@@ -6,13 +6,16 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.Cost
 import com.agentclientprotocol.model.LenientListSerializer
+import com.agentclientprotocol.model.LenientObjectSerializer
 import com.agentclientprotocol.model.MaybeUndefined
 import com.agentclientprotocol.model.MessageId
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.Usage
 import com.agentclientprotocol.model.decodeMaybeUndefined
 import com.agentclientprotocol.model.decodeMaybeUndefinedList
 import com.agentclientprotocol.model.decodeSkippingInvalid
 import com.agentclientprotocol.model.putMaybeUndefined
+import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -239,6 +242,8 @@ public sealed class StateUpdate {
 
     /**
      * The agent is not currently processing work in the session.
+     *
+     * @property error JSON-RPC error details when [stopReason] is [StopReason.Error]; omitted and `null` are equivalent
      */
     @Serializable
     public data class Idle(
@@ -260,6 +265,9 @@ public sealed class StateUpdate {
          */
         @property:UnstableApi
         val usage: Usage? = null,
+        @property:UnstableApi
+        @Serializable(with = LenientJsonRpcErrorSerializer::class)
+        val error: JsonRpcError? = null,
         override val _meta: JsonElement? = null,
     ) : StateUpdate(), AcpWithMeta {
         public companion object {
@@ -289,6 +297,8 @@ public sealed class StateUpdate {
      */
     public data class Unknown(val state: String, val rawJson: JsonObject) : StateUpdate()
 }
+
+internal object LenientJsonRpcErrorSerializer : LenientObjectSerializer<JsonRpcError>(JsonRpcError.serializer())
 
 @OptIn(UnstableApi::class)
 internal object StateUpdateSerializer : OpenTaggedUnionSerializer<StateUpdate>(
@@ -508,7 +518,7 @@ public data class Notice(
 /**
  * Severity of a session notice.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -598,7 +608,7 @@ internal object CompactionUpdateSerializer : KSerializer<CompactionUpdate> {
 /**
  * Status of a context compaction operation.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

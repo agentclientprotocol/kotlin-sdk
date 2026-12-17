@@ -19,6 +19,7 @@ import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.invoke
 import com.agentclientprotocol.protocol.jsonRpcInvalidParams
+import com.agentclientprotocol.protocol.setNotificationHandler
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
@@ -2473,6 +2474,41 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
 
         client.disableProvider("main")
         assertEquals("main", lastDisabledProviderId)
+    }
+
+    @Test
+    fun `quota status and status updates are wired through client api`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val pools = listOf(QuotaPool(poolId = QuotaPoolId("credits"), state = QuotaPoolState.Available))
+        val requestMeta = buildJsonObject { put("trace", "v1-req") }
+        val responseMeta = buildJsonObject { put("trace", "v1-res") }
+        val updateMeta = buildJsonObject { put("trace", "v1-upd") }
+        var receivedMeta: JsonElement? = null
+        val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { receivedUpdate.complete(it) }
+
+        val client = Client(protocol = clientProtocol)
+        Agent(protocol = agentProtocol, agentSupport = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
+                return AgentInfo(clientInfo.protocolVersion, capabilities = AgentCapabilities(quota = QuotaCapabilities()))
+            }
+
+            override suspend fun quotaStatus(_meta: JsonElement?): QuotaStatusResponse {
+                receivedMeta = _meta
+                return QuotaStatusResponse(pools = pools, _meta = responseMeta)
+            }
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                TODO("Not needed for quota test")
+            }
+        })
+
+        val agentInfo = client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+        assertNotNull(agentInfo.capabilities.quota)
+        AcpMethod.ClientMethods.V1.QuotaStatusUpdate(agentProtocol, QuotaStatusUpdateNotification(pools, updateMeta))
+
+        assertEquals(QuotaStatusResponse(pools = pools, _meta = responseMeta), client.quotaStatus(requestMeta))
+        assertEquals(requestMeta, receivedMeta)
+        assertEquals(QuotaStatusUpdateNotification(pools, updateMeta), receivedUpdate.await())
     }
 
     @Test

@@ -123,23 +123,6 @@ class AgentTest {
     }
 
     @Test
-    fun `v1 agent without status hook returns method not found`() = runBlocking {
-        val transport = TestTransport(5.seconds)
-        val protocol = Protocol(this, transport)
-        Agent(protocol, StatusV1Support())
-        protocol.start()
-        try {
-            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
-            val received = transport.fireTestRequest(AcpMethod.AgentMethods.V1.AuthStatus.methodName, buildJsonObject { })
-            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
-            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
-            assertTrue(error.message.contains("auth/status"))
-        } finally {
-            protocol.close()
-        }
-    }
-
-    @Test
     fun `v2 agent answers repeated status queries with request and response metadata`() {
         val requestMeta = buildJsonObject { put("request", "v2") }
         val responseMeta = buildJsonObject { put("response", "v2") }
@@ -167,17 +150,31 @@ class AgentTest {
     }
 
     @Test
-    fun `v2 agent without status hook returns method not found`() {
+    fun `agents without status handlers return method not found`() = runBlocking {
+        val v1Transport = TestTransport(5.seconds)
+        val v1Protocol = Protocol(this, v1Transport)
+        Agent(v1Protocol, StatusV1Support())
+        v1Protocol.start()
+        try {
+            v1Transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            assertMethodNotFound(v1Transport, AcpMethod.AgentMethods.V1.AuthStatus.methodName)
+            assertMethodNotFound(v1Transport, AcpMethod.AgentMethods.V1.QuotaStatus.methodName)
+        } finally {
+            v1Protocol.close()
+        }
+
         withTestV2Agent(TestV2Support(status = true)) { testAgent ->
             testAgent.testInitialize(v2InitializeRequest())
-            val received = testAgent.transport.fireTestRequest(
-                AcpMethod.AgentMethods.V2.AuthStatus.methodName,
-                buildJsonObject { },
-            )
-            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
-            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
-            assertTrue(error.message.contains("auth/status"))
+            assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.AuthStatus.methodName)
+            assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.QuotaStatus.methodName)
         }
+    }
+
+    private suspend fun assertMethodNotFound(transport: TestTransport, method: MethodName) {
+        val received = transport.fireTestRequest(method, buildJsonObject { })
+        val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
+        assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
+        assertTrue(error.message.contains(method.name))
     }
 
     /**

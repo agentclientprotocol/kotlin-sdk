@@ -389,6 +389,26 @@ public class Client(
     /**
      * **UNSTABLE**
      *
+     * Queries the agent's current quota snapshot across all pools and meters.
+     *
+     * Requires a completed [initialize] call and `agentCapabilities.quota != null`.
+     * Unadvertised calls fail locally without sending a request. No session is required.
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse {
+        val method = AcpMethod.AgentMethods.V1.QuotaStatus
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.quota == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise quota")
+        }
+        return method(protocol, QuotaStatusRequest(_meta))
+    }
+
+    /**
+     * **UNSTABLE**
+     *
      * This capability is not part of the spec yet, and may be removed or changed at any point.
      *
      * Lists providers that can be configured by the client.

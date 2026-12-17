@@ -8,6 +8,7 @@ import com.agentclientprotocol.model.AuthEnvVar
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.EnvVariable
 import com.agentclientprotocol.model.HttpHeader
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.PermissionOptionId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -237,7 +238,7 @@ internal object McpServerSerializer : OpenTaggedUnionSerializer<McpServer>(
 /**
  * Reasons why an agent stops active session work.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  *
  * See protocol docs: [Stop Reasons](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle#stop-reasons)
@@ -289,6 +290,15 @@ public sealed class StopReason {
     }
 
     /**
+     * Active session work ended because something failed.
+     *
+     * Details, when reported, are carried on [StateUpdate.Idle.error].
+     */
+    public data object Error : StopReason() {
+        override val value: String = "error"
+    }
+
+    /**
      * Custom or future stop reason.
      */
     public data class Unknown(override val value: String) : StopReason()
@@ -320,6 +330,7 @@ internal object StopReasonSerializer : OpenStringEnumSerializer<StopReason>(
         StopReason.MaxTurnRequests,
         StopReason.Refusal,
         StopReason.Cancelled,
+        StopReason.Error,
     ),
     wireValue = StopReason::value,
     unknown = StopReason::Unknown,
@@ -330,7 +341,7 @@ internal object StopReasonSerializer : OpenStringEnumSerializer<StopReason>(
  *
  * Helps clients choose appropriate icons and UI treatment.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
@@ -416,7 +427,7 @@ internal object PermissionOptionKindSerializer : OpenStringEnumSerializer<Permis
  *
  * Agents and clients MUST handle unknown protocol identifiers gracefully.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi

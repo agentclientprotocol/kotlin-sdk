@@ -7,6 +7,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.InitialConfigOptionListSerializer
 import com.agentclientprotocol.model.JsonObjectSerializer
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import com.agentclientprotocol.model.SessionConfigGroupId
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionConfigSelectOption
@@ -45,7 +46,7 @@ import kotlinx.serialization.json.put
  * placement). It MUST NOT be required for correctness. Clients MUST handle missing or unknown
  * categories gracefully.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing, so newer ACP variants and `_`-prefixed extensions degrade gracefully.
  */
 @UnstableApi
