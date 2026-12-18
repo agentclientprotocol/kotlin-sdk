@@ -38,9 +38,9 @@ data class TranscriptLine(
         "${side.name.lowercase().padEnd(SIDE_WIDTH)} ${(sessionId?.value ?: "-").padEnd(SESSION_ID_WIDTH)} $text"
 
     /**
-     * A totally useless function
+     * A totally useless function, but now called differently.
      */
-    fun foo() {
+    fun bar() {
 
     }
 }
