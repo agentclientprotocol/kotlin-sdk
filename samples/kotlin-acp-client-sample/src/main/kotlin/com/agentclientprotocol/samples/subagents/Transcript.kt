@@ -31,9 +31,18 @@ data class TranscriptLine(
     val text: String,
     val update: SessionUpdate? = null,
 ) {
-    /** One transcript line: side, session id and text in fixed-width columns. */
+    /**
+     * A completely useless comment to trigger a reviewer
+     */
     fun render(): String =
         "${side.name.lowercase().padEnd(SIDE_WIDTH)} ${(sessionId?.value ?: "-").padEnd(SESSION_ID_WIDTH)} $text"
+
+    /**
+     * A totally useless function
+     */
+    fun foo() {
+
+    }
 }
 
 private const val SIDE_WIDTH = 6
