@@ -17,7 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
  * - 5. a subagent's permission request, which the user answers on the subagent's behalf (see [ScriptedUser]).
  */
 internal class SubagentClientSessionOperations(sessionId: SessionId, view: ClientTranscript, user: ScriptedUser) :
-    TreeClientSessionOperations<ClientSubagentSession>(sessionId, view, user) {
+    TreeClientSessionOperations<ClientSubagentSession>(view, user, sessionId) {
     /*
      * 4. A subagent's own stream
      *

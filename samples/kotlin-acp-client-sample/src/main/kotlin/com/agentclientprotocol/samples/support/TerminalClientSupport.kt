@@ -171,8 +171,9 @@ suspend fun CoroutineScope.runTerminalClient(transport: Transport) {
 
     // Create a session
     val session = client.newSession(
-        SessionCreationParameters(Paths.get("").absolutePathString(), emptyList())
-    ) { session, _ -> TerminalClientSessionOperations() }
+        SessionCreationParameters(Paths.get("").absolutePathString(), emptyList()),
+        TerminalClientSessionOperations(),
+    )
 
     println("=== Session created: ${session.sessionId} ===")
     println("Type your messages below. Use 'exit', 'quit', or Ctrl+C to stop.")

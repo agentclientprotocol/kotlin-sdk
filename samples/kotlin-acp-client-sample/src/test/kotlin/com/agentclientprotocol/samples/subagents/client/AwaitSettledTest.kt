@@ -7,6 +7,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.client.SubagentOperations
+import com.agentclientprotocol.client.baseClientSession
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.ClientCapabilities
@@ -23,6 +24,7 @@ import com.agentclientprotocol.samples.support.createInMemoryTransportPair
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -72,10 +74,10 @@ class AwaitSettledTest {
                     val capabilities = ClientCapabilities(subagents = SubagentCapabilities())
                     client.initialize(ClientInfo(capabilities = capabilities, implementation = Implementation("test", "1")))
                     val parameters = SessionCreationParameters("/work/project", emptyList())
-                    val session = client.newSession(parameters) { id, _ ->
-                        val root = RootClientSessionOperations(id, view, user)
-                        HoldingOperations(root, id, lagging, nested, held, release)
-                    }
+                    val session = client.newSession(
+                        parameters,
+                        HoldingOperations(RootClientSessionOperations(view, user), lagging, nested, held, release),
+                    )
                     val requests = listOf("Review, clean up and test the change", "Ask the $NATIVE_AGENT_REQUEST to plan")
                     for (request in requests) session.prompt(listOf(ContentBlock.Text(request))).collect {}
 
@@ -112,16 +114,16 @@ class AwaitSettledTest {
      */
     private class HoldingOperations(
         private val inner: ClientSessionOperations,
-        private val sessionId: SessionId,
         private val lagging: SessionId,
         private val nested: SessionId,
         private val held: CompletableDeferred<Unit>,
         private val release: CompletableDeferred<Unit>,
     ) : ClientSessionOperations by inner, SubagentOperations {
         override suspend fun createSubagentOperations(sessionId: SessionId): ClientSessionOperations {
-            if (this.sessionId == lagging && sessionId == nested && held.complete(Unit)) release.await()
+            val parentSessionId = currentCoroutineContext().baseClientSession.sessionId
+            if (parentSessionId == lagging && sessionId == nested && held.complete(Unit)) release.await()
             val operations = (inner as SubagentOperations).createSubagentOperations(sessionId)
-            return HoldingOperations(operations, sessionId, lagging, nested, held, release)
+            return HoldingOperations(operations, lagging, nested, held, release)
         }
     }
 }

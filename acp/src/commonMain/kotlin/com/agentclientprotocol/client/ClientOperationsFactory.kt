@@ -7,19 +7,17 @@ import com.agentclientprotocol.model.SessionId
 @Deprecated("Use ClientOperationsFactory instead")
 public typealias ClientSupport = ClientOperationsFactory
 
-/*
- * TODO Deprecate ClientOperationsFactory and its opening overloads in favour of `newSession` and `forkSession`
- * overloads that take `ClientSessionOperations`, see https://github.com/agentclientprotocol/kotlin-sdk/issues/167.
- */
-
 /**
  * Creates the [ClientSessionOperations] of a session after the agent answers the request that opens it.
+ *
+ * Deprecated: pass a [ClientSessionOperations] object to the matching [Client.newSession], [Client.forkSession],
+ * [Client.loadSession] or [Client.resumeSession] overload instead. The client knows the session id from the answer or
+ * from the call, and the session is in the coroutine context of every operations call, so the factory's arguments
+ * are not needed.
  *
  * The client calls the factory only after the answer. Until then, it buffers every `session/update` of the session
  * and delivers the buffer to the new operations after the factory returns: the updates that came before the answer,
  * then [com.agentclientprotocol.common.SessionEvent.Setup] with the answer, then the updates that came after it.
- * This is necessary for `session/new` and `session/fork`, because the client learns the session id only from the
- * answer.
  *
  * ### Failure
  *
@@ -41,6 +39,7 @@ public typealias ClientSupport = ClientOperationsFactory
  * [Client.loadSession] or [Client.resumeSession] overload with a [ClientSessionOperations] argument instead. It
  * delivers each update when it arrives, so the client can show the history without waiting for the answer.
  */
+@Deprecated("Use the ClientSessionOperations overloads of Client instead. Will be removed.")
 public fun interface ClientOperationsFactory {
     /**
      * Returns the [ClientSessionOperations] that provides the basic features on the client side.
