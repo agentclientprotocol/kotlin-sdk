@@ -77,6 +77,9 @@ import kotlinx.serialization.json.putJsonArray
 
 private val logger = KotlinLogging.logger {}
 
+private class PromptCancelledBeforeInsertionException :
+    CancellationException("Prompt cancelled before user message insertion")
+
 /*
  * The schema's `ProtocolVersion` is a uint16. A value outside it is malformed, not merely unsupported.
  */
@@ -209,43 +212,52 @@ public class Agent(
                     if (!insertedMessageId.isCompleted && update is SessionUpdate.StateUpdate &&
                         (update.state as? StateUpdate.Idle)?.stopReason == StopReason.Cancelled
                     ) {
-                        throw CancellationException("Prompt cancelled before user message insertion")
+                        throw PromptCancelledBeforeInsertionException()
                     }
                     sendSessionUpdate(update, event._meta)
                     update.insertedUserMessageId()?.let { insertedMessageId.complete(it) }
                 }
                 check(insertedMessageId.isCompleted) { "Prompt completed without inserting a user message" }
             } catch (t: Throwable) {
+                val cancelRequested = _turn.value?.let { it.job === turn && it.cancelRequested } == true
+                /*
+                 * A CancellationException thrown by the implementation's own flow while the turn is still
+                 * active and no client cancel was requested is a failure, not a cancellation.
+                 */
+                val appFailure = t is CancellationException &&
+                    t !is PromptCancelledBeforeInsertionException &&
+                    turn.isActive &&
+                    !cancelRequested
+                val failure: Throwable =
+                    if (appFailure) IllegalStateException("Prompt flow threw CancellationException", t) else t
+
                 // Only this turn completes the deferred, so failing it here means nothing was inserted yet:
                 // the prompt request itself fails and no idle update is owed.
-                if (insertedMessageId.completeExceptionally(t)) {
-                    if (t is CancellationException) throw t
+                if (insertedMessageId.completeExceptionally(failure)) {
+                    if (appFailure) {
+                        logger.error(t) {
+                            "Turn for session ${session.sessionId} failed before user message insertion"
+                        }
+                    } else if (t is CancellationException) {
+                        throw t
+                    }
                     return
                 }
-                when (t) {
+                when {
                     /*
                     The turn died because the client answered one of this turn's requests with `-32800`
                     rather than because the implementation finished reporting, so the idle update that
                     MUST end a turn is still owed to the client.
                      */
-                    is AcpRequestCancelledException -> {
+                    t is AcpRequestCancelledException -> {
                         logger.debug(t) { "Reporting a cancelled turn for session ${session.sessionId}" }
                         reportIdle(StopReason.Cancelled)
                     }
                     /*
-                    Local cancellation: `close()` or `cancelPendingIncomingRequest(s)` discards the rest of this
-                    turn, which is still owed the idle update that ends it.
-
-                    FIXME: this branch treats every CancellationException as a cancellation. An app CE that
-                     nobody requested (no client cancel, and the turn's job still active), such as a
-                     `TimeoutCancellationException` from `withTimeout` in `AgentSession.prompt`, should report
-                     `idle(error)` and not be rethrown, because ACP reserves `cancelled` for stops the client
-                     chose. Before insertion, such a CE fails the receipt, and `Protocol` answers `-32800` to a
-                     prompt nobody cancelled; it should answer `-32603`. The SDK's own "Prompt cancelled before
-                     user message insertion" CE is also thrown in an active job, so it needs its own branch to
-                     keep answering `-32800`.
+                    Local cancellation: `close()` or `cancelPendingIncomingRequest(s)` discards the rest of
+                    this turn, or the implementation aborted after a client cancel. The turn ends as cancelled.
                      */
-                    is CancellationException -> {
+                    t is CancellationException && !appFailure -> {
                         logger.debug(t) { "Reporting a locally cancelled turn for session ${session.sessionId}" }
                         reportIdle(StopReason.Cancelled)
                         throw t
@@ -255,17 +267,15 @@ public class Agent(
                     `session/close` or a local cancel of its job, often fails while stopping, so report
                     `cancelled`. Otherwise report the failure as `error` with its JSON-RPC error.
                      */
+                    !turn.isActive || cancelRequested -> {
+                        logger.debug(t) { "Reporting a cancelled turn for session ${session.sessionId}" }
+                        reportIdle(StopReason.Cancelled)
+                    }
                     else -> {
-                        val cancelRequested = _turn.value?.let { it.job === turn && it.cancelRequested } == true
-                        if (!turn.isActive || cancelRequested) {
-                            logger.debug(t) { "Reporting a cancelled turn for session ${session.sessionId}" }
-                            reportIdle(StopReason.Cancelled)
-                        } else {
-                            logger.error(t) {
-                                "Turn for session ${session.sessionId} failed; reporting its error"
-                            }
-                            reportIdle(StopReason.Error, t.toJsonRpcError())
+                        logger.error(t) {
+                            "Turn for session ${session.sessionId} failed; reporting its error"
                         }
+                        reportIdle(StopReason.Error, failure.toJsonRpcError())
                     }
                 }
             }
