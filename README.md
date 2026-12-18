@@ -338,10 +338,14 @@ Calls with a missing or `false` capability fail locally. An agent without a stat
   - ✅ Tool-call progress, execution plans, permission requests routed to clients
   - ✅ File-system operations executed via client callbacks
   - ✅ Subagent sessions (v1 `subagents` capability): announce nested sessions, stream their updates, grant cancel, replay them on load (`AgentSubagents`, unstable)
+  - ✅ Session options: answer `session/options` and apply initial `configOptions` during session setup (unstable)
+  - ✅ Quota status: answer `quota/status` and send `quota/status_update` snapshots (unstable)
 - **Client runtime**
   - ✅ Capability advertising and lifecycle management
   - ✅ File-system helpers, permission handling, and session update listeners
   - ✅ Subagent sessions: observe, cancel, and close the agent's nested sessions (`ClientSubagentSession`, unstable)
+  - ✅ Session options: query settings before opening a session and pass the selected values as initial `configOptions` (unstable)
+  - ✅ Quota status: query the agent's quota with `quotaStatus()` (unstable)
   - ✅ Utilities for embedding ACP into desktop/CLI experiences
 - **Transports**
   - ✅ STDIO binding out of the box
