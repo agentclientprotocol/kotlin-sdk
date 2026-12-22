@@ -2,6 +2,7 @@
 
 package com.agentclientprotocol.model.v2
 
+import com.agentclientprotocol.model.AuthStatusCapabilities
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.BooleanConfigOptionCapabilities
@@ -24,6 +25,7 @@ import com.agentclientprotocol.model.v2.conversion.fromV1
 import com.agentclientprotocol.model.v2.conversion.toV1
 import com.agentclientprotocol.model.v2.conversion.toV1Parts
 import com.agentclientprotocol.model.v2.conversion.toV2
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
@@ -237,7 +239,7 @@ class CapabilitiesConversionTest {
         assertNull(baselineV1.toV2().auth)
         assertNull(baselineV2.toV1().auth.status)
 
-        for (status in listOf(false, true)) {
+        for (status in listOf(AuthStatusCapabilities(), AuthStatusCapabilities(_meta = JsonObject(mapOf("k" to JsonPrimitive("v")))))) {
             val v1 = baselineV1.copy(auth = V1AgentAuthCapabilities(status = status))
             val v2 = baselineV2.copy(auth = AgentAuthCapabilities(status = status))
             assertEquals(v2, v1.toV2())
@@ -251,12 +253,12 @@ class CapabilitiesConversionTest {
     fun `auth status is independent of auth methods when converting initialization`() {
         val info = Implementation(name = "acme-agent", version = "2.0.0")
         val authMethod = AuthMethod.Agent(methodId = AuthMethodId("oauth"), name = "OAuth")
-        for (status in listOf(false, true)) {
+        for (status in listOf(null, AuthStatusCapabilities())) {
             for (methods in listOf(emptyList(), listOf(authMethod))) {
                 val v2 = InitializeResponse(
                     protocolVersion = 1,
                     info = info,
-                    capabilities = baselineV2AgentCapabilities().copy(auth = AgentAuthCapabilities(status = status)),
+                    capabilities = baselineV2AgentCapabilities().copy(auth = status?.let { AgentAuthCapabilities(status = it) }),
                     authMethods = methods,
                 )
                 val v1 = v2.toV1()

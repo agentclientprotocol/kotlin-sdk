@@ -315,17 +315,23 @@ Applications receive notifications with a typed `Protocol` handler registered be
 `ClientNegotiator.negotiate`. Apply each snapshot before suspending in the handler; later notification handlers
 can start after the previous handler suspends. These APIs require `@OptIn(UnstableApi::class)`.
 
-### Authentication status (unstable)
+### Authentication status
 
-An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.
-V1 uses `agentCapabilities.auth.status`. V2 uses `capabilities.auth.status`, independent of `authMethods`.
-This V2 location follows the V2 authentication model; the draft RFD does not yet define a V2 schema entry.
-The capability, request and response types, methods, and runtime hooks require `@OptIn(UnstableApi::class)`.
+An agent advertises `auth/status` and `auth/status_update` with an empty `AuthStatusCapabilities` object in its initialize
+response: `agentCapabilities.auth.status` in V1, or `capabilities.auth.status` in V2, independent of `authMethods`.
+A malformed value, such as the boolean an earlier draft used, decodes as absent.
 
 After initialization, `Client.authStatus` queries the agent without a session or prompt. Agents answer through
-`AgentSupport.authStatus` with `AuthStatusResponse` in V1, or `StatusAuthResponse` in V2.
-The response can include a human-readable `message` and `_meta`. `authenticated` means credentials are configured, not necessarily valid.
-Calls with a missing or `false` capability fail locally. An agent without a status handler returns JSON-RPC method not found (`-32601`).
+`AgentSupport.authStatus` with `AuthStatusResponse` in V1, or `StatusAuthResponse` in V2. Both carry a `state`
+(`AuthState`: `authenticated`, `unauthenticated`, `not_required`, `unknown`, or `Other` for unrecognized values, which
+clients treat as `unknown`) and the configured `accounts` (`AuthAccount`, for display only). `authenticated` means
+credentials are configured, not necessarily valid. Calls with a missing capability fail locally. An agent without a status
+handler returns JSON-RPC method not found (`-32601`).
+
+Agents send later changes as complete snapshots with `AcpMethod.ClientMethods.V1.AuthStatusUpdate` or
+`AcpMethod.ClientMethods.V2.AuthStatusUpdate`. Applications receive them with a typed `Protocol` handler registered before
+`initialize` or `ClientNegotiator.negotiate`, and apply each snapshot before suspending in the handler.
+The V1 API is stable. The V2 API and V1 `logout` still require `@OptIn(UnstableApi::class)`.
 
 ## Capabilities
 
@@ -340,12 +346,14 @@ Calls with a missing or `false` capability fail locally. An agent without a stat
   - ✅ Subagent sessions (v1 `subagents` capability): announce nested sessions, stream their updates, grant cancel, replay them on load (`AgentSubagents`, unstable)
   - ✅ Session options: answer `session/options` and apply initial `configOptions` during session setup (unstable)
   - ✅ Quota status: answer `quota/status` and send `quota/status_update` snapshots (unstable)
+  - ✅ Authentication status: answer `auth/status` and send `auth/status_update` snapshots
 - **Client runtime**
   - ✅ Capability advertising and lifecycle management
   - ✅ File-system helpers, permission handling, and session update listeners
   - ✅ Subagent sessions: observe, cancel, and close the agent's nested sessions (`ClientSubagentSession`, unstable)
   - ✅ Session options: query settings before opening a session and pass the selected values as initial `configOptions` (unstable)
   - ✅ Quota status: query the agent's quota with `quotaStatus()` (unstable)
+  - ✅ Authentication status: query the agent's sign-in state and accounts with `authStatus()`
   - ✅ Utilities for embedding ACP into desktop/CLI experiences
 - **Transports**
   - ✅ STDIO binding out of the box

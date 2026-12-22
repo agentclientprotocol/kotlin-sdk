@@ -369,18 +369,19 @@ public class Client(
     }
 
     /**
-     * Queries whether credentials are configured, not whether they are valid.
+     * Queries the agent's authentication state and configured accounts. Credentials reported as configured are not
+     * guaranteed to be valid.
      *
-     * Requires a completed [initialize] call and `agentCapabilities.auth.status == true`.
+     * Requires a completed [initialize] call and an advertised `agentCapabilities.auth.status`.
      * Unadvertised calls fail locally without sending a request. No session is required.
+     * Register a handler for [AcpMethod.ClientMethods.V1.AuthStatusUpdate] to follow later changes.
      */
-    @UnstableApi
     public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse {
         val method = AcpMethod.AgentMethods.V1.AuthStatus
         if (!_agentInfo.isCompleted) {
             acpFail("Cannot call ${method.methodName.name} before initialization completes")
         }
-        if (_agentInfo.await().capabilities.auth.status != true) {
+        if (_agentInfo.await().capabilities.auth.status == null) {
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
         return method(protocol, AuthStatusRequest(_meta))

@@ -314,22 +314,41 @@ public data class LogoutCapabilities(
 ) : AcpWithMeta
 
 /**
- * **UNSTABLE**
+ * Authentication status capabilities supported by the agent.
  *
- * This capability is not part of the spec yet, and may be removed or changed at any point.
+ * By supplying `{}` the agent advertises that it supports the `auth/status` method and can send
+ * `auth/status_update` notifications.
  *
- * Authentication-related capabilities supported by the agent.
- *
- * @property status only `true` advertises support for the `auth/status` query
+ * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
  */
-@UnstableApi
 @Serializable
-public data class AgentAuthCapabilities(
-    val logout: LogoutCapabilities? = null,
-    @property:UnstableApi
-    val status: Boolean? = null,
+public data class AuthStatusCapabilities(
+    @Serializable(with = LenientMetaSerializer::class)
     override val _meta: JsonElement? = null
 ) : AcpWithMeta
+
+/**
+ * Authentication-related capabilities supported by the agent.
+ *
+ * A malformed [status] value, such as the boolean an earlier draft of the protocol used, decodes as `null`.
+ *
+ * @property logout logout support; unstable in this SDK
+ * @property status support for the `auth/status` method and `auth/status_update` notifications
+ * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
+ */
+@OptIn(UnstableApi::class)
+@Serializable
+public data class AgentAuthCapabilities(
+    @property:UnstableApi
+    val logout: LogoutCapabilities? = null,
+    @Serializable(with = LenientAuthStatusCapabilitiesSerializer::class)
+    val status: AuthStatusCapabilities? = null,
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+internal object LenientAuthStatusCapabilitiesSerializer :
+    LenientObjectSerializer<AuthStatusCapabilities>(AuthStatusCapabilities.serializer())
 
 /**
  * **UNSTABLE**
@@ -361,7 +380,6 @@ public data class AgentCapabilities(
     @EncodeDefault val promptCapabilities: PromptCapabilities = PromptCapabilities(),
     @EncodeDefault val mcpCapabilities: McpCapabilities = McpCapabilities(),
     @EncodeDefault val sessionCapabilities: SessionCapabilities = SessionCapabilities(),
-    @property:UnstableApi
     @EncodeDefault val auth: AgentAuthCapabilities = AgentAuthCapabilities(),
     @property:UnstableApi
     val nes: NesCapabilities? = null,

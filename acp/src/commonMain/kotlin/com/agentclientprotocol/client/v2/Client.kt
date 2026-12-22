@@ -476,9 +476,10 @@ public class Client(
     }
 
     /**
-     * Queries whether credentials are configured, not whether they are valid.
+     * Queries the agent's authentication state and configured accounts. Credentials reported as configured are not
+     * guaranteed to be valid.
      *
-     * Requires a completed [initialize] call and `capabilities.auth.status == true`.
+     * Requires a completed [initialize] call and an advertised `capabilities.auth.status`.
      * This query is independent of [AgentInfo.authMethods] and needs no session.
      * Unadvertised calls fail locally without sending a request.
      */
@@ -488,7 +489,7 @@ public class Client(
         if (!_agentInfo.isCompleted) {
             acpFail("Cannot call ${method.methodName.name} before initialization completes")
         }
-        if (_agentInfo.await().capabilities.auth?.status != true) {
+        if (_agentInfo.await().capabilities.auth?.status == null) {
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
         return method(protocol, StatusAuthRequest(_meta))

@@ -2512,6 +2512,32 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
     }
 
     @Test
+    fun `auth status query and update reach the client without a session`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val accounts = listOf(AuthAccount(label = "Claude Max", active = true, email = "ada@example.com"))
+        val receivedUpdate = CompletableDeferred<AuthStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.AuthStatusUpdate) { receivedUpdate.complete(it) }
+
+        val client = Client(protocol = clientProtocol)
+        Agent(protocol = agentProtocol, agentSupport = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo =
+                AgentInfo(clientInfo.protocolVersion, capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = AuthStatusCapabilities())))
+
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse =
+                AuthStatusResponse(AuthState.Unauthenticated)
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                TODO("Not needed for auth status test")
+            }
+        })
+
+        val agentInfo = client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+        assertEquals(AuthStatusCapabilities(), agentInfo.capabilities.auth.status)
+        assertEquals(AuthStatusResponse(AuthState.Unauthenticated), client.authStatus())
+        AcpMethod.ClientMethods.V1.AuthStatusUpdate(agentProtocol, AuthStatusUpdateNotification(AuthState.Authenticated, accounts))
+        assertEquals(AuthStatusUpdateNotification(AuthState.Authenticated, accounts), receivedUpdate.await())
+    }
+
+    @Test
     @OptIn(UnstableApi::class)
     fun `session ready notifies available commands`() = testWithProtocols { clientProtocol, agentProtocol ->
         val readyUpdate = CompletableDeferred<SessionUpdate>()

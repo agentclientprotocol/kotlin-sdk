@@ -115,7 +115,6 @@ public open class AcpMethod(public val methodName: MethodName) {
                 LogoutResponse.serializer()
             )
 
-            @UnstableApi
             public object AuthStatus : AcpRequestResponseMethod<AuthStatusRequest, AuthStatusResponse>(
                 "auth/status",
                 AuthStatusRequest.serializer(),
@@ -652,6 +651,11 @@ public open class AcpMethod(public val methodName: MethodName) {
                 "quota/status_update",
                 QuotaStatusUpdateNotification.serializer(),
             )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer(),
+            )
         }
 
         /** Client-side methods as they exist in protocol v1. */
@@ -735,6 +739,11 @@ public open class AcpMethod(public val methodName: MethodName) {
             public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
                 "quota/status_update",
                 QuotaStatusUpdateNotification.serializer()
+            )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer()
             )
         }
 

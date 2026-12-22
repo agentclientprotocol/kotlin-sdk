@@ -4,6 +4,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.AuthenticateResponse
 import com.agentclientprotocol.model.DeleteSessionResponse
@@ -66,12 +67,15 @@ public interface AgentSupport {
     }
 
     /**
-     * Reports whether credentials are configured, without validating them or creating a session.
+     * Reports the authentication state and configured accounts, without validating credentials, changing state or
+     * creating a session. Must not fail as requiring authentication.
+     *
+     * Advertise `AgentCapabilities.auth.status` to enable it. Send later changes to the client as
+     * [AcpMethod.ClientMethods.V1.AuthStatusUpdate] notifications.
      *
      * @param _meta optional request metadata
-     * @return the current authentication state
+     * @return the current authentication status
      */
-    @UnstableApi
     public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
 

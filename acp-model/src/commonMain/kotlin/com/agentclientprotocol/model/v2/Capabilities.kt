@@ -7,6 +7,9 @@ import com.agentclientprotocol.model.AcpCapabilities
 import com.agentclientprotocol.model.AcpWithMeta
 import com.agentclientprotocol.model.ClientNesCapabilities
 import com.agentclientprotocol.model.ElicitationCapabilities
+import com.agentclientprotocol.model.AuthStatusCapabilities
+import com.agentclientprotocol.model.LenientAuthStatusCapabilitiesSerializer
+import com.agentclientprotocol.model.LenientMetaSerializer
 import com.agentclientprotocol.model.LenientQuotaCapabilitiesSerializer
 import com.agentclientprotocol.model.NesCapabilities
 import com.agentclientprotocol.model.PositionEncodingKind
@@ -177,22 +180,22 @@ public data class SessionCapabilities(
 // === Agent capabilities ===
 
 /**
- * **UNSTABLE**
- *
- * This capability is not part of the spec yet, and may be removed or changed at any point.
- *
- * Authentication-related extension capabilities supported by the agent.
+ * Authentication-related capabilities supported by the agent.
  *
  * Unlike v1, this object does **not** advertise support for `auth/login` or `auth/logout`
  * — the v1 `logout` marker is gone. Those methods are advertised by a non-empty
- * [InitializeResponse.authMethods] list instead. `status` advertises the independent
- * `auth/status` query.
+ * [InitializeResponse.authMethods] list instead.
+ *
+ * @property status support for the `auth/status` method and `auth/status_update` notifications, independent
+ *   of `authMethods`; a malformed value decodes as `null`
+ * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
  */
 @UnstableApi
 @Serializable
 public data class AgentAuthCapabilities(
-    @property:UnstableApi
-    val status: Boolean? = null,
+    @Serializable(with = LenientAuthStatusCapabilitiesSerializer::class)
+    val status: AuthStatusCapabilities? = null,
+    @Serializable(with = LenientMetaSerializer::class)
     override val _meta: JsonElement? = null,
 ) : AcpWithMeta
 
