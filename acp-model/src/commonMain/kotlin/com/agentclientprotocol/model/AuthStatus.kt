@@ -110,11 +110,13 @@ public data class AuthAccount(
 ) : AcpWithMeta
 
 /**
- * Request parameters for the `auth/status` method.
+ * Request parameters for the `auth/status` method in V1 and V2.
  *
- * Clients must not call `auth/status` unless the agent advertises
- * [AgentAuthCapabilities.status]. Agents must not change any state when they handle it and must not
- * reject it as requiring authentication.
+ * Clients must not call `auth/status` unless the agent advertises it:
+ * - V1: [agentCapabilities.auth.status][AgentAuthCapabilities.status]
+ * - V2: [capabilities.auth.status][com.agentclientprotocol.model.v2.AgentAuthCapabilities.status]
+ *
+ * Agents must not change any state when they handle it and must not reject it as requiring authentication.
  *
  * See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/authentication#querying-the-status)
  *
@@ -127,7 +129,7 @@ public data class AuthStatusRequest(
 ) : AcpRequest
 
 /**
- * Response to the `auth/status` method.
+ * Response to the `auth/status` method in V1 and V2.
  *
  * Invalid entries in [accounts] are skipped during deserialization.
  *
@@ -143,11 +145,12 @@ public data class AuthStatusResponse(
 ) : AcpResponse
 
 /**
- * Notification sent by the agent when its authentication status changes.
+ * Notification sent by the agent when its authentication status changes, in V1 and V2.
  *
  * Each notification is a complete snapshot that replaces the status the client holds for the whole connection.
- * Agents send it only after advertising [AgentAuthCapabilities.status]. Store the snapshot before suspending in the
- * handler to preserve wire order.
+ * Agents send it only after advertising V1 [agentCapabilities.auth.status][AgentAuthCapabilities.status] or
+ * V2 [capabilities.auth.status][com.agentclientprotocol.model.v2.AgentAuthCapabilities.status].
+ * Store the snapshot before suspending in the handler to preserve wire order.
  *
  * Invalid entries in [accounts] are skipped during deserialization.
  *

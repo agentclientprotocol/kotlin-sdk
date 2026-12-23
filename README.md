@@ -317,22 +317,30 @@ can start after the previous handler suspends. These APIs require `@OptIn(Unstab
 
 ### Authentication status
 
-An agent advertises `auth/status` and `auth/status_update` with an empty `AuthStatusCapabilities` object in its initialize
-response: `agentCapabilities.auth.status` in V1, or `capabilities.auth.status` in V2, independent of `authMethods`.
-A malformed value, such as the boolean an earlier draft used, decodes as absent.
-
-After initialization, `Client.authStatus` queries the agent without a session or prompt. Agents answer through
-`AgentSupport.authStatus` with `AuthStatusResponse` in both versions. It carries a `state`
-(`AuthState`: `authenticated`, `unauthenticated`, `not_required`, `unknown`, or `Other` for states this SDK does not model,
-including `_`-prefixed extensions; clients must treat values they do not recognize as `unknown`) and the configured
-`accounts` (`AuthAccount`, for display only). `authenticated` means credentials are configured, not necessarily valid.
-Calls with a missing capability fail locally. An agent without a status handler returns JSON-RPC method not found (`-32601`).
-
-Agents send later changes as complete snapshots with `AcpMethod.ClientMethods.V1.AuthStatusUpdate` or
-`AcpMethod.ClientMethods.V2.AuthStatusUpdate`. Applications receive them with a typed `Protocol` handler registered before
-`initialize` or `ClientNegotiator.negotiate`, and apply each snapshot before suspending in the handler.
-The V1 auth/status API and `logout` capability are stable. The V2 API and V1 `logout()` method still require
+The V1 auth/status API and `logout` capability are stable. The V2 API and the V1 `logout()` method require
 `@OptIn(UnstableApi::class)`.
+
+**Capability.** The agent advertises an empty `AuthStatusCapabilities` object in its initialize response:
+
+- V1: `agentCapabilities.auth.status`
+- V2: `capabilities.auth.status`
+
+It is independent of `authMethods`. A malformed value, such as an earlier draft's boolean, decodes as absent.
+
+**Query.** After initialization, `Client.authStatus()` asks the agent for its status. No session is needed.
+
+- Without the capability, the call fails locally.
+- Agents answer through `AgentSupport.authStatus`. An agent without a handler answers method not found (`-32601`).
+
+**Response.** `AuthStatusResponse` (both versions) has:
+
+- `state`: `authenticated` (credentials configured, not necessarily valid), `unauthenticated`, `not_required`, `unknown`,
+  or `Other`. Clients treat values they do not recognize as `unknown`.
+- `accounts`: `AuthAccount` entries, for display only.
+
+**Updates.** Agents send full snapshots with `AcpMethod.ClientMethods.V1.AuthStatusUpdate` or `V2.AuthStatusUpdate`.
+Register a typed `Protocol` handler before `initialize` or `ClientNegotiator.negotiate`, and apply each snapshot before
+the handler suspends.
 
 ## Capabilities
 
