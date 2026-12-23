@@ -6,6 +6,7 @@ import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AcpNotification
 import com.agentclientprotocol.model.AcpRequest
 import com.agentclientprotocol.model.AcpResponse
+import com.agentclientprotocol.model.AuthStatusRequest
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.QuotaStatusRequest
@@ -39,7 +40,6 @@ import com.agentclientprotocol.model.v2.StopReason
 import com.agentclientprotocol.model.v2.SetProviderRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
 import com.agentclientprotocol.protocol.AcpRequestCancelledException
 import com.agentclientprotocol.protocol.JsonRpcException
@@ -547,7 +547,7 @@ public class Agent(
             return@onRequest agentSupport.logout(params._meta)
         }
 
-        onRequest(AcpMethod.AgentMethods.V2.AuthStatus) { params: StatusAuthRequest ->
+        onRequest(AcpMethod.AgentMethods.V2.AuthStatus) { params: AuthStatusRequest ->
             return@onRequest agentSupport.authStatus(params._meta)
         }
 

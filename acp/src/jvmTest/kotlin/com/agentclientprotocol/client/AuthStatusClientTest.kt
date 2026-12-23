@@ -3,6 +3,8 @@
 package com.agentclientprotocol.client
 
 import com.agentclientprotocol.client.v2.Client as V2Client
+import com.agentclientprotocol.model.AuthAccount
+import com.agentclientprotocol.model.AuthState
 import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.rpc.ACPJson
@@ -15,8 +17,8 @@ import kotlin.test.assertTrue
 
 class AuthStatusClientTest {
     @Test
-    fun `v1 status refuses absent and false capabilities without wire dispatch`() {
-        for (status in listOf(null, false)) {
+    fun `v1 status refuses absent and draft boolean capabilities without wire dispatch`() {
+        for (status in listOf(null, "true", "false")) {
             withV1Client(status) { client, transport ->
                 val sentBefore = transport.sent.toList()
                 val failure = assertFailsWith<AcpExpectedError> { client.authStatus() }
@@ -28,8 +30,8 @@ class AuthStatusClientTest {
     }
 
     @Test
-    fun `v2 status refuses absent and false capabilities without wire dispatch`() {
-        for (status in listOf(null, false)) {
+    fun `v2 status refuses absent and draft boolean capabilities without wire dispatch`() {
+        for (status in listOf(null, "true", "false")) {
             withV2Client(status) { client, transport ->
                 val sentBefore = transport.sent.toList()
                 val failure = assertFailsWith<AcpExpectedError> { client.authStatus() }
@@ -42,12 +44,12 @@ class AuthStatusClientTest {
 
     @Test
     fun `status before initialization fails locally in both versions`() {
-        withV1Client(true, initialize = false) { client, transport ->
+        withV1Client("{}", initialize = false) { client, transport ->
             val failure = assertFailsWith<AcpExpectedError> { client.authStatus() }
             assertTrue(failure.message.contains("initialization"))
             assertTrue(transport.sent.isEmpty())
         }
-        withV2Client(true, initialize = false) { client, transport ->
+        withV2Client("{}", initialize = false) { client, transport ->
             val failure = assertFailsWith<AcpExpectedError> { client.authStatus() }
             assertTrue(failure.message.contains("initialization"))
             assertTrue(transport.sent.isEmpty())
@@ -55,12 +57,12 @@ class AuthStatusClientTest {
     }
 
     @Test
-    fun `v1 advertised status can be queried repeatedly without a session`() = withV1Client(true) { client, transport ->
+    fun `v1 advertised status can be queried repeatedly without a session`() = withV1Client("{}") { client, transport ->
         val meta = ACPJson.parseToJsonElement("""{"trace":"v1"}""")
-        assertEquals(false, client.authStatus(meta).authenticated)
+        assertEquals(AuthState.Unauthenticated, client.authStatus(meta).state)
         val second = client.authStatus()
-        assertEquals(true, second.authenticated)
-        assertEquals("Credentials configured", second.message)
+        assertEquals(AuthState.Authenticated, second.state)
+        assertEquals(listOf(AuthAccount(label = "Claude Max", active = true)), second.accounts)
         assertEquals(ACPJson.parseToJsonElement("""{"source":"agent"}"""), second._meta)
         assertEquals(listOf("initialize", "auth/status", "auth/status"), transport.requests.map { it.method.name })
         assertEquals(ACPJson.parseToJsonElement("""{"_meta":{"trace":"v1"}}"""), transport.requests[1].params)
@@ -68,12 +70,12 @@ class AuthStatusClientTest {
     }
 
     @Test
-    fun `v2 advertised status works without auth methods or a session`() = withV2Client(true) { client, transport ->
+    fun `v2 advertised status works without auth methods or a session`() = withV2Client("{}") { client, transport ->
         val meta = ACPJson.parseToJsonElement("""{"trace":"v2"}""")
-        assertEquals(false, client.authStatus(meta).authenticated)
+        assertEquals(AuthState.Unauthenticated, client.authStatus(meta).state)
         val second = client.authStatus()
-        assertEquals(true, second.authenticated)
-        assertEquals("Credentials configured", second.message)
+        assertEquals(AuthState.Authenticated, second.state)
+        assertEquals(listOf(AuthAccount(label = "Claude Max", active = true)), second.accounts)
         assertEquals(ACPJson.parseToJsonElement("""{"source":"agent"}"""), second._meta)
         assertEquals(listOf("initialize", "auth/status", "auth/status"), transport.requests.map { it.method.name })
         assertEquals(ACPJson.parseToJsonElement("""{"_meta":{"trace":"v2"}}"""), transport.requests[1].params)
@@ -82,13 +84,13 @@ class AuthStatusClientTest {
 
     @Test
     fun `advertised status reports remote method not found in both versions`() {
-        withV1Client(true, statusImplemented = false) { client, transport ->
+        withV1Client("{}", statusImplemented = false) { client, transport ->
             val failure = assertFailsWith<JsonRpcException> { client.authStatus() }
             assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, failure.code)
             assertEquals(capabilityQueryErrorData("auth/status"), failure.data)
             assertEquals(listOf("initialize", "auth/status"), transport.requests.map { it.method.name })
         }
-        withV2Client(true, statusImplemented = false) { client, transport ->
+        withV2Client("{}", statusImplemented = false) { client, transport ->
             val failure = assertFailsWith<JsonRpcException> { client.authStatus() }
             assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, failure.code)
             assertEquals(capabilityQueryErrorData("auth/status"), failure.data)
@@ -97,7 +99,7 @@ class AuthStatusClientTest {
     }
 
     private fun withV1Client(
-        status: Boolean?,
+        status: String?,
         initialize: Boolean = true,
         statusImplemented: Boolean = true,
         block: suspend (Client, CapabilityQueryTransport) -> Unit,
@@ -111,7 +113,7 @@ class AuthStatusClientTest {
     )
 
     private fun withV2Client(
-        status: Boolean?,
+        status: String?,
         initialize: Boolean = true,
         statusImplemented: Boolean = true,
         block: suspend (V2Client, CapabilityQueryTransport) -> Unit,
@@ -124,11 +126,12 @@ class AuthStatusClientTest {
         block = block,
     )
 
-    private fun capabilities(status: Boolean?) = ACPJson.parseToJsonElement(
+    private fun capabilities(status: String?) = ACPJson.parseToJsonElement(
         if (status == null) "{}" else """{"auth":{"status":$status}}"""
     ).jsonObject
 
     private fun authStatusResponse(count: Int) = ACPJson.parseToJsonElement(
-        """{"authenticated":${count > 1},"message":"Credentials configured","_meta":{"source":"agent"}}"""
+        """{"state":"${if (count > 1) "authenticated" else "unauthenticated"}",""" +
+            """"accounts":[{"label":"Claude Max","active":true}],"_meta":{"source":"agent"}}"""
     )
 }

@@ -27,8 +27,6 @@ import com.agentclientprotocol.model.v2.LoginAuthRequest as V2LoginAuthRequest
 import com.agentclientprotocol.model.v2.LoginAuthResponse as V2LoginAuthResponse
 import com.agentclientprotocol.model.v2.LogoutAuthRequest as V2LogoutAuthRequest
 import com.agentclientprotocol.model.v2.LogoutAuthResponse as V2LogoutAuthResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.v2.InitializeRequest as V2InitializeRequest
 import com.agentclientprotocol.model.v2.InitializeResponse as V2InitializeResponse
 import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
@@ -115,7 +113,6 @@ public open class AcpMethod(public val methodName: MethodName) {
                 LogoutResponse.serializer()
             )
 
-            @UnstableApi
             public object AuthStatus : AcpRequestResponseMethod<AuthStatusRequest, AuthStatusResponse>(
                 "auth/status",
                 AuthStatusRequest.serializer(),
@@ -342,10 +339,10 @@ public open class AcpMethod(public val methodName: MethodName) {
             )
 
             @UnstableApi
-            public object AuthStatus : AcpRequestResponseMethod<V2StatusAuthRequest, V2StatusAuthResponse>(
+            public object AuthStatus : AcpRequestResponseMethod<AuthStatusRequest, AuthStatusResponse>(
                 "auth/status",
-                V2StatusAuthRequest.serializer(),
-                V2StatusAuthResponse.serializer(),
+                AuthStatusRequest.serializer(),
+                AuthStatusResponse.serializer(),
             )
 
             public object SessionList : AcpRequestResponseMethod<V2ListSessionsRequest, V2ListSessionsResponse>(
@@ -652,6 +649,11 @@ public open class AcpMethod(public val methodName: MethodName) {
                 "quota/status_update",
                 QuotaStatusUpdateNotification.serializer(),
             )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer(),
+            )
         }
 
         /** Client-side methods as they exist in protocol v1. */
@@ -735,6 +737,11 @@ public open class AcpMethod(public val methodName: MethodName) {
             public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
                 "quota/status_update",
                 QuotaStatusUpdateNotification.serializer()
+            )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer()
             )
         }
 

@@ -23,7 +23,13 @@ import com.agentclientprotocol.client.v2.ElicitationHandler as V2ElicitationHand
 import com.agentclientprotocol.client.v2.ClientSession as V2ClientSession
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.framework.ProtocolDriver
+import com.agentclientprotocol.model.AuthAccount
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthState
+import com.agentclientprotocol.model.AuthStatusCapabilities
+import com.agentclientprotocol.model.AuthStatusResponse
+import com.agentclientprotocol.model.AuthStatusUpdateNotification
+import com.agentclientprotocol.model.v2.AgentAuthCapabilities as V2AgentAuthCapabilities
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.protocol.JsonRpcCall
 import com.agentclientprotocol.protocol.JsonRpcException
@@ -1503,6 +1509,41 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
 
         client.disableProvider(ProviderId("side"))
         assertEquals(ProviderId("side"), support.disabled)
+    }
+
+    @Test
+    fun `auth status query and update reach the client without auth methods or a session`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val accounts = listOf(AuthAccount(label = "Claude Max", description = "Subscription", active = true))
+        val requestMeta = buildJsonObject { put("trace", "v2-req") }
+        var receivedMeta: JsonElement? = null
+        val receivedUpdate = CompletableDeferred<AuthStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V2.AuthStatusUpdate) { receivedUpdate.complete(it) }
+
+        V2Agent(agentProtocol, object : V2AgentSupport {
+            override suspend fun initialize(clientInfo: V2ClientInfo) = V2AgentInfo(
+                implementation = Implementation(name = "test-agent", version = "1.0.0"),
+                capabilities = V2AgentCapabilities(auth = V2AgentAuthCapabilities(status = AuthStatusCapabilities())),
+            )
+
+            override suspend fun createSession(
+                parameters: V2SessionCreationParameters,
+                client: V2ClientOperations,
+            ): V2AgentSession = EchoV2Session(SessionId("v2-1"))
+
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
+                receivedMeta = _meta
+                return AuthStatusResponse(AuthState.Unauthenticated)
+            }
+        })
+        val client = V2Client(clientProtocol)
+        val agentInfo = client.initialize(v2ClientInfo())
+        assertEquals(AuthStatusCapabilities(), agentInfo.capabilities.auth?.status)
+        assertTrue(agentInfo.authMethods.isEmpty())
+
+        assertEquals(AuthStatusResponse(AuthState.Unauthenticated), client.authStatus(requestMeta))
+        assertEquals(requestMeta, receivedMeta)
+        AcpMethod.ClientMethods.V2.AuthStatusUpdate(agentProtocol, AuthStatusUpdateNotification(AuthState.Authenticated, accounts))
+        assertEquals(AuthStatusUpdateNotification(AuthState.Authenticated, accounts), receivedUpdate.await())
     }
 
     @Test

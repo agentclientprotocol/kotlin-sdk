@@ -2,6 +2,7 @@ package com.agentclientprotocol.agent.v2
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CloseSessionResponse
@@ -18,7 +19,6 @@ import com.agentclientprotocol.model.v2.SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.SetProviderResponse
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.jsonRpcMethodNotFound
 import kotlinx.serialization.json.JsonElement
@@ -75,13 +75,14 @@ public interface AgentSupport {
         notAdvertised("auth/logout", "authMethods in the initialize response")
 
     /**
-     * Reports whether credentials are configured, without validating them or creating a session.
+     * Reports the authentication state and configured accounts, without validating credentials, changing state or
+     * creating a session. Must not fail as requiring authentication.
      *
      * @param _meta optional request metadata
-     * @return the current authentication state
+     * @return the current authentication status
      */
     @UnstableApi
-    public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse =
+    public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
 
     /**

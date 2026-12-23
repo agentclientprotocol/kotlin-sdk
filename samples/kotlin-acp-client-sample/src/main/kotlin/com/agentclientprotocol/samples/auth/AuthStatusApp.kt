@@ -10,11 +10,13 @@ import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.model.AgentAuthCapabilities
 import com.agentclientprotocol.model.AgentCapabilities
+import com.agentclientprotocol.model.AuthAccount
+import com.agentclientprotocol.model.AuthState
+import com.agentclientprotocol.model.AuthStatusCapabilities
 import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.Implementation
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.v2.SessionCapabilities
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.samples.simple.SimpleAgentSupport
 import com.agentclientprotocol.samples.support.createInMemoryTransportPair
@@ -34,7 +36,7 @@ import com.agentclientprotocol.model.v2.AgentCapabilities as V2AgentCapabilities
 private const val API_KEY_VARIABLE = "SAMPLE_AGENT_API_KEY"
 
 /**
- * Queries the unstable `auth/status` method over ACP v1 and v2 without creating a session.
+ * Queries the `auth/status` method over ACP v1 and v2 without creating a session.
  *
  * Set `SAMPLE_AGENT_API_KEY` before the run to see the agents report configured credentials.
  */
@@ -67,12 +69,12 @@ suspend fun main() = coroutineScope {
  */
 private class AuthStatusV1AgentSupport : AgentSupport by SimpleAgentSupport() {
     override suspend fun initialize(clientInfo: ClientInfo) = AgentInfo(
-        capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = true)),
+        capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = AuthStatusCapabilities())),
         implementation = Implementation("auth-status-agent", "1.0.0"),
     )
 
     override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse =
-        AuthStatusResponse(authenticated = credentialsConfigured(), message = credentialsMessage())
+        AuthStatusResponse(state = authState(), accounts = configuredAccounts())
 }
 
 /**
@@ -83,12 +85,12 @@ private class AuthStatusV2AgentSupport : V2AgentSupport by SimpleV2AgentSupport(
         implementation = Implementation("v2-auth-status-agent", "1.0.0"),
         capabilities = V2AgentCapabilities(
             session = SessionCapabilities(),
-            auth = V2AgentAuthCapabilities(status = true),
+            auth = V2AgentAuthCapabilities(status = AuthStatusCapabilities()),
         ),
     )
 
-    override suspend fun authStatus(_meta: JsonElement?): StatusAuthResponse =
-        StatusAuthResponse(authenticated = credentialsConfigured(), message = credentialsMessage())
+    override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse =
+        AuthStatusResponse(state = authState(), accounts = configuredAccounts())
 }
 
 /**
@@ -96,8 +98,10 @@ private class AuthStatusV2AgentSupport : V2AgentSupport by SimpleV2AgentSupport(
  */
 private fun credentialsConfigured(): Boolean = !System.getenv(API_KEY_VARIABLE).isNullOrBlank()
 
-private fun credentialsMessage(): String =
-    if (credentialsConfigured()) "$API_KEY_VARIABLE is set" else "Set $API_KEY_VARIABLE to configure credentials"
+private fun authState(): AuthState = if (credentialsConfigured()) AuthState.Authenticated else AuthState.Unauthenticated
+
+private fun configuredAccounts(): List<AuthAccount> =
+    if (credentialsConfigured()) listOf(AuthAccount(label = "$API_KEY_VARIABLE", active = true)) else emptyList()
 
 private suspend fun CoroutineScope.queryV1AuthStatus(transport: Transport) {
     val protocol = Protocol(this, transport)
@@ -106,9 +110,9 @@ private suspend fun CoroutineScope.queryV1AuthStatus(transport: Transport) {
 
     try {
         val agentInfo = client.initialize(ClientInfo(implementation = Implementation("sample-client", "1.0.0")))
-        if (agentInfo.capabilities.auth.status == true) {
+        if (agentInfo.capabilities.auth.status != null) {
             val status = client.authStatus()
-            println("ACP v1 auth/status: authenticated=${status.authenticated}, message=${status.message}")
+            println("ACP v1 auth/status: state=${status.state.value}, accounts=${status.accounts.map { it.label }}")
         } else {
             println("The ACP v1 agent does not advertise auth/status")
         }
@@ -124,9 +128,9 @@ private suspend fun CoroutineScope.queryV2AuthStatus(transport: Transport) {
 
     try {
         val agentInfo = client.initialize(V2ClientInfo(PROTOCOL_VERSION_V2, Implementation("sample-client", "2.0.0")))
-        if (agentInfo.capabilities.auth?.status == true) {
+        if (agentInfo.capabilities.auth?.status != null) {
             val status = client.authStatus()
-            println("ACP v2 auth/status: authenticated=${status.authenticated}, message=${status.message}")
+            println("ACP v2 auth/status: state=${status.state.value}, accounts=${status.accounts.map { it.label }}")
         } else {
             println("The ACP v2 agent does not advertise auth/status")
         }

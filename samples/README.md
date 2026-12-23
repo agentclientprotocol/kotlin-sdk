@@ -16,10 +16,10 @@ Each sample has its own README in its package, linked from the first column.
 | [gemini][gemini] | The same terminal client against an external agent process | v1 | `runGeminiClient` | the Gemini CLI on `PATH` |
 | [v2][v2] | A v2 client and a v2 agent talking directly | v2 | `runV2SimpleAgent` | nothing |
 | [v2][v2] | `ClientNegotiator` choosing between v1 and v2, then the v2 conversation | negotiated | `runV2Negotiation` | nothing |
-| [auth][auth] | The unstable `auth/status` query, without a session | v1 and v2 | `runAuthStatus` | nothing |
+| [auth][auth] | The `auth/status` query, without a session | v1 and v2 | `runAuthStatus` | nothing |
 | [subagents][subagents] | An agent that delegates to subagents, and a client that shows, cancels and closes them | v1 | `runSubagents` | nothing |
 
-The v2, `auth/status` and subagent APIs are unstable (`@UnstableApi`) and need an explicit opt-in.
+The v2 and subagent APIs are unstable (`@UnstableApi`) and need an explicit opt-in.
 
 The package [`support`][support] is not a sample. It has the helpers that several samples share: the interactive
 terminal client, in-memory transports, the transport to an external process, and console rendering of updates.

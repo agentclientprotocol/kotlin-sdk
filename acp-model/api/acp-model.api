@@ -326,6 +326,10 @@ public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1 {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1;
 }
 
+public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$AuthStatusUpdate : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1$AuthStatusUpdate;
+}
+
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$ElicitationComplete : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V1$ElicitationComplete;
 }
@@ -376,6 +380,10 @@ public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V1$Term
 
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2 {
 	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V2;
+}
+
+public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$AuthStatusUpdate : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AcpMethod$ClientMethods$V2$AuthStatusUpdate;
 }
 
 public final class com/agentclientprotocol/model/AcpMethod$ClientMethods$V2$ElicitationComplete : com/agentclientprotocol/model/AcpMethod$AcpNotificationMethod {
@@ -439,16 +447,16 @@ public abstract interface class com/agentclientprotocol/model/AcpWithSessionId {
 public final class com/agentclientprotocol/model/AgentAuthCapabilities : com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/AgentAuthCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/agentclientprotocol/model/LogoutCapabilities;Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Lcom/agentclientprotocol/model/LogoutCapabilities;Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/agentclientprotocol/model/LogoutCapabilities;Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/LogoutCapabilities;Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/agentclientprotocol/model/LogoutCapabilities;
-	public final fun component2 ()Ljava/lang/Boolean;
+	public final fun component2 ()Lcom/agentclientprotocol/model/AuthStatusCapabilities;
 	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lcom/agentclientprotocol/model/LogoutCapabilities;Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AgentAuthCapabilities;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/LogoutCapabilities;Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AgentAuthCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/LogoutCapabilities;Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AgentAuthCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AgentAuthCapabilities;Lcom/agentclientprotocol/model/LogoutCapabilities;Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AgentAuthCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getLogout ()Lcom/agentclientprotocol/model/LogoutCapabilities;
-	public final fun getStatus ()Ljava/lang/Boolean;
+	public final fun getStatus ()Lcom/agentclientprotocol/model/AuthStatusCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -548,6 +556,35 @@ public final synthetic class com/agentclientprotocol/model/Annotations$$serializ
 }
 
 public final class com/agentclientprotocol/model/Annotations$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/AuthAccount : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/AuthAccount$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/Boolean;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AuthAccount;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthAccount;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthAccount;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getActive ()Ljava/lang/Boolean;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getEmail ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getOrganization ()Ljava/lang/String;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthAccount$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -812,6 +849,88 @@ public final class com/agentclientprotocol/model/AuthMethodType {
 	public static final field TERMINAL Ljava/lang/String;
 }
 
+public abstract class com/agentclientprotocol/model/AuthState {
+	public static final field Companion Lcom/agentclientprotocol/model/AuthState$Companion;
+	public abstract fun getValue ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthState$Authenticated : com/agentclientprotocol/model/AuthState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthState$Authenticated;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthState$Companion {
+	public final fun extension (Ljava/lang/String;)Lcom/agentclientprotocol/model/AuthState$Other;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/AuthState$NotRequired : com/agentclientprotocol/model/AuthState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthState$NotRequired;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthState$Other : com/agentclientprotocol/model/AuthState {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/agentclientprotocol/model/AuthState$Other;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthState$Other;Ljava/lang/String;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthState$Other;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthState$Unauthenticated : com/agentclientprotocol/model/AuthState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthState$Unauthenticated;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthState$Unknown : com/agentclientprotocol/model/AuthState {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthState$Unknown;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthStatusCapabilities : com/agentclientprotocol/model/AcpWithMeta {
+	public static final field Companion Lcom/agentclientprotocol/model/AuthStatusCapabilities$Companion;
+	public fun <init> ()V
+	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AuthStatusCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthStatusCapabilities;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class com/agentclientprotocol/model/AuthStatusCapabilities$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthStatusCapabilities$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/AuthStatusCapabilities;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/AuthStatusCapabilities;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/agentclientprotocol/model/AuthStatusCapabilities$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/agentclientprotocol/model/AuthStatusRequest : com/agentclientprotocol/model/AcpRequest {
 	public static final field Companion Lcom/agentclientprotocol/model/AuthStatusRequest$Companion;
 	public fun <init> ()V
@@ -843,33 +962,43 @@ public final class com/agentclientprotocol/model/AuthStatusRequest$Companion {
 
 public final class com/agentclientprotocol/model/AuthStatusResponse : com/agentclientprotocol/model/AcpResponse {
 	public static final field Companion Lcom/agentclientprotocol/model/AuthStatusResponse$Companion;
-	public fun <init> (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Z
-	public final fun component2 ()Ljava/lang/String;
+	public fun <init> (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/AuthState;
+	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AuthStatusResponse;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthStatusResponse;ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthStatusResponse;
+	public final fun copy (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AuthStatusResponse;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthStatusResponse;Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthStatusResponse;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAuthenticated ()Z
-	public final fun getMessage ()Ljava/lang/String;
+	public final fun getAccounts ()Ljava/util/List;
+	public final fun getState ()Lcom/agentclientprotocol/model/AuthState;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final synthetic class com/agentclientprotocol/model/AuthStatusResponse$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lcom/agentclientprotocol/model/AuthStatusResponse$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/AuthStatusResponse;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/AuthStatusResponse;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+public final class com/agentclientprotocol/model/AuthStatusResponse$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
-public final class com/agentclientprotocol/model/AuthStatusResponse$Companion {
+public final class com/agentclientprotocol/model/AuthStatusUpdateNotification : com/agentclientprotocol/model/AcpNotification {
+	public static final field Companion Lcom/agentclientprotocol/model/AuthStatusUpdateNotification$Companion;
+	public fun <init> (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/AuthState;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
+	public final fun copy (Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/AuthStatusUpdateNotification;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/AuthStatusUpdateNotification;Lcom/agentclientprotocol/model/AuthState;Ljava/util/List;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/AuthStatusUpdateNotification;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccounts ()Ljava/util/List;
+	public final fun getState ()Lcom/agentclientprotocol/model/AuthState;
+	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/agentclientprotocol/model/AuthStatusUpdateNotification$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -9114,14 +9243,14 @@ public final class com/agentclientprotocol/model/WriteTextFileResponse$Companion
 public final class com/agentclientprotocol/model/v2/AgentAuthCapabilities : com/agentclientprotocol/model/AcpWithMeta {
 	public static final field Companion Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/Boolean;
+	public fun <init> (Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;)V
+	public synthetic fun <init> (Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/agentclientprotocol/model/AuthStatusCapabilities;
 	public final fun component2 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Ljava/lang/Boolean;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
+	public final fun copy (Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
+	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;Lcom/agentclientprotocol/model/AuthStatusCapabilities;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/AgentAuthCapabilities;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getStatus ()Ljava/lang/Boolean;
+	public final fun getStatus ()Lcom/agentclientprotocol/model/AuthStatusCapabilities;
 	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -14171,67 +14300,6 @@ public final class com/agentclientprotocol/model/v2/StateUpdate$Unknown : com/ag
 	public final fun getState ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/agentclientprotocol/model/v2/StatusAuthRequest : com/agentclientprotocol/model/AcpRequest {
-	public static final field Companion Lcom/agentclientprotocol/model/v2/StatusAuthRequest$Companion;
-	public fun <init> ()V
-	public fun <init> (Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/StatusAuthRequest;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/StatusAuthRequest;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/StatusAuthRequest;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class com/agentclientprotocol/model/v2/StatusAuthRequest$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/StatusAuthRequest$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/v2/StatusAuthRequest;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/v2/StatusAuthRequest;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/agentclientprotocol/model/v2/StatusAuthRequest$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/agentclientprotocol/model/v2/StatusAuthResponse : com/agentclientprotocol/model/AcpResponse {
-	public static final field Companion Lcom/agentclientprotocol/model/v2/StatusAuthResponse$Companion;
-	public fun <init> (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;)V
-	public synthetic fun <init> (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Z
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Lkotlinx/serialization/json/JsonElement;
-	public final fun copy (ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;)Lcom/agentclientprotocol/model/v2/StatusAuthResponse;
-	public static synthetic fun copy$default (Lcom/agentclientprotocol/model/v2/StatusAuthResponse;ZLjava/lang/String;Lkotlinx/serialization/json/JsonElement;ILjava/lang/Object;)Lcom/agentclientprotocol/model/v2/StatusAuthResponse;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAuthenticated ()Z
-	public final fun getMessage ()Ljava/lang/String;
-	public fun get_meta ()Lkotlinx/serialization/json/JsonElement;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class com/agentclientprotocol/model/v2/StatusAuthResponse$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lcom/agentclientprotocol/model/v2/StatusAuthResponse$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/agentclientprotocol/model/v2/StatusAuthResponse;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/agentclientprotocol/model/v2/StatusAuthResponse;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/agentclientprotocol/model/v2/StatusAuthResponse$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public abstract class com/agentclientprotocol/model/v2/StopReason {

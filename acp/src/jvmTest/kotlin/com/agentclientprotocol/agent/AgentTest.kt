@@ -33,8 +33,6 @@ import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
 import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate as V2SessionUpdate
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.v2.UserMessage as V2UserMessage
 
 @OptIn(UnstableApi::class)
@@ -50,7 +48,7 @@ class AgentTest {
     }
 
     /** A v2 implementation: v2 types only, nothing shared with the v1 one. */
-    private open class TestV2Support(private val status: Boolean? = null) : V2AgentSupport {
+    private open class TestV2Support(private val status: AuthStatusCapabilities? = null) : V2AgentSupport {
         var initializedWith: V2ClientInfo? = null
 
         override suspend fun createSession(
@@ -80,9 +78,11 @@ class AgentTest {
         info = Implementation(name = "test-client", version = "1.0.0"),
     )
 
+    private val accounts = listOf(AuthAccount(label = "API key", active = true))
+
     private open class StatusV1Support : AgentSupport {
         override suspend fun initialize(clientInfo: com.agentclientprotocol.client.ClientInfo): AgentInfo = AgentInfo(
-            capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = true)),
+            capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = AuthStatusCapabilities())),
         )
 
         override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession =
@@ -97,7 +97,7 @@ class AgentTest {
         val support = object : StatusV1Support() {
             override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 seen += _meta
-                return AuthStatusResponse(authenticated = seen.size > 1, message = "Configured", _meta = responseMeta)
+                return AuthStatusResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
             }
         }
         val transport = TestTransport(5.seconds)
@@ -106,14 +106,14 @@ class AgentTest {
         protocol.start()
         try {
             val initialized = transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
-            assertEquals(true, assertNotNull(initialized.first).agentCapabilities.auth.status)
+            assertEquals(AuthStatusCapabilities(), assertNotNull(initialized.first).agentCapabilities.auth.status)
 
             assertEquals(
-                AuthStatusResponse(false, "Configured", responseMeta),
+                AuthStatusResponse(AuthState.Unauthenticated, accounts, responseMeta),
                 transport.testRequest(AcpMethod.AgentMethods.V1.AuthStatus, AuthStatusRequest(_meta = requestMeta)).first,
             )
             assertEquals(
-                AuthStatusResponse(true, "Configured", responseMeta),
+                AuthStatusResponse(AuthState.Authenticated, accounts, responseMeta),
                 transport.testRequest(AcpMethod.AgentMethods.V1.AuthStatus, AuthStatusRequest()).first,
             )
             assertEquals(listOf<JsonElement?>(requestMeta, null), seen)
@@ -127,23 +127,23 @@ class AgentTest {
         val requestMeta = buildJsonObject { put("request", "v2") }
         val responseMeta = buildJsonObject { put("response", "v2") }
         val seen = mutableListOf<JsonElement?>()
-        val support = object : TestV2Support(status = true) {
-            override suspend fun authStatus(_meta: JsonElement?): V2StatusAuthResponse {
+        val support = object : TestV2Support(status = AuthStatusCapabilities()) {
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 seen += _meta
-                return V2StatusAuthResponse(authenticated = seen.size > 1, message = "Configured", _meta = responseMeta)
+                return AuthStatusResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
             }
         }
         withTestV2Agent(support) { testAgent ->
             val (initialized) = testAgent.testInitialize(v2InitializeRequest())
-            assertEquals(true, assertNotNull(initialized).capabilities.auth?.status)
+            assertEquals(AuthStatusCapabilities(), assertNotNull(initialized).capabilities.auth?.status)
 
             assertEquals(
-                V2StatusAuthResponse(false, "Configured", responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest(_meta = requestMeta)).first,
+                AuthStatusResponse(AuthState.Unauthenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest(_meta = requestMeta)).first,
             )
             assertEquals(
-                V2StatusAuthResponse(true, "Configured", responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest()).first,
+                AuthStatusResponse(AuthState.Authenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest()).first,
             )
             assertEquals(listOf<JsonElement?>(requestMeta, null), seen)
         }
@@ -163,7 +163,7 @@ class AgentTest {
             v1Protocol.close()
         }
 
-        withTestV2Agent(TestV2Support(status = true)) { testAgent ->
+        withTestV2Agent(TestV2Support(status = AuthStatusCapabilities())) { testAgent ->
             testAgent.testInitialize(v2InitializeRequest())
             assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.AuthStatus.methodName)
             assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.QuotaStatus.methodName)

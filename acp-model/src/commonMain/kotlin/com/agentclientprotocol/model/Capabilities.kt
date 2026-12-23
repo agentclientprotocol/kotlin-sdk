@@ -299,37 +299,54 @@ public data class SessionCapabilities(
 ) : AcpWithMeta
 
 /**
- * **UNSTABLE**
- *
- * This capability is not part of the spec yet, and may be removed or changed at any point.
- *
  * Logout capabilities supported by the agent.
  *
  * By supplying `{}` it means that the agent supports the logout method.
  */
-@UnstableApi
 @Serializable
 public data class LogoutCapabilities(
+    @Serializable(with = LenientMetaSerializer::class)
     override val _meta: JsonElement? = null
 ) : AcpWithMeta
 
 /**
- * **UNSTABLE**
+ * Authentication status capabilities supported by the agent.
  *
- * This capability is not part of the spec yet, and may be removed or changed at any point.
+ * By supplying `{}` the agent advertises that it supports the `auth/status` method and can send
+ * `auth/status_update` notifications.
  *
- * Authentication-related capabilities supported by the agent.
- *
- * @property status only `true` advertises support for the `auth/status` query
+ * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
  */
-@UnstableApi
 @Serializable
-public data class AgentAuthCapabilities(
-    val logout: LogoutCapabilities? = null,
-    @property:UnstableApi
-    val status: Boolean? = null,
+public data class AuthStatusCapabilities(
+    @Serializable(with = LenientMetaSerializer::class)
     override val _meta: JsonElement? = null
 ) : AcpWithMeta
+
+/**
+ * Authentication-related capabilities supported by the agent.
+ *
+ * Malformed [logout] and [status] values decode as `null`.
+ *
+ * @property logout support for the `logout` method
+ * @property status support for the `auth/status` method and `auth/status_update` notifications
+ * @property _meta extension metadata; a value that is not a JSON object decodes as `null`
+ */
+@Serializable
+public data class AgentAuthCapabilities(
+    @Serializable(with = LenientLogoutCapabilitiesSerializer::class)
+    val logout: LogoutCapabilities? = null,
+    @Serializable(with = LenientAuthStatusCapabilitiesSerializer::class)
+    val status: AuthStatusCapabilities? = null,
+    @Serializable(with = LenientMetaSerializer::class)
+    override val _meta: JsonElement? = null
+) : AcpWithMeta
+
+internal object LenientLogoutCapabilitiesSerializer :
+    LenientObjectSerializer<LogoutCapabilities>(LogoutCapabilities.serializer())
+
+internal object LenientAuthStatusCapabilitiesSerializer :
+    LenientObjectSerializer<AuthStatusCapabilities>(AuthStatusCapabilities.serializer())
 
 /**
  * **UNSTABLE**
@@ -361,7 +378,6 @@ public data class AgentCapabilities(
     @EncodeDefault val promptCapabilities: PromptCapabilities = PromptCapabilities(),
     @EncodeDefault val mcpCapabilities: McpCapabilities = McpCapabilities(),
     @EncodeDefault val sessionCapabilities: SessionCapabilities = SessionCapabilities(),
-    @property:UnstableApi
     @EncodeDefault val auth: AgentAuthCapabilities = AgentAuthCapabilities(),
     @property:UnstableApi
     val nes: NesCapabilities? = null,
