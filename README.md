@@ -322,16 +322,17 @@ response: `agentCapabilities.auth.status` in V1, or `capabilities.auth.status` i
 A malformed value, such as the boolean an earlier draft used, decodes as absent.
 
 After initialization, `Client.authStatus` queries the agent without a session or prompt. Agents answer through
-`AgentSupport.authStatus` with `AuthStatusResponse` in V1, or `StatusAuthResponse` in V2. Both carry a `state`
-(`AuthState`: `authenticated`, `unauthenticated`, `not_required`, `unknown`, or `Other` for unrecognized values, which
-clients treat as `unknown`) and the configured `accounts` (`AuthAccount`, for display only). `authenticated` means
-credentials are configured, not necessarily valid. Calls with a missing capability fail locally. An agent without a status
-handler returns JSON-RPC method not found (`-32601`).
+`AgentSupport.authStatus` with `AuthStatusResponse` in both versions. It carries a `state`
+(`AuthState`: `authenticated`, `unauthenticated`, `not_required`, `unknown`, or `Other` for states this SDK does not model,
+including `_`-prefixed extensions; clients must treat values they do not recognize as `unknown`) and the configured
+`accounts` (`AuthAccount`, for display only). `authenticated` means credentials are configured, not necessarily valid.
+Calls with a missing capability fail locally. An agent without a status handler returns JSON-RPC method not found (`-32601`).
 
 Agents send later changes as complete snapshots with `AcpMethod.ClientMethods.V1.AuthStatusUpdate` or
 `AcpMethod.ClientMethods.V2.AuthStatusUpdate`. Applications receive them with a typed `Protocol` handler registered before
 `initialize` or `ClientNegotiator.negotiate`, and apply each snapshot before suspending in the handler.
-The V1 API is stable. The V2 API and V1 `logout` still require `@OptIn(UnstableApi::class)`.
+The V1 auth/status API and `logout` capability are stable. The V2 API and V1 `logout()` method still require
+`@OptIn(UnstableApi::class)`.
 
 ## Capabilities
 

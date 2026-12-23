@@ -81,7 +81,7 @@ registerSampleTask(
 )
 registerSampleTask(
     "runAuthStatus",
-    "Queries the unstable auth/status method over v1 and v2 without a session.",
+    "Queries the auth/status method over v1 and v2 without a session.",
     "com.agentclientprotocol.samples.auth.AuthStatusAppKt"
 )
 registerSampleTask(

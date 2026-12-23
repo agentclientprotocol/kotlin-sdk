@@ -14,7 +14,8 @@ import kotlinx.serialization.json.buildJsonObject
 /**
  * The agent's authentication state: whether the user needs to sign in before the agent can start a session.
  *
- * This is an open enum: an unrecognized string decodes to [Other], which clients must treat as [Unknown].
+ * This is an open enum: an unrecognized string decodes to [Other]. Clients must treat a value they do not recognize
+ * as [Unknown].
  *
  * See protocol docs: [States](https://agentclientprotocol.com/protocol/v1/authentication#states)
  */
@@ -40,7 +41,7 @@ public sealed class AuthState {
     }
 
     /**
-     * The agent can start a session without the user signing in.
+     * No authentication is needed, for example because the agent uses a local model.
      */
     public data object NotRequired : AuthState() {
         override val value: String = "not_required"
@@ -54,11 +55,28 @@ public sealed class AuthState {
     }
 
     /**
-     * A state this SDK does not recognize. Clients must handle it as [Unknown].
+     * A state this SDK does not model, including `_`-prefixed extensions. Clients must treat a value they do not
+     * recognize as [Unknown].
      *
      * @property value wire-format string for this state
      */
     public data class Other(override val value: String) : AuthState()
+
+    public companion object {
+        /**
+         * Creates an implementation-specific extension state.
+         *
+         * Extension values must begin with `_`; all other values are reserved for ACP, including future states.
+         *
+         * @throws IllegalArgumentException if [value] does not begin with `_`
+         */
+        public fun extension(value: String): Other {
+            require(value.startsWith('_')) {
+                "Extension values must begin with '_'; values without the prefix are reserved for ACP (got '$value')"
+            }
+            return Other(value)
+        }
+    }
 }
 
 /**
@@ -207,15 +225,15 @@ internal object AuthStatusUpdateNotificationSerializer : JsonObjectSerializer<Au
         encodeAuthStatus(json, value.state, value.accounts, value._meta)
 }
 
-internal fun JsonObject.decodeAuthState(json: Json, serialName: String): AuthState {
+private fun JsonObject.decodeAuthState(json: Json, serialName: String): AuthState {
     val element = this["state"] ?: throw SerializationException("Missing 'state' in $serialName")
     return json.decodeFromJsonElement(AuthState.serializer(), element)
 }
 
-internal fun JsonObject.decodeAuthAccounts(json: Json): List<AuthAccount> =
+private fun JsonObject.decodeAuthAccounts(json: Json): List<AuthAccount> =
     (this["accounts"] as? JsonArray)?.decodeSkippingInvalid(json, AuthAccount.serializer()) ?: emptyList()
 
-internal fun encodeAuthStatus(json: Json, state: AuthState, accounts: List<AuthAccount>, meta: JsonElement?): JsonObject =
+private fun encodeAuthStatus(json: Json, state: AuthState, accounts: List<AuthAccount>, meta: JsonElement?): JsonObject =
     buildJsonObject {
         put("state", json.encodeToJsonElement(AuthState.serializer(), state))
         if (accounts.isNotEmpty()) {

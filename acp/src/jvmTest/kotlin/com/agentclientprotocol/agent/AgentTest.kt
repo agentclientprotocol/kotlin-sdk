@@ -33,8 +33,6 @@ import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
 import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate as V2SessionUpdate
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.v2.UserMessage as V2UserMessage
 
 @OptIn(UnstableApi::class)
@@ -130,9 +128,9 @@ class AgentTest {
         val responseMeta = buildJsonObject { put("response", "v2") }
         val seen = mutableListOf<JsonElement?>()
         val support = object : TestV2Support(status = AuthStatusCapabilities()) {
-            override suspend fun authStatus(_meta: JsonElement?): V2StatusAuthResponse {
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 seen += _meta
-                return V2StatusAuthResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
+                return AuthStatusResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
             }
         }
         withTestV2Agent(support) { testAgent ->
@@ -140,12 +138,12 @@ class AgentTest {
             assertEquals(AuthStatusCapabilities(), assertNotNull(initialized).capabilities.auth?.status)
 
             assertEquals(
-                V2StatusAuthResponse(AuthState.Unauthenticated, accounts, responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest(_meta = requestMeta)).first,
+                AuthStatusResponse(AuthState.Unauthenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest(_meta = requestMeta)).first,
             )
             assertEquals(
-                V2StatusAuthResponse(AuthState.Authenticated, accounts, responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest()).first,
+                AuthStatusResponse(AuthState.Authenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest()).first,
             )
             assertEquals(listOf<JsonElement?>(requestMeta, null), seen)
         }

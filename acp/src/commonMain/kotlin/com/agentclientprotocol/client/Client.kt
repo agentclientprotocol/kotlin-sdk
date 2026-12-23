@@ -374,7 +374,8 @@ public class Client(
      *
      * Requires a completed [initialize] call and an advertised `agentCapabilities.auth.status`.
      * Unadvertised calls fail locally without sending a request. No session is required.
-     * Register a handler for [AcpMethod.ClientMethods.V1.AuthStatusUpdate] to follow later changes.
+     * Register a handler for [AcpMethod.ClientMethods.V1.AuthStatusUpdate] on [protocol] before [initialize] to
+     * follow later changes. Agents may send updates as soon as initialization completes.
      */
     public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse {
         val method = AcpMethod.AgentMethods.V1.AuthStatus

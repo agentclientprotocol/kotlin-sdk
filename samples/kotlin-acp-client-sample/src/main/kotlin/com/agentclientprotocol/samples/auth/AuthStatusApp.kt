@@ -17,7 +17,6 @@ import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.Implementation
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.v2.SessionCapabilities
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.samples.simple.SimpleAgentSupport
 import com.agentclientprotocol.samples.support.createInMemoryTransportPair
@@ -90,8 +89,8 @@ private class AuthStatusV2AgentSupport : V2AgentSupport by SimpleV2AgentSupport(
         ),
     )
 
-    override suspend fun authStatus(_meta: JsonElement?): StatusAuthResponse =
-        StatusAuthResponse(state = authState(), accounts = configuredAccounts())
+    override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse =
+        AuthStatusResponse(state = authState(), accounts = configuredAccounts())
 }
 
 /**

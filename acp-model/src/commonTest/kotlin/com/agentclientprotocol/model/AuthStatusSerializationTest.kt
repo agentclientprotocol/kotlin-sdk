@@ -14,8 +14,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import com.agentclientprotocol.model.v2.AgentAuthCapabilities as V2AgentAuthCapabilities
 import com.agentclientprotocol.model.v2.AgentCapabilities as V2AgentCapabilities
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 
 class AuthStatusSerializationTest {
     private val meta = buildJsonObject { put("source", JsonPrimitive("test")) }
@@ -79,6 +77,8 @@ class AuthStatusSerializationTest {
             assertEquals("\"${state.value}\"", ACPJson.encodeToString(AuthState.serializer(), state))
         }
         assertEquals(AuthState.Other("_vendor"), ACPJson.decodeFromString(AuthState.serializer(), "\"_vendor\""))
+        assertEquals(AuthState.Other("_vendor"), AuthState.extension("_vendor"))
+        assertFailsWith<IllegalArgumentException> { AuthState.extension("vendor") }
         assertEquals("\"_vendor\"", ACPJson.encodeToString(AuthState.serializer(), AuthState.Other("_vendor")))
         assertFailsWith<SerializationException> { ACPJson.decodeFromString(AuthState.serializer(), "true") }
     }
@@ -87,7 +87,7 @@ class AuthStatusSerializationTest {
     fun `malformed account fields decode as null and invalid accounts are skipped`() {
         val decoded = ACPJson.decodeFromString(
             AuthStatusResponse.serializer(),
-            """{"state":"authenticated","accounts":[{"label":"kept","description":false,"active":"yes","name":1,"email":null,""" +
+            """{"state":"authenticated","accounts":[{"label":"kept","description":false,"active":"true","name":1,"email":null,""" +
                 """"organization":[],"_meta":"bad"},{"active":true},{"label":2},"junk"],"_meta":[]}""",
         )
         assertEquals(AuthStatusResponse(AuthState.Authenticated, listOf(AuthAccount(label = "kept"))), decoded)
@@ -98,20 +98,21 @@ class AuthStatusSerializationTest {
     }
 
     @Test
-    fun `v2 auth status request and response have the v1 shape`() {
-        assertEquals("{}", ACPJson.encodeToString(V2StatusAuthRequest.serializer(), V2StatusAuthRequest()))
+    fun `v2 auth status method reuses the v1 request and response`() {
+        val method = AcpMethod.AgentMethods.V2.AuthStatus
+        assertEquals("{}", ACPJson.encodeToString(method.requestSerializer, AuthStatusRequest()))
         assertEquals(
-            V2StatusAuthRequest(_meta = meta),
-            ACPJson.decodeFromString(V2StatusAuthRequest.serializer(), """{"_meta":{"source":"test"}}"""),
+            AuthStatusRequest(_meta = meta),
+            ACPJson.decodeFromString(method.requestSerializer, """{"_meta":{"source":"test"}}"""),
         )
-        assertEquals(fullJson, ACPJson.encodeToString(V2StatusAuthResponse.serializer(), V2StatusAuthResponse(AuthState.Authenticated, accounts, meta)))
-        assertEquals(V2StatusAuthResponse(AuthState.Authenticated, accounts, meta), ACPJson.decodeFromString(V2StatusAuthResponse.serializer(), fullJson))
+        assertEquals(fullJson, ACPJson.encodeToString(method.responseSerializer, AuthStatusResponse(AuthState.Authenticated, accounts, meta)))
+        assertEquals(AuthStatusResponse(AuthState.Authenticated, accounts, meta), ACPJson.decodeFromString(method.responseSerializer, fullJson))
         assertEquals(
-            V2StatusAuthResponse(AuthState.Other("_vendor")),
-            ACPJson.decodeFromString(V2StatusAuthResponse.serializer(), """{"state":"_vendor","accounts":null}"""),
+            AuthStatusResponse(AuthState.Other("_vendor")),
+            ACPJson.decodeFromString(method.responseSerializer, """{"state":"_vendor","accounts":null}"""),
         )
-        assertFailsWith<SerializationException> { ACPJson.decodeFromString(V2StatusAuthResponse.serializer(), "{}") }
-        assertEquals("auth/status", AcpMethod.AgentMethods.V2.AuthStatus.methodName.name)
+        assertFailsWith<SerializationException> { ACPJson.decodeFromString(method.responseSerializer, "{}") }
+        assertEquals("auth/status", method.methodName.name)
     }
 
     @Test
@@ -138,7 +139,7 @@ class AuthStatusSerializationTest {
     @Test
     fun `malformed metadata on requests and capabilities decodes as null`() {
         assertEquals(AuthStatusRequest(), ACPJson.decodeFromString(AuthStatusRequest.serializer(), """{"_meta":true}"""))
-        assertEquals(V2StatusAuthRequest(), ACPJson.decodeFromString(V2StatusAuthRequest.serializer(), """{"_meta":[1]}"""))
+        assertEquals(AuthStatusRequest(), ACPJson.decodeFromString(AuthStatusRequest.serializer(), """{"_meta":[1]}"""))
         assertEquals(
             AgentAuthCapabilities(status = AuthStatusCapabilities()),
             ACPJson.decodeFromString(AgentAuthCapabilities.serializer(), """{"status":{"_meta":true},"_meta":"bad"}"""),

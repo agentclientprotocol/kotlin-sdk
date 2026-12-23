@@ -27,9 +27,9 @@ import com.agentclientprotocol.model.AuthAccount
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.AuthState
 import com.agentclientprotocol.model.AuthStatusCapabilities
+import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.AuthStatusUpdateNotification
 import com.agentclientprotocol.model.v2.AgentAuthCapabilities as V2AgentAuthCapabilities
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.protocol.JsonRpcCall
 import com.agentclientprotocol.protocol.JsonRpcException
@@ -1530,9 +1530,9 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
                 client: V2ClientOperations,
             ): V2AgentSession = EchoV2Session(SessionId("v2-1"))
 
-            override suspend fun authStatus(_meta: JsonElement?): V2StatusAuthResponse {
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 receivedMeta = _meta
-                return V2StatusAuthResponse(AuthState.Unauthenticated)
+                return AuthStatusResponse(AuthState.Unauthenticated)
             }
         })
         val client = V2Client(clientProtocol)
@@ -1540,7 +1540,7 @@ abstract class V2ClientTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         assertEquals(AuthStatusCapabilities(), agentInfo.capabilities.auth?.status)
         assertTrue(agentInfo.authMethods.isEmpty())
 
-        assertEquals(V2StatusAuthResponse(AuthState.Unauthenticated), client.authStatus(requestMeta))
+        assertEquals(AuthStatusResponse(AuthState.Unauthenticated), client.authStatus(requestMeta))
         assertEquals(requestMeta, receivedMeta)
         AcpMethod.ClientMethods.V2.AuthStatusUpdate(agentProtocol, AuthStatusUpdateNotification(AuthState.Authenticated, accounts))
         assertEquals(AuthStatusUpdateNotification(AuthState.Authenticated, accounts), receivedUpdate.await())

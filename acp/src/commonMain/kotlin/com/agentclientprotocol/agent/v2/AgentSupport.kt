@@ -2,6 +2,7 @@ package com.agentclientprotocol.agent.v2
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CloseSessionResponse
@@ -18,7 +19,6 @@ import com.agentclientprotocol.model.v2.SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.SetProviderResponse
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.jsonRpcMethodNotFound
 import kotlinx.serialization.json.JsonElement
@@ -82,7 +82,7 @@ public interface AgentSupport {
      * @return the current authentication status
      */
     @UnstableApi
-    public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse =
+    public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
 
     /**

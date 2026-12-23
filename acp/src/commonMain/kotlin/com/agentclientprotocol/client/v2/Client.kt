@@ -5,6 +5,8 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthStatusRequest
+import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.QuotaStatusRequest
 import com.agentclientprotocol.model.QuotaStatusResponse
@@ -39,8 +41,6 @@ import com.agentclientprotocol.model.v2.SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetProviderRequest
 import com.agentclientprotocol.model.v2.SetProviderResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
@@ -482,9 +482,11 @@ public class Client(
      * Requires a completed [initialize] call and an advertised `capabilities.auth.status`.
      * This query is independent of [AgentInfo.authMethods] and needs no session.
      * Unadvertised calls fail locally without sending a request.
+     * Register a handler for [AcpMethod.ClientMethods.V2.AuthStatusUpdate] on [protocol] before [initialize] to
+     * follow later changes. Agents may send updates as soon as initialization completes.
      */
     @UnstableApi
-    public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse {
+    public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse {
         val method = AcpMethod.AgentMethods.V2.AuthStatus
         if (!_agentInfo.isCompleted) {
             acpFail("Cannot call ${method.methodName.name} before initialization completes")
@@ -492,7 +494,7 @@ public class Client(
         if (_agentInfo.await().capabilities.auth?.status == null) {
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
-        return method(protocol, StatusAuthRequest(_meta))
+        return method(protocol, AuthStatusRequest(_meta))
     }
 
     /**
