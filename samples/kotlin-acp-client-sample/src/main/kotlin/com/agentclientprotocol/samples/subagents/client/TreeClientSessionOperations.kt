@@ -24,12 +24,13 @@ import kotlinx.serialization.json.JsonElement
  * - 8. the history that `session/load` replays, before [SessionEvent.Setup];
  * - 11. the replayed subagents of each session, shown at its `Setup`.
  *
- * @property sessionId the id of the session these operations serve
+ * @property view shows the operations' events
+ * @property user answers permission requests
  */
 internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
-    protected val sessionId: SessionId,
     protected val view: ClientTranscript,
     private val user: ScriptedUser,
+    private val fallbackSessionId: SessionId? = null,
 ) : ClientSessionOperations, SubagentOperations {
     /**
      * Whether this stream's `Setup` was delivered. Only `notify` reads and writes it, and the calls of one stream come
@@ -41,6 +42,12 @@ internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
      * The session of the current call, read from its coroutine context.
      */
     protected abstract suspend fun session(): S
+
+    /**
+     * The id of the session these operations serve. Before a `session/load` replay the root session does not exist
+     * yet, so the root operations get it from the opening call instead.
+     */
+    private suspend fun sessionId(): SessionId = fallbackSessionId ?: session().sessionId
 
     /**
      * Shows the [SessionEvent.Setup] of [session].
@@ -102,8 +109,8 @@ internal abstract class TreeClientSessionOperations<S : BaseClientSession>(
      * root's `ClientSession` doesn't exist yet, so the context has no root session, and the `capabilities` and `state`
      * of a replayed subagent are held back and then dropped. So show the update itself.
      */
-    private fun showHistory(update: SessionUpdate) {
-        view.show(sessionId, "history: ${update.describe()}", update)
+    private suspend fun showHistory(update: SessionUpdate) {
+        view.show(sessionId(), "history: ${update.describe()}", update)
     }
 
     private fun showUpdate(parent: BaseClientSession, update: SessionUpdate) {

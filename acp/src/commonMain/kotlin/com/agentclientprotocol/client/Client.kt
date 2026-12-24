@@ -517,8 +517,47 @@ public class Client(
      *   this client. The client then sends nothing for that id, so it doesn't close the agent's new session: a
      *   `session/close` with that id could close the session the client already holds.
      */
+    @Deprecated(
+        message = "Use the newSession overload that takes ClientSessionOperations instead. Will be removed.",
+        level = DeprecationLevel.WARNING,
+    )
     public suspend fun newSession(sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         return openSession(sessionParameters, knownId = null, sessionIdOf = NewSessionResponse::sessionId, factory = operationsFactory) { onResponse ->
+            protocol.sendRequest(
+                AcpMethod.AgentMethods.V1.SessionNew,
+                NewSessionRequest(
+                    cwd = sessionParameters.cwd,
+                    mcpServers = sessionParameters.mcpServers,
+                    additionalDirectories = sessionParameters.additionalDirectories,
+                    configOptions = sessionParameters.configOptions,
+                    _meta = sessionParameters._meta,
+                ),
+                onResponse,
+            )
+        }
+    }
+
+    /**
+     * Creates a new session with specified [sessionParameters], and delivers its updates to [operations].
+     *
+     * The updates that arrive before the answer are buffered and delivered to [operations] in order after it,
+     * followed by [SessionEvent.Setup]. The setup marker carries the [NewSessionResponse]. Later updates arrive as
+     * they come.
+     *
+     * The call fails when the agent answers with an error, the caller is cancelled, or `notify` throws before the
+     * call returns. A failed call releases the session id, and the updates that [operations] did not receive yet,
+     * and all later ones, then go to [globalSessionUpdateHandler].
+     *
+     * @param sessionParameters parameters for creating a new session
+     * @param operations the operations of the new session, which must also implement the interfaces of the extra
+     * capabilities the client declares, like file system or terminal support
+     * @return a [ClientSession] instance for the new session
+     * @throws IllegalStateException if the agent answers with the id of a session that is open or being opened in
+     *   this client. The client then sends nothing for that id, so it doesn't close the agent's new session: a
+     *   `session/close` with that id could close the session the client already holds.
+     */
+    public suspend fun newSession(sessionParameters: SessionCreationParameters, operations: ClientSessionOperations): ClientSession {
+        return openSession(sessionParameters, knownId = null, sessionIdOf = NewSessionResponse::sessionId, providedOperations = operations) { onResponse ->
             protocol.sendRequest(
                 AcpMethod.AgentMethods.V1.SessionNew,
                 NewSessionRequest(
@@ -550,6 +589,10 @@ public class Client(
      * @throws IllegalStateException before the request, if [sessionId] is open or being opened in this client. To
      *   load an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
+    @Deprecated(
+        message = "Use the loadSession overload that takes ClientSessionOperations instead. Will be removed.",
+        level = DeprecationLevel.WARNING,
+    )
     public suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         val knownId = KnownSessionId(sessionId, replayRequested = true)
         return openSession(sessionParameters, knownId, sessionIdOf = { sessionId }, factory = operationsFactory) { onResponse ->
@@ -659,8 +702,52 @@ public class Client(
      *   `session/close` with that id could close the session the client already holds.
      */
     @UnstableApi
+    @Deprecated(
+        message = "Use the forkSession overload that takes ClientSessionOperations instead. Will be removed.",
+        level = DeprecationLevel.WARNING,
+    )
     public suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         return openSession(sessionParameters, knownId = null, sessionIdOf = ForkSessionResponse::sessionId, factory = operationsFactory) { onResponse ->
+            protocol.sendRequest(
+                AcpMethod.AgentMethods.V1.SessionFork,
+                ForkSessionRequest(
+                    sessionId = sessionId,
+                    cwd = sessionParameters.cwd,
+                    mcpServers = sessionParameters.mcpServers,
+                    additionalDirectories = sessionParameters.additionalDirectories,
+                    configOptions = sessionParameters.configOptions,
+                    _meta = sessionParameters._meta,
+                ),
+                onResponse,
+            )
+        }
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * This capability is not part of the spec yet, and may be removed or changed at any point.
+     *
+     * Forks an existing session, creating a new session based on the existing session's context, and delivers its
+     * updates to [operations].
+     *
+     * The updates that arrive before the answer are buffered and delivered to [operations] in order after it,
+     * followed by [SessionEvent.Setup]. The setup marker carries the [ForkSessionResponse]. Later updates arrive as
+     * they come. The failure behavior is the same as for the [newSession] overload with a [ClientSessionOperations]
+     * argument.
+     *
+     * @param sessionId the id of the session to fork
+     * @param sessionParameters parameters for the forked session
+     * @param operations the operations of the forked session, which must also implement the interfaces of the extra
+     * capabilities the client declares, like file system or terminal support
+     * @return a [ClientSession] instance for the forked session
+     * @throws IllegalStateException if the agent answers with the id of a session that is open or being opened in
+     *   this client. The client then sends nothing for that id, so it doesn't close the agent's new session: a
+     *   `session/close` with that id could close the session the client already holds.
+     */
+    @UnstableApi
+    public suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operations: ClientSessionOperations): ClientSession {
+        return openSession(sessionParameters, knownId = null, sessionIdOf = ForkSessionResponse::sessionId, providedOperations = operations) { onResponse ->
             protocol.sendRequest(
                 AcpMethod.AgentMethods.V1.SessionFork,
                 ForkSessionRequest(
@@ -700,6 +787,10 @@ public class Client(
      *   resume an open session again, close or forget it first, see [ClientSession.close] and [ClientSession.forget].
      */
     @UnstableApi
+    @Deprecated(
+        message = "Use the resumeSession overload that takes ClientSessionOperations instead. Will be removed.",
+        level = DeprecationLevel.WARNING,
+    )
     public suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters, operationsFactory: ClientOperationsFactory): ClientSession {
         val knownId = KnownSessionId(sessionId, replayRequested = false)
         return openSession(sessionParameters, knownId, sessionIdOf = { sessionId }, factory = operationsFactory) { onResponse ->
@@ -787,8 +878,10 @@ public class Client(
      *
      * With [knownId], for `session/load` and `session/resume`, the holder is claimed before the request, so another
      * opening of the id fails before it sends its own. Otherwise the hook claims the id that [sessionIdOf] reads from
-     * the answer. Exactly one of [earlyOperations] and [factory] is set: [earlyOperations], which need [knownId], get
-     * the updates as they arrive; [factory] creates the operations after the answer, and the updates wait for them.
+     * the answer. Exactly one of [earlyOperations], [providedOperations] and [factory] is set: [earlyOperations],
+     * which need [knownId], get the updates as they arrive; [providedOperations] and [factory] get them after the
+     * answer, and the updates wait for them. A [providedOperations] object is given by the caller; [factory] creates
+     * it after the answer.
      *
      * A failure, cancellation included, fails the claimed holder when the opening call ends.
      */
@@ -797,6 +890,7 @@ public class Client(
         knownId: KnownSessionId?,
         sessionIdOf: (R) -> SessionId,
         earlyOperations: ClientSessionOperations? = null,
+        providedOperations: ClientSessionOperations? = null,
         factory: ClientOperationsFactory? = null,
         request: suspend (onResponse: (R) -> Unit) -> R,
     ): ClientSession {
@@ -820,7 +914,7 @@ public class Client(
                 // A normal return means the hook has run.
                 val sessionHolder = sessions.claimedRootOrNull(call, sessionId) ?: error("Session $sessionId is already open or being opened")
 
-                val operations = earlyOperations ?: callApp("createClientOperations") {
+                val operations = earlyOperations ?: providedOperations ?: callApp("createClientOperations") {
                     checkNotNull(factory).createClientOperations(sessionId, sessionResponse)
                 }
                 val session = createClientSession(sessionHolder, sessionId, sessionParameters, operations, sessionResponse)

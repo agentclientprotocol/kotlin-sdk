@@ -73,7 +73,7 @@ suspend fun runSubagentsClient(
         view.show(null, "initialized ACP v${agentInfo.protocolVersion} with $agentName, subagents $declared")
 
         val parameters = SessionCreationParameters("/work/project", emptyList())
-        val session = client.newSession(parameters) { id, _ -> RootClientSessionOperations(id, view, user) }
+        val session = client.newSession(parameters, RootClientSessionOperations(view, user))
         runTurn(session, view, "Review, clean up and test the change")
         runTurn(session, view, "Ask the $NATIVE_AGENT_REQUEST to plan the release")
 
@@ -109,7 +109,7 @@ suspend fun runSubagentsClient(
          * subagents.
          */
         view.show(session.sessionId, LOADING)
-        val loadedOperations = RootClientSessionOperations(session.sessionId, view, user)
+        val loadedOperations = RootClientSessionOperations(view, user, session.sessionId)
         val loaded = client.loadSession(session.sessionId, parameters, loadedOperations)
 
         /*
