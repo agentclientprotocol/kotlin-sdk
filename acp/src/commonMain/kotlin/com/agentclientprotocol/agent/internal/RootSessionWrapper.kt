@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
@@ -93,13 +95,15 @@ internal class RootSessionWrapper(
                     }
                 } catch (e: CancellationException) {
                     /*
-                     * FIXME: a CancellationException that the app's own flow throws, such as an uncaught
-                     *  `withTimeout`, is treated as a client cancel: rethrowing it cancels `promptJob`, so the turn
-                     *  answers `cancelled` and the real failure is lost.
-                     *
-                     *  See https://github.com/agentclientprotocol/kotlin-sdk/issues/166.
+                     * A CancellationException from the app's own flow (for example an uncaught `withTimeout`) is a
+                     * failure, not a cancel: `promptJob` is still active. Wrap it in a non-cancellation exception,
+                     * because Protocol maps a thrown CancellationException to `-32800 Cancelled`.
                      */
-                    throw e
+                    if (currentCoroutineContext().isActive) {
+                        failure = IllegalStateException("Prompt flow threw CancellationException", e)
+                    } else {
+                        throw e
+                    }
                 } catch (e: Throwable) {
                     failure = e
                 }

@@ -513,6 +513,125 @@ class PromptReceiptTest {
         }
     }
 
+    @Test
+    fun `an app cancellation before insertion fails the prompt with an error`() {
+        val session = Session { number ->
+            if (number == 1) {
+                flow<UpdateWithMeta> {
+                    throw CancellationException("app timeout")
+                }
+            } else {
+                acceptedTurn()
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val error = transport.nextError()
+            assertEquals(JsonRpcErrorCode.INTERNAL_ERROR.code, error.code)
+            assertEquals("Prompt flow threw CancellationException", error.message)
+            transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
+    fun `an app cancellation before insertion after a client cancel answers cancelled`() {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val session = object : Session({ number ->
+            if (number > 1) {
+                acceptedTurn()
+            } else {
+                flow {
+                    started.complete(Unit)
+                    cancelled.await()
+                    throw CancellationException("app aborted")
+                }
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelled.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            withTimeout(5.seconds) { started.await() }
+            transport.receive(TransportFrame.Single(JsonRpcNotification(
+                AcpMethod.AgentMethods.V2.SessionCancel.methodName,
+                ACPJson.encodeToJsonElement(CancelSessionNotification(sessionId)),
+            )))
+            assertEquals(JsonRpcErrorCode.CANCELLED.code, transport.nextError().code)
+            transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
+    fun `an app cancellation after insertion reports error idle`() {
+        val session = Session { number ->
+            if (number > 1) {
+                acceptedTurn()
+            } else {
+                flow {
+                    emit(userMessage())
+                    emit(running())
+                    throw CancellationException("app timeout")
+                }
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (receipt, updates) = transport.nextTurn(updates = 3)
+            assertEquals(messageId, receipt)
+            assertEquals(
+                listOf(
+                    userMessage(),
+                    running(),
+                    SessionUpdate.StateUpdate(
+                        StateUpdate.Idle(
+                            stopReason = StopReason.Error,
+                            error = JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, "Prompt flow threw CancellationException"),
+                        ),
+                    ),
+                ),
+                updates,
+            )
+            transport.assertAcceptsPrompt()
+        }
+    }
+
+    @Test
+    fun `an app cancellation after insertion after a client cancel ends idle as cancelled`() {
+        val cancelled = CompletableDeferred<Unit>()
+        val session = object : Session({ number ->
+            if (number > 1) {
+                acceptedTurn()
+            } else {
+                flow {
+                    emit(userMessage())
+                    emit(running())
+                    cancelled.await()
+                    throw CancellationException("app aborted")
+                }
+            }
+        }) {
+            override suspend fun cancel() {
+                cancelled.complete(Unit)
+            }
+        }
+        test(session) { transport, _ ->
+            transport.receive(transport.prompt())
+            val (receipt, updates) = transport.nextTurn(updates = 2)
+            assertEquals(messageId, receipt)
+            assertEquals(listOf(userMessage(), running()), updates)
+
+            transport.receive(TransportFrame.Single(JsonRpcNotification(
+                AcpMethod.AgentMethods.V2.SessionCancel.methodName,
+                ACPJson.encodeToJsonElement(CancelSessionNotification(sessionId)),
+            )))
+            assertEquals(idle(StopReason.Cancelled), transport.nextUpdate())
+            transport.assertAcceptsPrompt()
+        }
+    }
+
     /**
      * A session whose turns come from [turn], called with the 1-based number of each turn.
      */
