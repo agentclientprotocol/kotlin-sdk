@@ -6,12 +6,13 @@ import io.ktor.server.application.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.utils.io.*
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 
 /**
- * Binds ACP [Protocol] to a route on [path] via websocket connection.
+ * Binds an ACP [Protocol] to a WebSocket route at [path].
  *
- * When [block] exits the websocket connection is closed.
+ * Use [block] to configure and start the protocol. After [block] returns, the handler
+ * waits for the transport to finish closing, whether the peer or the protocol closes it.
  */
 @KtorDsl
 public fun Route.acpProtocolOnServerWebSocket(path: String = ACP_PATH, protocolOptions: ProtocolOptions, block: suspend (Protocol) -> Unit) {
@@ -19,14 +20,15 @@ public fun Route.acpProtocolOnServerWebSocket(path: String = ACP_PATH, protocolO
         val webSocketTransport = WebSocketTransport(parentScope = this, wss = this)
         val protocol = Protocol(parentScope = this, transport = webSocketTransport, options = protocolOptions)
         block(protocol)
-        awaitCancellation()
+        webSocketTransport.state.first { it == Transport.State.CLOSED }
     }
 }
 
 /**
- * Binds ACP [Protocol] to a route on [path] via websocket connection.
+ * Binds an ACP [Protocol] to a WebSocket route at [path], optionally wrapped by [withAuth].
  *
- * When [block] exits the websocket connection is closed.
+ * Use [block] to configure and start the protocol. After [block] returns, the handler
+ * waits for the transport to finish closing, whether the peer or the protocol closes it.
  */
 @KtorDsl
 public fun Application.acpProtocolOnServerWebSocket(path: String = ACP_PATH, protocolOptions: ProtocolOptions, withAuth: (Route.(Route.() -> Unit) -> Unit)?, block: suspend (Protocol) -> Unit) {

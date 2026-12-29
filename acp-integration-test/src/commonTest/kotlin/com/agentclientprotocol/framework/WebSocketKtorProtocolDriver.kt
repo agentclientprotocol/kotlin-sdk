@@ -8,7 +8,6 @@ import io.ktor.server.testing.*
 import io.ktor.server.websocket.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 
 class WebSocketKtorProtocolDriver : ProtocolDriver {
@@ -20,7 +19,6 @@ class WebSocketKtorProtocolDriver : ProtocolDriver {
             routing {
                 acpProtocolOnServerWebSocket("acp", ProtocolOptions(protocolDebugName = "agent protocol")) { protocol ->
                     agentProtocolDeferred.complete(protocol)
-                    awaitCancellation()
                 }
             }
 
