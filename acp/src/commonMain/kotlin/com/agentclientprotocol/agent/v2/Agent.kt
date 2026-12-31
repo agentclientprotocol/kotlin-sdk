@@ -134,13 +134,20 @@ public class Agent(
              * job would delay the reply until the turn ends, so RequestOutcome owns the turn instead.
              */
             val turnScope = CoroutineScope(currentCoroutineContext().minusKey(Job))
+            /*
+             * The slot is freed once per turn: as its terminal idle update goes out, since a client may send its
+             * next prompt the moment it reads that update, or else when the turn's job ends. Freed only once, a
+             * turn ending after its idle can never free the slot of the turn that followed it.
+             */
+            val freed = atomic(false)
+            val freeSlot = { if (freed.compareAndSet(expect = false, update = true)) _activePrompt.value = false }
             val turn = turnScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                runTurn(protocol, content, _meta, insertedMessageId, checkNotNull(currentCoroutineContext()[Job]))
+                runTurn(protocol, content, _meta, insertedMessageId, checkNotNull(currentCoroutineContext()[Job]), freeSlot)
             }
             _turn.value = ActiveTurn(turn, cancelRequested = false)
             turn.invokeOnCompletion {
                 _turn.update { activeTurn -> if (activeTurn?.job === turn) null else activeTurn }
-                _activePrompt.value = false
+                freeSlot()
             }
 
             try {
@@ -169,6 +176,7 @@ public class Agent(
             _meta: JsonElement?,
             insertedMessageId: CompletableDeferred<MessageId>,
             turn: Job,
+            freeSlot: () -> Unit,
         ) {
             /*
             A turn ends at its idle update, so track whether one has gone out: the branches below owe the
@@ -178,6 +186,8 @@ public class Agent(
             var terminalIdleSent = false
 
             fun sendSessionUpdate(update: SessionUpdate, meta: JsonElement? = null) {
+                // The turn is over at its idle update, so the next prompt is free to start once the client reads it.
+                if (update is SessionUpdate.StateUpdate && update.state is StateUpdate.Idle) freeSlot()
                 AcpMethod.ClientMethods.V2.SessionUpdate(
                     protocol,
                     UpdateSessionNotification(session.sessionId, update, meta)
