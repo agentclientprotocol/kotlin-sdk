@@ -25,7 +25,7 @@ import com.agentclientprotocol.model.v2.StopReason
 /**
  * Converts this v2 stop reason to its v1 equivalent.
  *
- * @throws ProtocolConversionException if this is an [StopReason.Unknown] value,
+ * @throws ProtocolConversionException if this is [StopReason.Error] or a [StopReason.Unknown] value,
  * which cannot be represented in v1 without data loss
  */
 @UnstableApi
@@ -35,6 +35,7 @@ public fun StopReason.toV1(): V1StopReason = when (this) {
     StopReason.MaxTurnRequests -> V1StopReason.MAX_TURN_REQUESTS
     StopReason.Refusal -> V1StopReason.REFUSAL
     StopReason.Cancelled -> V1StopReason.CANCELLED
+    StopReason.Error -> throw unknownV2EnumVariant("StopReason", value)
     is StopReason.Unknown -> throw unknownV2EnumVariant("StopReason", value)
 }
 

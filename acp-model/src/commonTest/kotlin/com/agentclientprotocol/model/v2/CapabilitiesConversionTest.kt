@@ -2,22 +2,30 @@
 
 package com.agentclientprotocol.model.v2
 
+import com.agentclientprotocol.model.AuthStatusCapabilities
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.BooleanConfigOptionCapabilities
+import com.agentclientprotocol.model.ClientSessionCapabilities
 import com.agentclientprotocol.model.ElicitationCapabilities
 import com.agentclientprotocol.model.FileSystemCapability
 import com.agentclientprotocol.model.Implementation
 import com.agentclientprotocol.model.LogoutCapabilities
 import com.agentclientprotocol.model.PlanCapabilities
+import com.agentclientprotocol.model.QuotaCapabilities
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
 import com.agentclientprotocol.model.SessionCloseCapabilities
+import com.agentclientprotocol.model.SessionConfigOptionsCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.SessionResumeCapabilities
+import com.agentclientprotocol.model.SubagentCapabilities
 import com.agentclientprotocol.model.v2.conversion.ProtocolConversionException
 import com.agentclientprotocol.model.v2.conversion.fromV1
 import com.agentclientprotocol.model.v2.conversion.toV1
 import com.agentclientprotocol.model.v2.conversion.toV1Parts
 import com.agentclientprotocol.model.v2.conversion.toV2
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
@@ -147,6 +155,27 @@ class CapabilitiesConversionTest {
     }
 
     @Test
+    fun `session options capability round trips between v1 and v2 with meta`() {
+        val meta = buildJsonObject { put("k", JsonPrimitive("v")) }
+        val v2 = baselineV2AgentCapabilities().session!!.copy(
+            options = SessionOptionsCapabilities(_meta = meta),
+        )
+
+        val parts = v2.toV1Parts()
+        val roundTripped = SessionCapabilities.fromV1(
+            sessionCapabilities = parts.sessionCapabilities,
+            promptCapabilities = parts.promptCapabilities,
+            loadSession = parts.loadSession,
+            mcpCapabilities = parts.mcpCapabilities,
+        )
+
+        assertEquals(SessionOptionsCapabilities(_meta = meta), parts.sessionCapabilities.options)
+        assertEquals(v2, roundTripped)
+        assertNull(baselineV2AgentCapabilities().toV1().sessionCapabilities.options)
+        assertNull(baselineV1AgentCapabilities().toV2().session!!.options)
+    }
+
+    @Test
     fun `v1 capabilities below the v2 session baseline have no v2 form`() {
         val baseline = baselineV1SessionCapabilities()
 
@@ -210,7 +239,7 @@ class CapabilitiesConversionTest {
         assertNull(baselineV1.toV2().auth)
         assertNull(baselineV2.toV1().auth.status)
 
-        for (status in listOf(false, true)) {
+        for (status in listOf(AuthStatusCapabilities(), AuthStatusCapabilities(_meta = JsonObject(mapOf("k" to JsonPrimitive("v")))))) {
             val v1 = baselineV1.copy(auth = V1AgentAuthCapabilities(status = status))
             val v2 = baselineV2.copy(auth = AgentAuthCapabilities(status = status))
             assertEquals(v2, v1.toV2())
@@ -224,12 +253,12 @@ class CapabilitiesConversionTest {
     fun `auth status is independent of auth methods when converting initialization`() {
         val info = Implementation(name = "acme-agent", version = "2.0.0")
         val authMethod = AuthMethod.Agent(methodId = AuthMethodId("oauth"), name = "OAuth")
-        for (status in listOf(false, true)) {
+        for (status in listOf(null, AuthStatusCapabilities())) {
             for (methods in listOf(emptyList(), listOf(authMethod))) {
                 val v2 = InitializeResponse(
                     protocolVersion = 1,
                     info = info,
-                    capabilities = baselineV2AgentCapabilities().copy(auth = AgentAuthCapabilities(status = status)),
+                    capabilities = baselineV2AgentCapabilities().copy(auth = status?.let { AgentAuthCapabilities(status = it) }),
                     authMethods = methods,
                 )
                 val v1 = v2.toV1()
@@ -249,14 +278,29 @@ class CapabilitiesConversionTest {
         assertEquals("v1 AgentAuthCapabilities.logout cannot be represented in v2", exception.message)
     }
 
+    @Test
+    fun `quota capabilities round trip between v1 and v2 with meta`() {
+        val meta = kotlinx.serialization.json.buildJsonObject { put("k", kotlinx.serialization.json.JsonPrimitive("v")) }
+        val v1 = baselineV1AgentCapabilities().copy(quota = QuotaCapabilities(_meta = meta))
+        val v2 = baselineV2AgentCapabilities().copy(quota = QuotaCapabilities(_meta = meta))
+
+        assertEquals(v2, v1.toV2())
+        assertEquals(v1, v2.toV1())
+        assertEquals(v1, v1.toV2().toV1())
+    }
+
     // Client capabilities
 
+    private val v1BooleanSession = ClientSessionCapabilities(
+        configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+    )
+
     @Test
-    fun `the v2 client surface drops everything but elicitation`() {
+    fun `the v2 client preserves elicitation and advertises v1 boolean options`() {
         val v2 = ClientCapabilities(elicitation = ElicitationCapabilities())
 
         assertEquals(
-            V1ClientCapabilities(fs = null, terminal = false, elicitation = ElicitationCapabilities()),
+            V1ClientCapabilities(fs = null, terminal = false, elicitation = ElicitationCapabilities(), session = v1BooleanSession),
             v2.toV1(),
         )
         assertEquals(v2, v2.toV1().toV2())
@@ -285,6 +329,25 @@ class CapabilitiesConversionTest {
     }
 
     @Test
+    fun `the v1 client subagents capability does not convert to v2`() {
+        assertEquals(
+            "v1 ClientCapabilities.subagents cannot be represented in v2",
+            assertFailsWith<ProtocolConversionException> {
+                V1ClientCapabilities(subagents = SubagentCapabilities()).toV2()
+            }.message,
+        )
+        assertFailsWith<ProtocolConversionException> {
+            V1InitializeRequest(
+                protocolVersion = 1,
+                clientCapabilities = V1ClientCapabilities(subagents = SubagentCapabilities()),
+                clientInfo = Implementation(name = "client", version = "1.0.0"),
+            ).toV2()
+        }
+
+        assertEquals(ClientCapabilities(), V1ClientCapabilities(subagents = null).toV2())
+    }
+
+    @Test
     fun `an fs object that advertises nothing is treated as absent`() {
         assertEquals(ClientCapabilities(), V1ClientCapabilities(fs = FileSystemCapability()).toV2())
     }
@@ -310,7 +373,11 @@ class CapabilitiesConversionTest {
     fun `initialize request renames capabilities and requires info`() {
         val info = Implementation(name = "zed", version = "1.0.0")
         val v2 = InitializeRequest(protocolVersion = 1, info = info)
-        val v1 = V1InitializeRequest(protocolVersion = 1, clientCapabilities = V1ClientCapabilities(), clientInfo = info)
+        val v1 = V1InitializeRequest(
+            protocolVersion = 1,
+            clientCapabilities = V1ClientCapabilities(session = v1BooleanSession),
+            clientInfo = info,
+        )
 
         assertEquals(v1, v2.toV1())
         assertEquals(v2, v1.toV2())

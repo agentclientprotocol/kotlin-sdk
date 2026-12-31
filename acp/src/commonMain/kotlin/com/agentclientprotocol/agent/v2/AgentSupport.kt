@@ -2,6 +2,8 @@ package com.agentclientprotocol.agent.v2
 
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthStatusResponse
+import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CloseSessionResponse
 import com.agentclientprotocol.model.v2.DeleteSessionResponse
@@ -13,9 +15,10 @@ import com.agentclientprotocol.model.v2.LoginAuthResponse
 import com.agentclientprotocol.model.v2.LogoutAuthResponse
 import com.agentclientprotocol.model.v2.ProviderId
 import com.agentclientprotocol.model.v2.ReplayFrom
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.SetProviderResponse
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.jsonRpcMethodNotFound
 import kotlinx.serialization.json.JsonElement
@@ -50,6 +53,7 @@ public interface AgentSupport {
      *
      * The returned session owns its [AgentSession.sessionId]; the SDK only registers it. [client] is how
      * the session talks back to the client mid-turn — asking for permission, and later eliciting input.
+     * Initial values follow [SessionCreationParameters].
      */
     public suspend fun createSession(
         parameters: SessionCreationParameters,
@@ -71,14 +75,27 @@ public interface AgentSupport {
         notAdvertised("auth/logout", "authMethods in the initialize response")
 
     /**
-     * Reports whether credentials are configured, without validating them or creating a session.
+     * Reports the authentication state and configured accounts, without validating credentials, changing state or
+     * creating a session. Must not fail as requiring authentication.
      *
      * @param _meta optional request metadata
-     * @return the current authentication state
+     * @return the current authentication status
      */
     @UnstableApi
-    public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse =
+    public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
+
+    /**
+     * **UNSTABLE**
+     *
+     * Reports the agent's current quota snapshot across all pools and meters.
+     *
+     * @param _meta optional request metadata
+     * @return the current quota snapshot
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse =
+        jsonRpcMethodNotFound("quota/status is not implemented by this agent")
 
     /**
      * Handles `session/list`, one page at a time.
@@ -96,6 +113,8 @@ public interface AgentSupport {
 
     /**
      * Handles `session/resume`: brings back an existing session so it can be prompted again.
+     *
+     * Initial values follow [SessionCreationParameters].
      *
      * v2 has no `session/load`. [replayFrom] says how much history the client wants replayed; `null` means
      * none. Replay by sending each update with [ClientOperations.notify] before returning: the response goes
@@ -129,6 +148,7 @@ public interface AgentSupport {
      * Handles `session/fork`: start a new session from an existing one's history.
      *
      * The returned session owns the **new** id; the one in the request is what is being forked from.
+     * Initial values follow [SessionCreationParameters].
      */
     public suspend fun forkSession(
         sessionId: SessionId,
@@ -173,6 +193,18 @@ public interface AgentSupport {
      */
     public suspend fun closeSession(sessionId: SessionId, _meta: JsonElement? = null): CloseSessionResponse =
         notAdvertised("session/close", "AgentCapabilities.session")
+
+    /**
+     * Handles `session/options`: reports the config options and advisory commands a session would
+     * start with, without creating, resuming, or modifying a session, sending `session/update`
+     * notifications, or adding an entry to `session/list`.
+     *
+     * When [SessionOptionsRequest.sessionId] is non-null and unknown, throw
+     * `JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, ...)` (`-32002`).
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse =
+        notAdvertised("session/options", "SessionCapabilities.options")
 
     /**
      * Handles `session/delete`: drop the session from what [listSessions] reports.

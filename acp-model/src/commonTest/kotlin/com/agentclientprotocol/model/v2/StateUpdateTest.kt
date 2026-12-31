@@ -5,7 +5,10 @@ package com.agentclientprotocol.model.v2
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.Usage
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -51,11 +54,48 @@ class StateUpdateTest {
     }
 
     @Test
+    fun `idle carries optional error details with error stop reason`() {
+        val idle = StateUpdate.Idle(
+            stopReason = StopReason.Error,
+            error = JsonRpcError(
+                code = -32003,
+                message = "Quota exceeded",
+                data = buildJsonObject { put("poolId", "credits") },
+            ),
+        )
+        val json =
+            """{"state":"idle","stopReason":"error",""" +
+                """"error":{"code":-32003,"message":"Quota exceeded","data":{"poolId":"credits"}}}"""
+
+        assertEquals(idle, decode(json))
+        assertEquals(json, encode(idle))
+    }
+
+    @Test
+    fun `malformed idle error details do not discard the idle state`() {
+        assertEquals(
+            StateUpdate.Idle(stopReason = StopReason.Error),
+            decode("""{"state":"idle","stopReason":"error","error":42}"""),
+        )
+        assertEquals(
+            StateUpdate.Idle(stopReason = StopReason.Error),
+            decode("""{"state":"idle","stopReason":"error","error":{"code":"bad","message":false}}"""),
+        )
+    }
+
+    @Test
     fun `idle preserves an unknown stop reason`() {
         val decoded = decode("""{"state":"idle","stopReason":"_vendor_stop"}""")
 
         assertIs<StateUpdate.Idle>(decoded)
         assertEquals(StopReason.Unknown("_vendor_stop"), decoded.stopReason)
+    }
+
+    @Test
+    fun `idle rejects a non-string stop reason`() {
+        assertFailsWith<SerializationException> {
+            decode("""{"state":"idle","stopReason":5}""")
+        }
     }
 
     // Open union behaviour

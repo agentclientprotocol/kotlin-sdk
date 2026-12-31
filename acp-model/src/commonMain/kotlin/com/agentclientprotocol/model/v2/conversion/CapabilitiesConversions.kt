@@ -3,8 +3,11 @@
 package com.agentclientprotocol.model.v2.conversion
 
 import com.agentclientprotocol.annotations.UnstableApi
+import com.agentclientprotocol.model.BooleanConfigOptionCapabilities
+import com.agentclientprotocol.model.ClientSessionCapabilities
 import com.agentclientprotocol.model.FileSystemCapability
 import com.agentclientprotocol.model.SessionCloseCapabilities
+import com.agentclientprotocol.model.SessionConfigOptionsCapabilities
 import com.agentclientprotocol.model.SessionDeleteCapabilities
 import com.agentclientprotocol.model.SessionListCapabilities
 import com.agentclientprotocol.model.SessionResumeCapabilities
@@ -150,6 +153,7 @@ public fun SessionCapabilities.toV1Parts(): V1SessionCapabilityParts {
             delete = delete?.let { SessionDeleteCapabilities(_meta = it._meta) },
             close = SessionCloseCapabilities(),
             additionalDirectories = additionalDirectories,
+            options = options,
             _meta = _meta,
         ),
         promptCapabilities = (prompt ?: PromptCapabilities()).toV1(),
@@ -193,6 +197,7 @@ public fun SessionCapabilities.Companion.fromV1(
         delete = sessionCapabilities.delete?.let { V2SessionDeleteCapabilities(_meta = it._meta) },
         additionalDirectories = sessionCapabilities.additionalDirectories,
         fork = sessionCapabilities.fork,
+        options = sessionCapabilities.options,
         _meta = sessionCapabilities._meta,
     )
 }
@@ -263,6 +268,7 @@ public fun AgentCapabilities.toV1(): V1AgentCapabilities {
         nes = nes,
         positionEncoding = positionEncoding,
         providers = providers,
+        quota = quota,
         _meta = _meta,
     )
 }
@@ -288,6 +294,7 @@ public fun V1AgentCapabilities.toV2(): AgentCapabilities = AgentCapabilities(
     providers = providers,
     nes = nes,
     positionEncoding = positionEncoding,
+    quota = quota,
     _meta = _meta,
 )
 
@@ -320,8 +327,9 @@ public fun V1AuthCapabilities.toV2(): AuthCapabilities = AuthCapabilities(
  * Converts these v2 client capabilities to their v1 equivalent.
  *
  * The v1-only fields are filled with their "unsupported" values: `fs` is left unset,
- * `terminal` is `false` and `plan` is left unset. v2 makes `plan_update` baseline, so a v1
- * agent reading this will fall back to the older `plan` session update type.
+ * `terminal` is `false`, and `plan` and `subagents` are left unset. v2 makes `plan_update`
+ * baseline, so a v1 agent reading this will fall back to the older `plan` session update type.
+ * Boolean config options are baseline in v2, so the v1 boolean capability is advertised.
  *
  * @throws ProtocolConversionException if a nested capability has no v1 representation
  */
@@ -335,20 +343,27 @@ public fun ClientCapabilities.toV1(): V1ClientCapabilities = V1ClientCapabilitie
     positionEncodings = positionEncodings.takeIf { it.isNotEmpty() },
     elicitation = elicitation,
     _meta = _meta,
+    session = ClientSessionCapabilities(
+        configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+    ),
 )
 
 /**
  * Converts these v1 client capabilities to their v2 equivalent.
  *
- * @throws ProtocolConversionException if `fs`, `terminal` or `plan` advertise support —
- * the `fs` and `terminal` method families were removed in v2, and `plan_update` became
- * baseline, so none of the three has anywhere to go
+ * Boolean config options are baseline in v2, so a v1 client without `session.configOptions.boolean`
+ * becomes a v2 client that supports them: the missing opt-in has no v2 representation.
+ *
+ * @throws ProtocolConversionException if `fs`, `terminal`, `plan` or `subagents` advertise
+ * support — the `fs` and `terminal` method families were removed in v2, `plan_update` became
+ * baseline, and v2 does not model subagents yet, so none of the four has anywhere to go
  */
 @UnstableApi
 public fun V1ClientCapabilities.toV2(): ClientCapabilities {
     if (fs != null && fs != FileSystemCapability()) throw unrepresentableV1Field("ClientCapabilities", "fs")
     if (terminal) throw unrepresentableV1Field("ClientCapabilities", "terminal")
     if (planCapabilities != null) throw unrepresentableV1Field("ClientCapabilities", "plan")
+    if (subagents != null) throw unrepresentableV1Field("ClientCapabilities", "subagents")
     return ClientCapabilities(
         auth = auth?.toV2(),
         elicitation = elicitation,

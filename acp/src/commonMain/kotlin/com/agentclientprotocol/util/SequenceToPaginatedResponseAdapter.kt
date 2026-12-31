@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.fetchAndUpdate
 import kotlin.concurrent.atomics.update
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -64,15 +65,9 @@ public class SequenceToPaginatedResponseAdapter<TItem, TInput : AcpPaginatedRequ
             sequenceFactory(params).iterator()
         }
         else {
-            var iteratorFromMap: Iterator<TItem>? = null
-            var timeoutJob: Job? = null
-            iterators.update { map ->
-                iteratorFromMap = map[givenCursor]?.iterator
-                timeoutJob = map[givenCursor]?.timeoutJob
-                map.remove(givenCursor)
-            }
-            timeoutJob?.cancel()
-            iteratorFromMap ?: jsonRpcInvalidParams("No such cursor: $givenCursor")
+            val state = iterators.fetchAndUpdate { map -> map.remove(givenCursor) }[givenCursor]
+            state?.timeoutJob?.cancel()
+            state?.iterator ?: jsonRpcInvalidParams("No such cursor: $givenCursor")
         }
         val batch = iterator.asSequence().take(batchSize).toList()
 

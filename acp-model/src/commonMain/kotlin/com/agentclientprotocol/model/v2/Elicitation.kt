@@ -9,6 +9,7 @@ import com.agentclientprotocol.model.ElicitationId
 import com.agentclientprotocol.model.ElicitationSchemaType
 import com.agentclientprotocol.model.ElicitationScope
 import com.agentclientprotocol.model.EnumOption
+import com.agentclientprotocol.model.OpenStringEnumSerializer
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -29,7 +30,7 @@ import kotlinx.serialization.json.jsonObject
 /**
  * String format types for string properties in elicitation schemas.
  *
- * This is an open enum: unrecognized wire values deserialize to [Unknown] instead of
+ * This is an open enum: unrecognized string values deserialize to [Unknown] instead of
  * failing. Implementations that do not understand a format should treat it as an
  * annotation rather than rejecting the schema.
  */

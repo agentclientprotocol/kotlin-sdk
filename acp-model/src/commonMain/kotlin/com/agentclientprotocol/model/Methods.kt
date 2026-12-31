@@ -27,8 +27,6 @@ import com.agentclientprotocol.model.v2.LoginAuthRequest as V2LoginAuthRequest
 import com.agentclientprotocol.model.v2.LoginAuthResponse as V2LoginAuthResponse
 import com.agentclientprotocol.model.v2.LogoutAuthRequest as V2LogoutAuthRequest
 import com.agentclientprotocol.model.v2.LogoutAuthResponse as V2LogoutAuthResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.v2.InitializeRequest as V2InitializeRequest
 import com.agentclientprotocol.model.v2.InitializeResponse as V2InitializeResponse
 import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
@@ -37,6 +35,8 @@ import com.agentclientprotocol.model.v2.PromptRequest as V2PromptRequest
 import com.agentclientprotocol.model.v2.RequestPermissionRequest as V2RequestPermissionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionRequest as V2ResumeSessionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionResponse as V2ResumeSessionResponse
+import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionRequest as V2SetSessionConfigOptionRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionResponse as V2SetSessionConfigOptionResponse
 import com.agentclientprotocol.model.v2.RequestPermissionResponse as V2RequestPermissionResponse
@@ -113,7 +113,6 @@ public open class AcpMethod(public val methodName: MethodName) {
                 LogoutResponse.serializer()
             )
 
-            @UnstableApi
             public object AuthStatus : AcpRequestResponseMethod<AuthStatusRequest, AuthStatusResponse>(
                 "auth/status",
                 AuthStatusRequest.serializer(),
@@ -141,6 +140,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                     DisableProvidersRequest.serializer(),
                     DisableProvidersResponse.serializer()
                 )
+
+            @UnstableApi
+            public object QuotaStatus : AcpRequestResponseMethod<QuotaStatusRequest, QuotaStatusResponse>(
+                "quota/status",
+                QuotaStatusRequest.serializer(),
+                QuotaStatusResponse.serializer()
+            )
 
             public object SessionNew : AcpRequestResponseMethod<NewSessionRequest, NewSessionResponse>(
                 "session/new",
@@ -208,6 +214,13 @@ public open class AcpMethod(public val methodName: MethodName) {
             )
 
             @UnstableApi
+            public object SessionOptions : AcpRequestResponseMethod<SessionOptionsRequest, SessionOptionsResponse>(
+                "session/options",
+                SessionOptionsRequest.serializer(),
+                SessionOptionsResponse.serializer()
+            )
+
+            @UnstableApi
             public object SessionSetConfigOption :
                 AcpSessionRequestResponseMethod<SetSessionConfigOptionRequest, SetSessionConfigOptionResponse>(
                     "session/set_config_option",
@@ -215,7 +228,6 @@ public open class AcpMethod(public val methodName: MethodName) {
                     SetSessionConfigOptionResponse.serializer()
                 )
 
-            @UnstableApi
             public object SessionClose : AcpSessionRequestResponseMethod<CloseSessionRequest, CloseSessionResponse>(
                 "session/close",
                 CloseSessionRequest.serializer(),
@@ -327,10 +339,10 @@ public open class AcpMethod(public val methodName: MethodName) {
             )
 
             @UnstableApi
-            public object AuthStatus : AcpRequestResponseMethod<V2StatusAuthRequest, V2StatusAuthResponse>(
+            public object AuthStatus : AcpRequestResponseMethod<AuthStatusRequest, AuthStatusResponse>(
                 "auth/status",
-                V2StatusAuthRequest.serializer(),
-                V2StatusAuthResponse.serializer(),
+                AuthStatusRequest.serializer(),
+                AuthStatusResponse.serializer(),
             )
 
             public object SessionList : AcpRequestResponseMethod<V2ListSessionsRequest, V2ListSessionsResponse>(
@@ -372,6 +384,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                 V2ForkSessionResponse.serializer(),
             )
 
+            @UnstableApi
+            public object SessionOptions : AcpRequestResponseMethod<V2SessionOptionsRequest, V2SessionOptionsResponse>(
+                "session/options",
+                V2SessionOptionsRequest.serializer(),
+                V2SessionOptionsResponse.serializer(),
+            )
+
             public object ProvidersList : AcpRequestResponseMethod<V2ListProvidersRequest, V2ListProvidersResponse>(
                 "providers/list",
                 V2ListProvidersRequest.serializer(),
@@ -391,6 +410,13 @@ public open class AcpMethod(public val methodName: MethodName) {
                     V2DisableProviderRequest.serializer(),
                     V2DisableProviderResponse.serializer(),
                 )
+
+            @UnstableApi
+            public object QuotaStatus : AcpRequestResponseMethod<QuotaStatusRequest, QuotaStatusResponse>(
+                "quota/status",
+                QuotaStatusRequest.serializer(),
+                QuotaStatusResponse.serializer(),
+            )
         }
 
         @Deprecated(
@@ -504,7 +530,6 @@ public open class AcpMethod(public val methodName: MethodName) {
         )
         public val SessionSetConfigOption: AcpSessionRequestResponseMethod<SetSessionConfigOptionRequest, SetSessionConfigOptionResponse> get() = V1.SessionSetConfigOption
 
-        @UnstableApi
         @Deprecated(
             "Method objects are grouped by protocol version now",
             ReplaceWith("AcpMethod.AgentMethods.V1.SessionClose"),
@@ -618,6 +643,17 @@ public open class AcpMethod(public val methodName: MethodName) {
                 "elicitation/complete",
                 V2CompleteElicitationNotification.serializer(),
             )
+
+            @UnstableApi
+            public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
+                "quota/status_update",
+                QuotaStatusUpdateNotification.serializer(),
+            )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer(),
+            )
         }
 
         /** Client-side methods as they exist in protocol v1. */
@@ -695,6 +731,17 @@ public open class AcpMethod(public val methodName: MethodName) {
             public object ElicitationComplete : AcpNotificationMethod<CompleteElicitationNotification>(
                 "elicitation/complete",
                 CompleteElicitationNotification.serializer()
+            )
+
+            @UnstableApi
+            public object QuotaStatusUpdate : AcpNotificationMethod<QuotaStatusUpdateNotification>(
+                "quota/status_update",
+                QuotaStatusUpdateNotification.serializer()
+            )
+
+            public object AuthStatusUpdate : AcpNotificationMethod<AuthStatusUpdateNotification>(
+                "auth/status_update",
+                AuthStatusUpdateNotification.serializer()
             )
         }
 

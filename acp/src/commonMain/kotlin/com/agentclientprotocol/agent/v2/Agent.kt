@@ -6,8 +6,10 @@ import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AcpNotification
 import com.agentclientprotocol.model.AcpRequest
 import com.agentclientprotocol.model.AcpResponse
+import com.agentclientprotocol.model.AuthStatusRequest
 import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
+import com.agentclientprotocol.model.QuotaStatusRequest
 import com.agentclientprotocol.model.SessionConfigId
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.CancelSessionNotification
@@ -17,6 +19,7 @@ import com.agentclientprotocol.model.v2.DeleteSessionRequest
 import com.agentclientprotocol.model.v2.DisableProviderRequest
 import com.agentclientprotocol.model.v2.ForkSessionRequest
 import com.agentclientprotocol.model.v2.ForkSessionResponse
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeResponse
 import com.agentclientprotocol.model.v2.ListProvidersRequest
 import com.agentclientprotocol.model.v2.ListSessionsRequest
@@ -30,13 +33,13 @@ import com.agentclientprotocol.model.v2.ResumeSessionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionResponse
 import com.agentclientprotocol.model.v2.SessionConfigOption
 import com.agentclientprotocol.model.v2.SessionConfigOptionValue
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.StateUpdate
 import com.agentclientprotocol.model.v2.StopReason
 import com.agentclientprotocol.model.v2.SetProviderRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionRequest
 import com.agentclientprotocol.model.v2.SetSessionConfigOptionResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
 import com.agentclientprotocol.protocol.AcpRequestCancelledException
 import com.agentclientprotocol.protocol.JsonRpcException
@@ -50,7 +53,9 @@ import com.agentclientprotocol.protocol.readProtocolVersionOrNull
 import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.protocol.setRequestOutcomeHandler
+import com.agentclientprotocol.protocol.toJsonRpcError
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcError
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
@@ -107,8 +112,10 @@ public class Agent(
      * there is no stop reason to carry back, unlike v1's session wrapper.
      */
     private class SessionWrapper(private val session: AgentSession) {
+        private data class ActiveTurn(val job: Job, val cancelRequested: Boolean)
+
         private val _activePrompt = atomic(false)
-        private val _turn = atomic<Job?>(null)
+        private val _turn = atomic<ActiveTurn?>(null)
 
         suspend fun acceptPrompt(
             protocol: Protocol,
@@ -135,10 +142,13 @@ public class Agent(
             val freed = atomic(false)
             val freeSlot = { if (freed.compareAndSet(expect = false, update = true)) _activePrompt.value = false }
             val turn = turnScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                runTurn(protocol, content, _meta, insertedMessageId, freeSlot)
+                runTurn(protocol, content, _meta, insertedMessageId, checkNotNull(currentCoroutineContext()[Job]), freeSlot)
             }
-            _turn.value = turn
-            turn.invokeOnCompletion { freeSlot() }
+            _turn.value = ActiveTurn(turn, cancelRequested = false)
+            turn.invokeOnCompletion {
+                _turn.update { activeTurn -> if (activeTurn?.job === turn) null else activeTurn }
+                freeSlot()
+            }
 
             try {
                 return RequestOutcome(
@@ -165,6 +175,7 @@ public class Agent(
             content: List<ContentBlock>,
             _meta: JsonElement?,
             insertedMessageId: CompletableDeferred<MessageId>,
+            turn: Job,
             freeSlot: () -> Unit,
         ) {
             /*
@@ -193,10 +204,10 @@ public class Agent(
              * matters, so a send that fails must not replace it or skip releasing the turn. A dead protocol
              * fails here on [Protocol]'s own liveness check, which is what keeps a shutdown silent.
              */
-            fun reportIdle(stopReason: StopReason?) {
+            fun reportIdle(stopReason: StopReason?, error: JsonRpcError? = null) {
                 if (terminalIdleSent) return
                 runCatching {
-                    sendSessionUpdate(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = stopReason)))
+                    sendSessionUpdate(SessionUpdate.StateUpdate(StateUpdate.Idle(stopReason = stopReason, error = error)))
                 }.onFailure { t ->
                     logger.debug(t) { "Could not report session ${session.sessionId} idle" }
                 }
@@ -232,11 +243,17 @@ public class Agent(
                         reportIdle(StopReason.Cancelled)
                     }
                     /*
-                    Local cancellation: `close()` or `cancelPendingIncomingRequest(s)` is deliberately
-                    discarding the rest of this turn. On a live protocol the client keeps the inserted
-                    message and loses everything after it, so the turn is still owed the idle update that
-                    ends it — and `cancelled` is honest, because the turn really was cancelled, just locally
-                    rather than on the client's asking.
+                    Local cancellation: `close()` or `cancelPendingIncomingRequest(s)` discards the rest of this
+                    turn, which is still owed the idle update that ends it.
+
+                    FIXME: this branch treats every CancellationException as a cancellation. An app CE that
+                     nobody requested (no client cancel, and the turn's job still active), such as a
+                     `TimeoutCancellationException` from `withTimeout` in `AgentSession.prompt`, should report
+                     `idle(error)` and not be rethrown, because ACP reserves `cancelled` for stops the client
+                     chose. Before insertion, such a CE fails the receipt, and `Protocol` answers `-32800` to a
+                     prompt nobody cancelled; it should answer `-32603`. The SDK's own "Prompt cancelled before
+                     user message insertion" CE is also thrown in an active job, so it needs its own branch to
+                     keep answering `-32800`.
                      */
                     is CancellationException -> {
                         logger.debug(t) { "Reporting a locally cancelled turn for session ${session.sessionId}" }
@@ -244,16 +261,21 @@ public class Agent(
                         throw t
                     }
                     /*
-                    The turn failed for a reason the SDK cannot characterise after insertion. Without a
-                    terminal update the client waits forever on a turn that is already dead, so send one
-                    here — with no stop reason, because none of the defined ones is honest about a failure.
-                    Reporting the real reason stays the implementation's job.
+                    The turn failed after insertion. A turn that was asked to stop, by `session/cancel`,
+                    `session/close` or a local cancel of its job, often fails while stopping, so report
+                    `cancelled`. Otherwise report the failure as `error` with its JSON-RPC error.
                      */
                     else -> {
-                        logger.error(t) {
-                            "Turn for session ${session.sessionId} failed; reporting it idle with no stop reason"
+                        val cancelRequested = _turn.value?.let { it.job === turn && it.cancelRequested } == true
+                        if (!turn.isActive || cancelRequested) {
+                            logger.debug(t) { "Reporting a cancelled turn for session ${session.sessionId}" }
+                            reportIdle(StopReason.Cancelled)
+                        } else {
+                            logger.error(t) {
+                                "Turn for session ${session.sessionId} failed; reporting its error"
+                            }
+                            reportIdle(StopReason.Error, t.toJsonRpcError())
                         }
-                        reportIdle(stopReason = null)
                     }
                 }
             }
@@ -262,6 +284,8 @@ public class Agent(
         /**
          * Tells the session to stop, and then gets out of the way.
          *
+         * Marks the active turn as asked to stop, so a later failure of its flow reports `cancelled`.
+         *
          * Deliberately *not* cancelling the running turn, unlike the v1 wrapper. v2 puts the report of a
          * cancelled turn in the implementation's hands: after aborting its work it MUST send an idle
          * `state_update` with the `cancelled` stop reason, and it MAY send further updates before that
@@ -269,6 +293,15 @@ public class Agent(
          * Killing the flow here would make both impossible.
          */
         suspend fun cancel() {
+            cancel(_turn.value)
+        }
+
+        private suspend fun cancel(turn: ActiveTurn?) {
+            if (turn?.job?.isActive == true) {
+                _turn.update { activeTurn ->
+                    if (activeTurn?.job === turn.job) activeTurn.copy(cancelRequested = true) else activeTurn
+                }
+            }
             session.cancel()
         }
 
@@ -280,9 +313,9 @@ public class Agent(
          * Closing an idle session sends nothing.
          */
         suspend fun cancelAndJoinTurn() {
-            val turn = _turn.value?.takeIf { it.isActive } ?: return
-            cancel()
-            turn.join()
+            val turn = _turn.value?.takeIf { it.job.isActive } ?: return
+            cancel(turn)
+            turn.job.join()
         }
 
         suspend fun setConfigOption(
@@ -411,7 +444,13 @@ public class Agent(
             // Bound to the session below, so an implementation cannot ask on behalf of another one.
             val clientOperations = RemoteClientOperations(protocol)
             val session = agentSupport.createSession(
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    cwd = params.cwd,
+                    mcpServers = params.mcpServers,
+                    additionalDirectories = params.additionalDirectories,
+                    configOptions = params.configOptions,
+                    _meta = params._meta,
+                ),
                 clientOperations,
             )
             clientOperations.bindTo(session.sessionId)
@@ -434,7 +473,13 @@ public class Agent(
             val clientOperations = RemoteClientOperations(protocol, params.sessionId)
             val session = agentSupport.resumeSession(
                 params.sessionId,
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    cwd = params.cwd,
+                    mcpServers = params.mcpServers,
+                    additionalDirectories = params.additionalDirectories,
+                    configOptions = params.configOptions,
+                    _meta = params._meta,
+                ),
                 params.replayFrom,
                 clientOperations,
             )
@@ -450,7 +495,13 @@ public class Agent(
             val clientOperations = RemoteClientOperations(protocol)
             val session = agentSupport.forkSession(
                 params.sessionId,
-                SessionCreationParameters(params.cwd, params.mcpServers, params.additionalDirectories, params._meta),
+                SessionCreationParameters(
+                    cwd = params.cwd,
+                    mcpServers = params.mcpServers,
+                    additionalDirectories = params.additionalDirectories,
+                    configOptions = params.configOptions,
+                    _meta = params._meta,
+                ),
                 clientOperations,
             )
             clientOperations.bindTo(session.sessionId)
@@ -461,6 +512,10 @@ public class Agent(
                 configOptions = session.configOptions,
                 availableCommands = session.availableCommands,
             )
+        }
+
+        onRequest(AcpMethod.AgentMethods.V2.SessionOptions) { params: SessionOptionsRequest ->
+            return@onRequest agentSupport.sessionOptions(params)
         }
 
         onRequest(AcpMethod.AgentMethods.V2.SessionSetConfigOption) { params: SetSessionConfigOptionRequest ->
@@ -502,7 +557,7 @@ public class Agent(
             return@onRequest agentSupport.logout(params._meta)
         }
 
-        onRequest(AcpMethod.AgentMethods.V2.AuthStatus) { params: StatusAuthRequest ->
+        onRequest(AcpMethod.AgentMethods.V2.AuthStatus) { params: AuthStatusRequest ->
             return@onRequest agentSupport.authStatus(params._meta)
         }
 
@@ -522,6 +577,10 @@ public class Agent(
 
         onRequest(AcpMethod.AgentMethods.V2.ProvidersDisable) { params: DisableProviderRequest ->
             return@onRequest agentSupport.disableProvider(params.providerId, params._meta)
+        }
+
+        onRequest(AcpMethod.AgentMethods.V2.QuotaStatus) { params: QuotaStatusRequest ->
+            return@onRequest agentSupport.quotaStatus(params._meta)
         }
     }
 

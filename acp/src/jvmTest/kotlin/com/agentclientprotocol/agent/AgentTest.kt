@@ -3,6 +3,7 @@ package com.agentclientprotocol.agent
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.common.Event
 import com.agentclientprotocol.common.SessionCreationParameters
+import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.setNotificationHandler
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -28,9 +30,9 @@ import com.agentclientprotocol.client.v2.ClientInfo as V2ClientInfo
 import com.agentclientprotocol.model.v2.AvailableCommand as V2AvailableCommand
 import com.agentclientprotocol.model.v2.ContentBlock as V2ContentBlock
 import com.agentclientprotocol.model.v2.NewSessionRequest as V2NewSessionRequest
+import com.agentclientprotocol.model.v2.SessionOptionsRequest as V2SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse as V2SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SessionUpdate as V2SessionUpdate
-import com.agentclientprotocol.model.v2.StatusAuthRequest as V2StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse as V2StatusAuthResponse
 import com.agentclientprotocol.model.v2.UserMessage as V2UserMessage
 
 @OptIn(UnstableApi::class)
@@ -46,7 +48,7 @@ class AgentTest {
     }
 
     /** A v2 implementation: v2 types only, nothing shared with the v1 one. */
-    private open class TestV2Support(private val status: Boolean? = null) : V2AgentSupport {
+    private open class TestV2Support(private val status: AuthStatusCapabilities? = null) : V2AgentSupport {
         var initializedWith: V2ClientInfo? = null
 
         override suspend fun createSession(
@@ -76,9 +78,11 @@ class AgentTest {
         info = Implementation(name = "test-client", version = "1.0.0"),
     )
 
+    private val accounts = listOf(AuthAccount(label = "API key", active = true))
+
     private open class StatusV1Support : AgentSupport {
         override suspend fun initialize(clientInfo: com.agentclientprotocol.client.ClientInfo): AgentInfo = AgentInfo(
-            capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = true)),
+            capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = AuthStatusCapabilities())),
         )
 
         override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession =
@@ -93,7 +97,7 @@ class AgentTest {
         val support = object : StatusV1Support() {
             override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 seen += _meta
-                return AuthStatusResponse(authenticated = seen.size > 1, message = "Configured", _meta = responseMeta)
+                return AuthStatusResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
             }
         }
         val transport = TestTransport(5.seconds)
@@ -102,34 +106,17 @@ class AgentTest {
         protocol.start()
         try {
             val initialized = transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
-            assertEquals(true, assertNotNull(initialized.first).agentCapabilities.auth.status)
+            assertEquals(AuthStatusCapabilities(), assertNotNull(initialized.first).agentCapabilities.auth.status)
 
             assertEquals(
-                AuthStatusResponse(false, "Configured", responseMeta),
+                AuthStatusResponse(AuthState.Unauthenticated, accounts, responseMeta),
                 transport.testRequest(AcpMethod.AgentMethods.V1.AuthStatus, AuthStatusRequest(_meta = requestMeta)).first,
             )
             assertEquals(
-                AuthStatusResponse(true, "Configured", responseMeta),
+                AuthStatusResponse(AuthState.Authenticated, accounts, responseMeta),
                 transport.testRequest(AcpMethod.AgentMethods.V1.AuthStatus, AuthStatusRequest()).first,
             )
             assertEquals(listOf<JsonElement?>(requestMeta, null), seen)
-        } finally {
-            protocol.close()
-        }
-    }
-
-    @Test
-    fun `v1 agent without status hook returns method not found`() = runBlocking {
-        val transport = TestTransport(5.seconds)
-        val protocol = Protocol(this, transport)
-        Agent(protocol, StatusV1Support())
-        protocol.start()
-        try {
-            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
-            val received = transport.fireTestRequest(AcpMethod.AgentMethods.V1.AuthStatus.methodName, buildJsonObject { })
-            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
-            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
-            assertTrue(error.message.contains("auth/status"))
         } finally {
             protocol.close()
         }
@@ -140,40 +127,54 @@ class AgentTest {
         val requestMeta = buildJsonObject { put("request", "v2") }
         val responseMeta = buildJsonObject { put("response", "v2") }
         val seen = mutableListOf<JsonElement?>()
-        val support = object : TestV2Support(status = true) {
-            override suspend fun authStatus(_meta: JsonElement?): V2StatusAuthResponse {
+        val support = object : TestV2Support(status = AuthStatusCapabilities()) {
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse {
                 seen += _meta
-                return V2StatusAuthResponse(authenticated = seen.size > 1, message = "Configured", _meta = responseMeta)
+                return AuthStatusResponse(if (seen.size > 1) AuthState.Authenticated else AuthState.Unauthenticated, accounts, responseMeta)
             }
         }
         withTestV2Agent(support) { testAgent ->
             val (initialized) = testAgent.testInitialize(v2InitializeRequest())
-            assertEquals(true, assertNotNull(initialized).capabilities.auth?.status)
+            assertEquals(AuthStatusCapabilities(), assertNotNull(initialized).capabilities.auth?.status)
 
             assertEquals(
-                V2StatusAuthResponse(false, "Configured", responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest(_meta = requestMeta)).first,
+                AuthStatusResponse(AuthState.Unauthenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest(_meta = requestMeta)).first,
             )
             assertEquals(
-                V2StatusAuthResponse(true, "Configured", responseMeta),
-                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, V2StatusAuthRequest()).first,
+                AuthStatusResponse(AuthState.Authenticated, accounts, responseMeta),
+                testAgent.testRequest(AcpMethod.AgentMethods.V2.AuthStatus, AuthStatusRequest()).first,
             )
             assertEquals(listOf<JsonElement?>(requestMeta, null), seen)
         }
     }
 
     @Test
-    fun `v2 agent without status hook returns method not found`() {
-        withTestV2Agent(TestV2Support(status = true)) { testAgent ->
-            testAgent.testInitialize(v2InitializeRequest())
-            val received = testAgent.transport.fireTestRequest(
-                AcpMethod.AgentMethods.V2.AuthStatus.methodName,
-                buildJsonObject { },
-            )
-            val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
-            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
-            assertTrue(error.message.contains("auth/status"))
+    fun `agents without status handlers return method not found`() = runBlocking {
+        val v1Transport = TestTransport(5.seconds)
+        val v1Protocol = Protocol(this, v1Transport)
+        Agent(v1Protocol, StatusV1Support())
+        v1Protocol.start()
+        try {
+            v1Transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            assertMethodNotFound(v1Transport, AcpMethod.AgentMethods.V1.AuthStatus.methodName)
+            assertMethodNotFound(v1Transport, AcpMethod.AgentMethods.V1.QuotaStatus.methodName)
+        } finally {
+            v1Protocol.close()
         }
+
+        withTestV2Agent(TestV2Support(status = AuthStatusCapabilities())) { testAgent ->
+            testAgent.testInitialize(v2InitializeRequest())
+            assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.AuthStatus.methodName)
+            assertMethodNotFound(testAgent.transport, AcpMethod.AgentMethods.V2.QuotaStatus.methodName)
+        }
+    }
+
+    private suspend fun assertMethodNotFound(transport: TestTransport, method: MethodName) {
+        val received = transport.fireTestRequest(method, buildJsonObject { })
+        val error = assertNotNull(assertIs<JsonRpcErrorResponse>(received.last()).error)
+        assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, error.code)
+        assertTrue(error.message.contains(method.name))
     }
 
     /**
@@ -1053,6 +1054,59 @@ class AgentTest {
     }
 
     /*
+     * Two session/cancel notifications for one turn run AgentSession.cancel() concurrently. The turn answers only
+     * after both have returned, so the updates sent from either precede the response.
+     */
+    @Test
+    fun `a turn cancelled twice answers only after both of the session's cancels return`() {
+        val started = CompletableDeferred<Unit>()
+        val turnEnded = CompletableDeferred<Unit>()
+        val cancelCount = AtomicInteger()
+        val cancelGates = Channel<CompletableDeferred<Unit>>(Channel.UNLIMITED)
+
+        val promptHandler: PromptHandler = {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                turnEnded.complete(Unit)
+            }
+        }
+
+        val cancelHandler: CancelHandler = {
+            val index = cancelCount.incrementAndGet()
+            val release = CompletableDeferred<Unit>()
+            cancelGates.send(release)
+            release.await()
+            currentCoroutineContext().client.notify(SessionUpdate.AgentMessageChunk(ContentBlock.Text("cleanup $index")))
+        }
+
+        withTestAgentSession(promptHandler = promptHandler, cancelHandler = cancelHandler) { testAgent, session ->
+            testAgent.firePrompt(session.sessionId, "first", RequestId.create(361))
+            withTimeout(5.seconds) { started.await() }
+            testAgent.testCancel(CancelNotification(session.sessionId))
+            testAgent.testCancel(CancelNotification(session.sessionId))
+            val releaseFirst = withTimeout(5.seconds) { cancelGates.receive() }
+            val releaseSecond = withTimeout(5.seconds) { cancelGates.receive() }
+
+            releaseFirst.complete(Unit)
+            assertEquals("cleanup 1", testAgent.receiveAgentMessageText())
+            withTimeout(5.seconds) { turnEnded.await() }
+
+            /*
+             * The absence of a reply can only be observed for a while: the first cancel has returned and the turn
+             * has ended, so a turn that waited for one cancel only would answer right away.
+             */
+            val early = withTimeoutOrNull(300.milliseconds) { testAgent.transport.receiveTestMessages(1) }
+            assertNull(early, "The cancelled turn answered before the second cancel returned")
+
+            releaseSecond.complete(Unit)
+            assertEquals("cleanup 2", testAgent.receiveAgentMessageText())
+            assertEquals(StopReason.CANCELLED, testAgent.receivePromptResponse(RequestId.create(361)).stopReason)
+        }
+    }
+
+    /*
      * The session's cancel() may stop the turn cooperatively, so its flow ends normally before the SDK cancels the
      * job. The client cancelled the turn, so the agent MUST answer with the `cancelled` stop reason.
      * https://agentclientprotocol.com/protocol/prompt-turn#cancellation
@@ -1224,6 +1278,45 @@ class AgentTest {
         }
     }
 
+    @Test
+    fun `v1 session options returns method not found when unimplemented`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionOptions.methodName,
+                buildJsonObject { put("cwd", "/work") },
+            )
+            assertEquals(JsonRpcErrorCode.METHOD_NOT_FOUND.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
+        }
+    }
+
+
+    @Test
+    fun `v1 setup decoding rejects duplicate configIds`() = runBlocking {
+        val transport = TestTransport(5.seconds)
+        val protocol = Protocol(this, transport)
+        Agent(protocol, StatusV1Support())
+        protocol.start()
+        try {
+            transport.testRequest(AcpMethod.AgentMethods.V1.Initialize, InitializeRequest(LATEST_PROTOCOL_VERSION))
+            val response = transport.fireTestRequest(
+                AcpMethod.AgentMethods.V1.SessionNew.methodName,
+                ACPJson.parseToJsonElement(
+                    """{"cwd":"/work","mcpServers":[],"configOptions":[{"configId":"mode","value":"a"},{"configId":"mode","value":"b"}]}""",
+                ),
+            )
+            assertEquals(JsonRpcErrorCode.INVALID_PARAMS.code, assertIs<JsonRpcErrorResponse>(response.last()).error.code)
+        } finally {
+            protocol.close()
+        }
+    }
+
     /**
      * Sends a `session/prompt` without waiting for its reply, so that several turns can be in flight.
      */
@@ -1255,6 +1348,18 @@ class AgentTest {
         val reply = assertIs<JsonRpcSuccessResponse>(message)
         assertEquals(id, reply.id)
         return ACPJson.decodeFromJsonElement(AcpMethod.AgentMethods.V1.SessionPrompt.responseSerializer, reply.result)
+    }
+
+    /**
+     * Reads the next message from the agent as a `session/update` with an agent message chunk, and returns its text.
+     */
+    private suspend fun TestAgent.receiveAgentMessageText(): String {
+        val message = assertNotNull(transport.receiveTestMessages(1).singleOrNull(), "No session/update")
+        val notification = assertIs<JsonRpcNotification>(message)
+        val method = AcpMethod.ClientMethods.V1.SessionUpdate
+        assertEquals(method.methodName, notification.method)
+        val update = ACPJson.decodeFromJsonElement(method.serializer, assertNotNull(notification.params)).update
+        return assertIs<ContentBlock.Text>(assertIs<SessionUpdate.AgentMessageChunk>(update).content).text
     }
 }
 

@@ -33,7 +33,7 @@ ACP standardises how AI agents and clients exchange messages, negotiate capabili
 | `:acp-ktor-client`                  | Ktor HTTP/WebSocket client helper                         | `ktor.client`                              |
 | `:acp-ktor-server`                  | Ktor server-side transport utilities                      | `ktor.server`                              |
 | `:acp-integration-test`             | Integration tests over STDIO and WebSocket transports     | tests only, not published                  |
-| `:samples:kotlin-acp-client-sample` | Complete runnable client + agent reference implementation | `samples`                                  |
+| [`:samples:kotlin-acp-client-sample`](samples/README.md) | Complete runnable client + agent reference implementation | `samples`                                  |
 
 ## Requirements
 
@@ -181,6 +181,7 @@ Create a `Client` with your own `ClientSessionOperations` implementation. This s
 import com.agentclientprotocol.client.*
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.Event
+import com.agentclientprotocol.common.SessionEvent
 import com.agentclientprotocol.common.SessionParameters
 import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.Protocol
@@ -215,9 +216,13 @@ private class TerminalSession(
         // Grant whichever option was first in the list (swap for real UX).
         RequestPermissionResponse(RequestPermissionOutcome.Selected(permissions.first().optionId))
 
-    override suspend fun notify(notification: SessionUpdate, _meta: JsonElement?) {
-        // Surface streaming updates back to the host application.
-        println("Agent update: $notification")
+    override suspend fun notify(event: SessionEvent) {
+        when (event) {
+            // Surface streaming updates back to the host application.
+            is SessionEvent.Update -> println("Agent update: ${event.update}")
+            // Updates before this marker came before the answer that opened the session; later ones are live.
+            is SessionEvent.Setup -> println("Session set up")
+        }
     }
 
     override suspend fun fsReadTextFile(
@@ -286,69 +291,56 @@ fun main(): Unit = runBlocking {
 }
 ```
 
-### Run the reference sample
+### Samples
 
-Prefer a fully wired example? Launch the repository sample that pairs the agent and client shown above:
-
-```bash
-./gradlew :samples:kotlin-acp-client-sample:run
-
-# Gemini interactive client (requires external Gemini ACP agent)
-./gradlew :samples:kotlin-acp-client-sample:run \
-    -PmainClass=com.agentclientprotocol.samples.GeminiClientAppKt
-
-# Direct v2 client and agent
-./gradlew :samples:kotlin-acp-client-sample:run \
-    -PmainClass=com.agentclientprotocol.samples.V2SimpleAgentAppKt
-
-# Select v1 or v2 with ClientNegotiator, then run the v2 conversation
-./gradlew :samples:kotlin-acp-client-sample:run \
-    -PmainClass=com.agentclientprotocol.samples.V2NegotiationAppKt
-
-# Query the unstable auth/status method over v1 and v2
-./gradlew :samples:kotlin-acp-client-sample:run \
-    -PmainClass=com.agentclientprotocol.samples.AuthStatusAppKt
-```
-
-## Sample projects
-
-| Project | Shows | Command |
-| --- | --- | --- |
-| `samples:kotlin-acp-client-sample` | End-to-end agent + client with STDIO transport | `./gradlew :samples:kotlin-acp-client-sample:run` |
-| `GeminiClientApp.kt` | Interactive CLI client that talks to an external Gemini ACP agent | `./gradlew :samples:kotlin-acp-client-sample:run -PmainClass=...GeminiClientAppKt` |
-| `V2SimpleAgentApp.kt` | Direct v2 client and agent conversation | `./gradlew :samples:kotlin-acp-client-sample:run -PmainClass=...V2SimpleAgentAppKt` |
-| `V2NegotiationApp.kt` | Client negotiation followed by a v2 conversation | `./gradlew :samples:kotlin-acp-client-sample:run -PmainClass=...V2NegotiationAppKt` |
-| `AuthStatusApp.kt` | Unstable `auth/status` query over v1 and v2, without a session | `./gradlew :samples:kotlin-acp-client-sample:run -PmainClass=...AuthStatusAppKt` |
-
-Each sample includes comments that explain the protocol lifecycle and can be used as templates for real applications.
-
-The v2 samples expose a response mode through session config options. The client selects “Uppercase once”
-with `session/set_config_option`; after replying, the agent resets to Echo and sends a `config_option_update`.
-`ClientSession.setConfigOption` returns the complete option list rather than the one option that changed,
-because one choice can affect the others, and later changes arrive on `session.updates` as
-`SessionUpdate.ConfigOptionUpdate` — also carrying the full list.
-
-Agents report those changes with `agent.v2.ClientOperations.notify(SessionUpdate.ConfigOptionUpdate(...))`,
-which works while the session is idle as well as mid-turn. ACP v2 uses config options for mode selection;
-dedicated modes remain available in the SDK's v1 API.
+The repository has runnable samples. See [samples/README.md](samples/README.md) for the list and how to run them.
 
 In a v2 agent’s `AgentSession.prompt` flow, emit the inserted user message to acknowledge the prompt
 and the final idle update to report how the turn ended. Import `com.agentclientprotocol.agent.v2.emit`
 to use `emit(update)` or attach metadata to an individual notification with `emit(update, _meta = metadata)`.
 The `_meta` argument to `prompt` carries the incoming request’s metadata.
 
-### Authentication status (unstable)
+If the flow fails after insertion without emitting an idle update, the SDK sends a terminal `idle` update.
+An `AcpRequestCancelledException` or `CancellationException` reports `cancelled`. A client `session/cancel` or
+`session/close` also makes another failure report `cancelled`. Other failures report `error` with a JSON-RPC error;
+a `JsonRpcException` keeps its code, message, and data.
 
-An agent can advertise the draft `auth/status` query with `auth.status = true` in its initialize response.
-V1 uses `agentCapabilities.auth.status`. V2 uses `capabilities.auth.status`, independent of `authMethods`.
-This V2 location follows the V2 authentication model; the draft RFD does not yet define a V2 schema entry.
-The capability, request and response types, methods, and runtime hooks require `@OptIn(UnstableApi::class)`.
+### Quota status (unstable)
 
-After initialization, `Client.authStatus` queries the agent without a session or prompt. Agents answer through
-`AgentSupport.authStatus` with `AuthStatusResponse` in V1, or `StatusAuthResponse` in V2.
-The response can include a human-readable `message` and `_meta`. `authenticated` means credentials are configured, not necessarily valid.
-Calls with a missing or `false` capability fail locally. An agent without a status handler returns JSON-RPC method not found (`-32601`).
-`AuthStatusApp.kt` shows the V1 and V2 flows end to end.
+Agents advertise quota support with `quota: {}` in their initialize capabilities. V1 uses
+`agentCapabilities.quota`; V2 uses `capabilities.quota`. Clients can then call `quotaStatus()` without
+opening a session. Agents answer through `AgentSupport.quotaStatus` and send snapshots with
+`AcpMethod.ClientMethods.V1.QuotaStatusUpdate` or `AcpMethod.ClientMethods.V2.QuotaStatusUpdate`.
+Applications receive notifications with a typed `Protocol` handler registered before `initialize` or
+`ClientNegotiator.negotiate`. Apply each snapshot before suspending in the handler; later notification handlers
+can start after the previous handler suspends. These APIs require `@OptIn(UnstableApi::class)`.
+
+### Authentication status
+
+The V1 auth/status API and `logout` capability are stable. The V2 API and the V1 `logout()` method require
+`@OptIn(UnstableApi::class)`.
+
+**Capability.** The agent advertises an empty `AuthStatusCapabilities` object in its initialize response:
+
+- V1: `agentCapabilities.auth.status`
+- V2: `capabilities.auth.status`
+
+It is independent of `authMethods`. A malformed value, such as an earlier draft's boolean, decodes as absent.
+
+**Query.** After initialization, `Client.authStatus()` asks the agent for its status. No session is needed.
+
+- Without the capability, the call fails locally.
+- Agents answer through `AgentSupport.authStatus`. An agent without a handler answers method not found (`-32601`).
+
+**Response.** `AuthStatusResponse` (both versions) has:
+
+- `state`: `authenticated` (credentials configured, not necessarily valid), `unauthenticated`, `not_required`, `unknown`,
+  or `Other`. Clients treat values they do not recognize as `unknown`.
+- `accounts`: `AuthAccount` entries, for display only.
+
+**Updates.** Agents send full snapshots with `AcpMethod.ClientMethods.V1.AuthStatusUpdate` or `V2.AuthStatusUpdate`.
+Register a typed `Protocol` handler before `initialize` or `ClientNegotiator.negotiate`, and apply each snapshot before
+the handler suspends.
 
 ## Capabilities
 
@@ -360,9 +352,17 @@ Calls with a missing or `false` capability fail locally. An agent without a stat
   - ✅ Capability negotiation, session lifecycle, prompt streaming
   - ✅ Tool-call progress, execution plans, permission requests routed to clients
   - ✅ File-system operations executed via client callbacks
+  - ✅ Subagent sessions (v1 `subagents` capability): announce nested sessions, stream their updates, grant cancel, replay them on load (`AgentSubagents`, unstable)
+  - ✅ Session options: answer `session/options` and apply initial `configOptions` during session setup (unstable)
+  - ✅ Quota status: answer `quota/status` and send `quota/status_update` snapshots (unstable)
+  - ✅ Authentication status: answer `auth/status` and send `auth/status_update` snapshots
 - **Client runtime**
   - ✅ Capability advertising and lifecycle management
   - ✅ File-system helpers, permission handling, and session update listeners
+  - ✅ Subagent sessions: observe, cancel, and close the agent's nested sessions (`ClientSubagentSession`, unstable)
+  - ✅ Session options: query settings before opening a session and pass the selected values as initial `configOptions` (unstable)
+  - ✅ Quota status: query the agent's quota with `quotaStatus()` (unstable)
+  - ✅ Authentication status: query the agent's sign-in state and accounts with `authStatus()`
   - ✅ Utilities for embedding ACP into desktop/CLI experiences
 - **Transports**
   - ✅ STDIO binding out of the box
@@ -401,6 +401,8 @@ Contributions are welcome! Please open an issue to discuss significant changes b
 2. Run `./gradlew check` to execute the test suite.
 3. Use the supplied GitHub Actions workflows to verify compatibility.
 4. Optionally check protocol conformance with the [ACP Test Compatibility Kit](https://github.com/agentclientprotocol/acp-tck), see [`e2e/tck/README.md`](e2e/tck/README.md).
+
+Keep throwaway files, such as experiments, captured output, and ad hoc scripts, in `scratch/` at the repository root. It is gitignored.
 
 ## Support
 

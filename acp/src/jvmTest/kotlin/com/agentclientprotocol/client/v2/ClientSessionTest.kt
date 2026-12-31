@@ -9,13 +9,18 @@ import com.agentclientprotocol.model.MessageId
 import com.agentclientprotocol.model.PermissionOptionId
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
 import com.agentclientprotocol.model.SessionAdditionalDirectoriesCapabilities
+import com.agentclientprotocol.model.SessionConfigId
+import com.agentclientprotocol.model.SessionConfigValueId
 import com.agentclientprotocol.model.SessionId
+import com.agentclientprotocol.model.SessionOptionsCapabilities
 import com.agentclientprotocol.model.CancelRequestNotification
 import com.agentclientprotocol.model.v2.AgentCapabilities
 import com.agentclientprotocol.model.v2.CloseSessionResponse
 import com.agentclientprotocol.model.v2.ContentBlock
 import com.agentclientprotocol.model.v2.ContentChunk
+import com.agentclientprotocol.model.v2.DeleteSessionResponse
 import com.agentclientprotocol.model.v2.ForkSessionResponse
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeResponse
 import com.agentclientprotocol.model.v2.NewSessionResponse
 import com.agentclientprotocol.model.v2.PromptResponse
@@ -25,6 +30,7 @@ import com.agentclientprotocol.model.v2.RequestPermissionRequest
 import com.agentclientprotocol.model.v2.RequestPermissionResponse
 import com.agentclientprotocol.model.v2.ResumeSessionResponse
 import com.agentclientprotocol.model.v2.SessionCapabilities
+import com.agentclientprotocol.model.v2.SessionConfigOptionValue
 import com.agentclientprotocol.model.v2.SessionUpdate
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
 import com.agentclientprotocol.protocol.AcpExpectedError
@@ -196,6 +202,135 @@ class ClientSessionTest {
         val failure = closing.await()
         assertEquals(JsonRpcErrorCode.INTERNAL_ERROR.code, failure.code)
         assertEquals(ScriptedAgent.FAILURE_MESSAGE, failure.message)
+    }
+
+    @Test
+    fun `a second close sends nothing, also after the id was resumed again, and leaves the new session open`() =
+        withV2Client { client, agent, scope ->
+            val sessionId = SessionId("session")
+            agent.onNewSession(sessionId) { }
+            agent.onResumeSession { }
+            agent.onCloseSession()
+            val first = client.newSession(cwd = ".")
+            first.close()
+            assertEquals(CloseSessionResponse(), first.close(), "a second close while the id is free")
+            assertEquals(1, agent.closeRequestCount())
+            val second = client.resumeSession(sessionId = sessionId, cwd = ".")
+            val secondUpdates = scope.read(second)
+
+            val again = first.close()
+
+            assertEquals(CloseSessionResponse(), again)
+            assertEquals(1, agent.closeRequestCount())
+            assertEquals(second, client.getSession(sessionId))
+            agent.sendUpdate(sessionId, "still routed")
+            assertEquals(listOf("still routed"), secondUpdates.takeTexts(1))
+        }
+
+    @Test
+    fun `close treats a resource not found answer as a successful close`() = withV2Client { client, agent, scope ->
+        val sessionId = SessionId("session")
+        agent.onNewSession(sessionId) { }
+        agent.onCloseSessionFailing(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code)
+        val session = client.newSession(cwd = ".")
+        val updates = scope.read(session)
+
+        val response = session.close()
+
+        assertEquals(CloseSessionResponse(), response)
+        assertEquals(null, client.getSession(sessionId))
+        assertEquals(emptyList(), updates.rest())
+        session.close()
+        assertEquals(1, agent.closeRequestCount())
+    }
+
+    @Test
+    fun `close fails on any other error and keeps the session`() = withV2Client { client, agent, _ ->
+        val sessionId = SessionId("session")
+        agent.onNewSession(sessionId) { }
+        agent.onCloseSessionFailing(JsonRpcErrorCode.INTERNAL_ERROR.code)
+        val session = client.newSession(cwd = ".")
+
+        val failure = assertFailsWith<JsonRpcException> { session.close() }
+
+        assertEquals(JsonRpcErrorCode.INTERNAL_ERROR.code, failure.code)
+        assertEquals(session, client.getSession(sessionId))
+        agent.onCloseSession()
+        session.close()
+        assertEquals(2, agent.closeRequestCount())
+        assertEquals(null, client.getSession(sessionId))
+    }
+
+    @Test
+    fun `a session replaced by a resume of its id closes the id once, and no close reaches a later resume`() =
+        withV2Client { client, agent, scope ->
+            val sessionId = SessionId("session")
+            agent.onNewSession(sessionId) { }
+            agent.onResumeSession { }
+            agent.onCloseSession()
+            val replaced = client.newSession(cwd = ".")
+            val replacing = client.resumeSession(sessionId = sessionId, cwd = ".")
+            val replacingUpdates = scope.read(replacing)
+
+            // The replaced session can still close the id, which ends the replacement.
+            replaced.close()
+            assertEquals(null, client.getSession(sessionId))
+            assertEquals(emptyList(), replacingUpdates.rest())
+            assertEquals(1, agent.closeRequestCount())
+
+            // The session that another object's close removed sends nothing when it closes.
+            assertEquals(CloseSessionResponse(), replacing.close())
+            assertEquals(1, agent.closeRequestCount())
+
+            val later = client.resumeSession(sessionId = sessionId, cwd = ".")
+            replaced.close()
+            replacing.close()
+            assertEquals(1, agent.closeRequestCount(), "neither closes a later resume of the id")
+            assertEquals(later, client.getSession(sessionId))
+        }
+
+    @Test
+    fun `close after the session was deleted sends nothing`() = withV2Client { client, agent, scope ->
+        val sessionId = SessionId("session")
+        agent.onNewSession(sessionId) { }
+        agent.onDeleteSession()
+        val session = client.newSession(cwd = ".")
+        val updates = scope.read(session)
+
+        client.deleteSession(sessionId)
+
+        assertEquals(emptyList(), updates.rest())
+        assertEquals(CloseSessionResponse(), session.close())
+        assertEquals(0, agent.closeRequestCount())
+    }
+
+    @Test
+    fun `deleteSession treats a resource not found answer as a successful delete`() =
+        withV2Client { client, agent, scope ->
+            val sessionId = SessionId("session")
+            agent.onNewSession(sessionId) { }
+            agent.onDeleteSessionFailing(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code)
+            val session = client.newSession(cwd = ".")
+            val updates = scope.read(session)
+
+            val response = client.deleteSession(sessionId)
+
+            assertEquals(DeleteSessionResponse(), response)
+            assertEquals(null, client.getSession(sessionId))
+            assertEquals(emptyList(), updates.rest())
+        }
+
+    @Test
+    fun `deleteSession fails on any other error and keeps the session`() = withV2Client { client, agent, _ ->
+        val sessionId = SessionId("session")
+        agent.onNewSession(sessionId) { }
+        agent.onDeleteSessionFailing(JsonRpcErrorCode.INTERNAL_ERROR.code)
+        val session = client.newSession(cwd = ".")
+
+        val failure = assertFailsWith<JsonRpcException> { client.deleteSession(sessionId) }
+
+        assertEquals(JsonRpcErrorCode.INTERNAL_ERROR.code, failure.code)
+        assertEquals(session, client.getSession(sessionId))
     }
 
     @Test
@@ -425,6 +560,58 @@ class ClientSessionTest {
         assertEquals(open, client.getSession(SessionId("session-1")))
     }
 
+    @Test
+    fun `session options requires initialization and advertised support`() {
+        withV2Client(initialize = false) { client, agent, _ ->
+            val error = assertFailsWith<AcpExpectedError> { client.sessionOptions("/work") }
+
+            assertEquals("Cannot call session/options before initialization completes", error.message)
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client { client, agent, _ ->
+            val error = assertFailsWith<AcpExpectedError> { client.sessionOptions("/work") }
+
+            assertEquals("Cannot call session/options: the agent did not advertise session.options", error.message)
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+    }
+
+    @Test
+    fun `config options require initialization agent support and unique ids`() {
+        val option = InitialSessionConfigOption(
+            SessionConfigId("mode"),
+            SessionConfigOptionValue.Id(SessionConfigValueId("code")),
+        )
+        val duplicateOptions = listOf(option, option.copy(value = SessionConfigOptionValue.Id(SessionConfigValueId("ask"))))
+        val validOptionCalls = configOptionSetupCalls(listOf(option))
+        val duplicateOptionCalls = configOptionSetupCalls(duplicateOptions)
+
+        withV2Client(initialize = false) { client, agent, _ ->
+            for (call in validOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Cannot send configOptions before initialization completes", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client { client, agent, _ ->
+            for (call in validOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Cannot send configOptions: the agent did not advertise session.options", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+
+        withV2Client(capabilities = sessionOptionsCapabilities) { client, agent, _ ->
+            for (call in duplicateOptionCalls) {
+                val error = assertFailsWith<AcpExpectedError> { call(client) }
+                assertEquals("Duplicate configId 'mode' in configOptions", error.message)
+            }
+            assertTrue(agent.requests.tryReceive().isFailure)
+        }
+    }
+
     /**
      * Refuses additional directories locally when the agent did not advertise support for them.
      */
@@ -476,6 +663,17 @@ class ClientSessionTest {
         repeat(3) { assertEquals(null, agent.requests.receive().params!!.jsonObject["additionalDirectories"]) }
     }
 
+    @Test
+    fun `setup omits empty config options without the capability`() = withV2Client { client, agent, _ ->
+        agent.onNewSession(SessionId("opened")) { }
+        agent.onResumeSession { }
+        agent.onForkSession(SessionId("forked")) { }
+
+        client.setUpSessions(configOptions = emptyList())
+
+        repeat(3) { assertEquals(null, agent.requests.receive().params!!.jsonObject["configOptions"]) }
+    }
+
     /**
      * Forwards additional directories as given once the agent has advertised support for them.
      */
@@ -499,13 +697,28 @@ private val additionalDirectoriesCapabilities = AgentCapabilities(
     session = SessionCapabilities(additionalDirectories = SessionAdditionalDirectoriesCapabilities()),
 )
 
+private val sessionOptionsCapabilities = AgentCapabilities(
+    session = SessionCapabilities(options = SessionOptionsCapabilities()),
+)
+
+private fun configOptionSetupCalls(
+    options: List<InitialSessionConfigOption>,
+): List<suspend (Client) -> ClientSession> = listOf(
+    { client -> client.newSession(cwd = "/work", configOptions = options) },
+    { client -> client.resumeSession(SessionId("saved"), cwd = "/work", configOptions = options) },
+    { client -> client.forkSession(SessionId("saved"), cwd = "/work", configOptions = options) },
+)
+
 /**
  * Opens a session with each of the three setup calls in turn, passing [roots] as the additional directories.
  */
-private suspend fun Client.setUpSessions(roots: List<String>) {
-    newSession(cwd = "/work", additionalDirectories = roots)
-    resumeSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots)
-    forkSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots)
+private suspend fun Client.setUpSessions(
+    roots: List<String> = emptyList(),
+    configOptions: List<InitialSessionConfigOption> = emptyList(),
+) {
+    newSession(cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
+    resumeSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
+    forkSession(SessionId("saved"), cwd = "/work", additionalDirectories = roots, configOptions = configOptions)
 }
 
 /**
@@ -625,6 +838,38 @@ private class ScriptedAgent(private val capabilities: AgentCapabilities) : BaseT
     private var forkSession: (JsonRpcRequest) -> Unit = { error("no answer scripted for session/fork") }
     private var prompt: (JsonRpcRequest) -> Unit = { error("no answer scripted for session/prompt") }
 
+    /**
+     * Left unanswered unless the test scripts an answer, because some tests answer the close by hand.
+     */
+    private var closeSession: (JsonRpcRequest) -> Unit = { }
+    private var deleteSession: (JsonRpcRequest) -> Unit = { }
+    private val closeRequests = AtomicInteger()
+
+    fun onCloseSession() {
+        closeSession = { request ->
+            respond(request, AcpMethod.AgentMethods.V2.SessionClose.responseSerializer, CloseSessionResponse())
+        }
+    }
+
+    fun onCloseSessionFailing(code: Int) {
+        closeSession = { request -> failWith(request, code) }
+    }
+
+    fun onDeleteSession() {
+        deleteSession = { request ->
+            respond(request, AcpMethod.AgentMethods.V2.SessionDelete.responseSerializer, DeleteSessionResponse())
+        }
+    }
+
+    fun onDeleteSessionFailing(code: Int) {
+        deleteSession = { request -> failWith(request, code) }
+    }
+
+    /**
+     * How many `session/close` requests the client has sent so far.
+     */
+    fun closeRequestCount(): Int = closeRequests.get()
+
     fun onNewSession(sessionId: SessionId, beforeResponse: ScriptedAgent.() -> Unit) {
         newSession = { request ->
             beforeResponse()
@@ -711,10 +956,10 @@ private class ScriptedAgent(private val capabilities: AgentCapabilities) : BaseT
         }
     }
 
-    fun fail(request: JsonRpcRequest) {
-        fireMessage(
-            JsonRpcErrorResponse(request.id, JsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR.code, FAILURE_MESSAGE))
-        )
+    fun fail(request: JsonRpcRequest) = failWith(request, JsonRpcErrorCode.INTERNAL_ERROR.code)
+
+    fun failWith(request: JsonRpcRequest, code: Int) {
+        fireMessage(JsonRpcErrorResponse(request.id, JsonRpcError(code, FAILURE_MESSAGE)))
     }
 
     fun cancelRequest(id: RequestId) {
@@ -775,6 +1020,11 @@ private class ScriptedAgent(private val capabilities: AgentCapabilities) : BaseT
             AcpMethod.AgentMethods.V2.SessionResume.methodName -> resumeSession(message)
             AcpMethod.AgentMethods.V2.SessionFork.methodName -> forkSession(message)
             AcpMethod.AgentMethods.V2.SessionPrompt.methodName -> prompt(message)
+            AcpMethod.AgentMethods.V2.SessionClose.methodName -> {
+                closeRequests.incrementAndGet()
+                closeSession(message)
+            }
+            AcpMethod.AgentMethods.V2.SessionDelete.methodName -> deleteSession(message)
             else -> {}
         }
     }

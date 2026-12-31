@@ -4,6 +4,7 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.ClientInfo
 import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.AuthenticateResponse
 import com.agentclientprotocol.model.DeleteSessionResponse
@@ -12,8 +13,12 @@ import com.agentclientprotocol.model.ListProvidersResponse
 import com.agentclientprotocol.model.ListSessionsResponse
 import com.agentclientprotocol.model.LlmProtocol
 import com.agentclientprotocol.model.LogoutResponse
+import com.agentclientprotocol.model.QuotaStatusResponse
+import com.agentclientprotocol.model.SessionConfigOption
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.SessionInfo
+import com.agentclientprotocol.model.SessionOptionsRequest
+import com.agentclientprotocol.model.SessionOptionsResponse
 import com.agentclientprotocol.model.SetProvidersResponse
 import com.agentclientprotocol.model.StartNesRequest
 import com.agentclientprotocol.protocol.jsonRpcMethodNotFound
@@ -62,14 +67,29 @@ public interface AgentSupport {
     }
 
     /**
-     * Reports whether credentials are configured, without validating them or creating a session.
+     * Reports the authentication state and configured accounts, without validating credentials, changing state or
+     * creating a session. Must not fail as requiring authentication.
+     *
+     * Advertise `AgentCapabilities.auth.status` to enable it. Send later changes to the client as
+     * [AcpMethod.ClientMethods.V1.AuthStatusUpdate] notifications.
      *
      * @param _meta optional request metadata
-     * @return the current authentication state
+     * @return the current authentication status
      */
-    @UnstableApi
     public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse =
         jsonRpcMethodNotFound("auth/status is not implemented by this agent")
+
+    /**
+     * **UNSTABLE**
+     *
+     * Reports the agent's current quota snapshot across all pools and meters.
+     *
+     * @param _meta optional request metadata
+     * @return the current quota snapshot
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse =
+        jsonRpcMethodNotFound("quota/status is not implemented by this agent")
 
     /**
      * **UNSTABLE**
@@ -125,6 +145,27 @@ public interface AgentSupport {
     @UnstableApi
     public suspend fun disableProvider(id: String, _meta: JsonElement?): DisableProvidersResponse {
         throw NotImplementedError("disableProvider is not implemented. The capability is declared in AgentCapabilities.providers")
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * This capability is not part of the spec yet, and may be removed or changed at any point.
+     *
+     * Returns the modes and configuration options a session would start with, without creating
+     * or resuming a session, sending `session/update` notifications, or adding to `session/list`.
+     *
+     * When [SessionOptionsRequest.sessionId] is non-null and unknown, throw
+     * `JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, ...)` (`-32002`).
+     * Omit [SessionConfigOption.BooleanOption] unless `ClientInfo.capabilities.session?.configOptions?.boolean`
+     * is non-null. Before [initialize], treat this capability as absent. The SDK forwards the response unchanged.
+     *
+     * @param request workspace and optional session context to resolve options for
+     * @return initial modes and config options the session would start with
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse {
+        jsonRpcMethodNotFound("session/options is not implemented by this agent")
     }
 
     /**
@@ -189,6 +230,10 @@ public interface AgentSupport {
     /**
      * Creates a new session with the specified parameters.
      *
+     * Initial values follow [SessionCreationParameters].
+     * Omit [SessionConfigOption.BooleanOption] from the session's options unless the client advertised
+     * `session.configOptions.boolean` in the [ClientInfo] passed to [initialize].
+     *
      * @param sessionParameters parameters for creating the session
      * @return an [AgentSession] instance for the new session
      */
@@ -196,6 +241,11 @@ public interface AgentSupport {
 
     /**
      * Loads an existing session with the specified id and parameters.
+     *
+     * If a session with this id is still open, the returned session replaces it, see [AgentSubagents].
+     *
+     * Initial values follow [SessionCreationParameters].
+     * The session's options follow the boolean capability rule in [createSession].
      *
      * @param sessionId the id of the session to load
      * @param sessionParameters parameters for loading the session
@@ -212,6 +262,16 @@ public interface AgentSupport {
      *
      * Forks an existing session, creating a new session based on the existing session's context.
      *
+     * The fork starts with no subagents, and the source session keeps its own. If the fork copies the history of
+     * subagents, the app must give the copies new ids and remap them in the `senderSessionId` and
+     * `recipientSessionId` of messages and in `session` tool call content, including references to the source
+     * session, which become the fork's id: the SDK doesn't rewrite update contents. The copied subagents reach the
+     * client only when the fork is loaded later, announced from the fork's [AgentSession.replayHistory] through
+     * [AgentSubagents.announce].
+     *
+     * Initial values follow [SessionCreationParameters].
+     * The session's options follow the boolean capability rule in [createSession].
+     *
      * @param sessionId the id of the session to fork
      * @param sessionParameters parameters for the forked session
      * @return an [AgentSession] instance for the forked session
@@ -227,6 +287,11 @@ public interface AgentSupport {
      * This capability is not part of the spec yet, and may be removed or changed at any point.
      *
      * Resumes an existing session without replaying message history.
+     *
+     * If a session with this id is still open, the returned session replaces it, see [AgentSubagents].
+     *
+     * Initial values follow [SessionCreationParameters].
+     * The session's options follow the boolean capability rule in [createSession].
      *
      * @param sessionId the id of the session to resume
      * @param sessionParameters parameters for resuming the session

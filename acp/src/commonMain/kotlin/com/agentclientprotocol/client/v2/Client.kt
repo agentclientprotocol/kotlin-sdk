@@ -5,7 +5,11 @@ import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.AuthMethodId
+import com.agentclientprotocol.model.AuthStatusRequest
+import com.agentclientprotocol.model.AuthStatusResponse
 import com.agentclientprotocol.model.PROTOCOL_VERSION_V2
+import com.agentclientprotocol.model.QuotaStatusRequest
+import com.agentclientprotocol.model.QuotaStatusResponse
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.model.v2.AuthMethod
 import com.agentclientprotocol.model.v2.CompleteElicitationNotification
@@ -15,6 +19,7 @@ import com.agentclientprotocol.model.v2.DeleteSessionResponse
 import com.agentclientprotocol.model.v2.DisableProviderRequest
 import com.agentclientprotocol.model.v2.DisableProviderResponse
 import com.agentclientprotocol.model.v2.ForkSessionRequest
+import com.agentclientprotocol.model.v2.InitialSessionConfigOption
 import com.agentclientprotocol.model.v2.InitializeRequest
 import com.agentclientprotocol.model.v2.ListProvidersRequest
 import com.agentclientprotocol.model.v2.ListProvidersResponse
@@ -32,11 +37,12 @@ import com.agentclientprotocol.model.v2.ReplayFrom
 import com.agentclientprotocol.model.v2.RequestPermissionRequest
 import com.agentclientprotocol.model.v2.ResumeSessionRequest
 import com.agentclientprotocol.model.v2.SessionConfigOption
+import com.agentclientprotocol.model.v2.SessionOptionsRequest
+import com.agentclientprotocol.model.v2.SessionOptionsResponse
 import com.agentclientprotocol.model.v2.SetProviderRequest
 import com.agentclientprotocol.model.v2.SetProviderResponse
-import com.agentclientprotocol.model.v2.StatusAuthRequest
-import com.agentclientprotocol.model.v2.StatusAuthResponse
 import com.agentclientprotocol.model.v2.UpdateSessionNotification
+import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.Protocol
 import com.agentclientprotocol.protocol.acpFail
 import com.agentclientprotocol.protocol.invoke
@@ -44,6 +50,7 @@ import com.agentclientprotocol.protocol.readProtocolVersionOrNull
 import com.agentclientprotocol.protocol.setNotificationHandler
 import com.agentclientprotocol.protocol.setRequestHandler
 import com.agentclientprotocol.rpc.ACPJson
+import com.agentclientprotocol.rpc.JsonRpcErrorCode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.update
@@ -231,25 +238,58 @@ public class Client(
     }
 
     /**
+     * Queries the config options and advisory commands a session would start with, without creating
+     * or resuming a session.
+     *
+     * Requires a completed [initialize] call and `capabilities.session.options`.
+     */
+    @UnstableApi
+    public suspend fun sessionOptions(
+        cwd: String,
+        additionalDirectories: List<String> = emptyList(),
+        sessionId: SessionId? = null,
+        _meta: JsonElement? = null,
+    ): SessionOptionsResponse {
+        val method = AcpMethod.AgentMethods.V2.SessionOptions
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.session?.options == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise session.options")
+        }
+        return method(protocol, SessionOptionsRequest(cwd, additionalDirectories, sessionId, _meta))
+    }
+
+    /**
      * Creates a session.
      *
      * Updates the agent sends before this call returns are kept and delivered through the returned session's
      * [ClientSession.updates], so the beginning of a session is not lost to the round trip.
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun newSession(
         cwd: String,
         mcpServers: List<McpServer> = emptyList(),
         additionalDirectories: List<String> = emptyList(),
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val response = AcpMethod.AgentMethods.V2.SessionNew(
                 protocol,
-                NewSessionRequest(cwd, mcpServers, additionalDirectories, _meta)
+                NewSessionRequest(
+                    cwd = cwd,
+                    mcpServers = mcpServers,
+                    additionalDirectories = additionalDirectories,
+                    configOptions = configOptions,
+                    _meta = _meta,
+                ),
             )
             register(response.sessionId, response.configOptions, operations)
         }
@@ -267,6 +307,8 @@ public class Client(
      * open session keeps receiving its updates, including any that arrived while the call was in flight.
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun resumeSession(
         sessionId: SessionId,
@@ -275,15 +317,25 @@ public class Client(
         additionalDirectories: List<String> = emptyList(),
         replayFrom: ReplayFrom? = null,
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val reserved = reserveInbox(sessionId)
             try {
                 val response = AcpMethod.AgentMethods.V2.SessionResume(
                     protocol,
-                    ResumeSessionRequest(sessionId, cwd, additionalDirectories, mcpServers, replayFrom, _meta)
+                    ResumeSessionRequest(
+                        sessionId = sessionId,
+                        cwd = cwd,
+                        additionalDirectories = additionalDirectories,
+                        mcpServers = mcpServers,
+                        replayFrom = replayFrom,
+                        configOptions = configOptions,
+                        _meta = _meta,
+                    ),
                 )
                 register(sessionId, response.configOptions, operations)
             } finally {
@@ -298,6 +350,8 @@ public class Client(
      * The returned session has the **new** id the agent minted, not [sessionId].
      *
      * Nonempty [additionalDirectories] require the agent's `session.additionalDirectories` capability.
+     * Nonempty [configOptions] require completed initialization, the agent's `session.options` capability,
+     * and unique `configId`s. Violations throw `AcpExpectedError` locally before sending.
      */
     public suspend fun forkSession(
         sessionId: SessionId,
@@ -305,13 +359,22 @@ public class Client(
         mcpServers: List<McpServer> = emptyList(),
         additionalDirectories: List<String> = emptyList(),
         operations: ClientSessionOperations? = null,
+        configOptions: List<InitialSessionConfigOption> = emptyList(),
         _meta: JsonElement? = null,
     ): ClientSession {
         requireAdditionalDirectoriesSupport(additionalDirectories)
+        requireInitialConfigOptionsSupport(configOptions)
         return whileOpeningSession {
             val response = AcpMethod.AgentMethods.V2.SessionFork(
                 protocol,
-                ForkSessionRequest(sessionId, cwd, additionalDirectories, mcpServers, _meta)
+                ForkSessionRequest(
+                    sessionId = sessionId,
+                    cwd = cwd,
+                    additionalDirectories = additionalDirectories,
+                    mcpServers = mcpServers,
+                    configOptions = configOptions,
+                    _meta = _meta,
+                ),
             )
             register(response.sessionId, response.configOptions, operations)
         }
@@ -330,6 +393,21 @@ public class Client(
         }
         if (_agentInfo.await().capabilities.session?.additionalDirectories == null) {
             acpFail("Cannot send additionalDirectories: the agent did not advertise session.additionalDirectories")
+        }
+    }
+
+    private suspend fun requireInitialConfigOptionsSupport(configOptions: List<InitialSessionConfigOption>) {
+        if (configOptions.isEmpty()) return
+
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot send configOptions before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.session?.options == null) {
+            acpFail("Cannot send configOptions: the agent did not advertise session.options")
+        }
+        val seen = HashSet<String>(configOptions.size)
+        for (option in configOptions) {
+            if (!seen.add(option.configId.value)) acpFail("Duplicate configId '${option.configId.value}' in configOptions")
         }
     }
 
@@ -398,22 +476,45 @@ public class Client(
     }
 
     /**
-     * Queries whether credentials are configured, not whether they are valid.
+     * Queries the agent's authentication state and configured accounts. Credentials reported as configured are not
+     * guaranteed to be valid.
      *
-     * Requires a completed [initialize] call and `capabilities.auth.status == true`.
+     * Requires a completed [initialize] call and an advertised `capabilities.auth.status`.
      * This query is independent of [AgentInfo.authMethods] and needs no session.
      * Unadvertised calls fail locally without sending a request.
+     * Register a handler for [AcpMethod.ClientMethods.V2.AuthStatusUpdate] on [protocol] before [initialize] to
+     * follow later changes. Agents may send updates as soon as initialization completes.
      */
     @UnstableApi
-    public suspend fun authStatus(_meta: JsonElement? = null): StatusAuthResponse {
+    public suspend fun authStatus(_meta: JsonElement? = null): AuthStatusResponse {
         val method = AcpMethod.AgentMethods.V2.AuthStatus
         if (!_agentInfo.isCompleted) {
             acpFail("Cannot call ${method.methodName.name} before initialization completes")
         }
-        if (_agentInfo.await().capabilities.auth?.status != true) {
+        if (_agentInfo.await().capabilities.auth?.status == null) {
             acpFail("Cannot call ${method.methodName.name}: the agent did not advertise auth.status")
         }
-        return method(protocol, StatusAuthRequest(_meta))
+        return method(protocol, AuthStatusRequest(_meta))
+    }
+
+    /**
+     * **UNSTABLE**
+     *
+     * Queries the agent's current quota snapshot across all pools and meters.
+     *
+     * Requires a completed [initialize] call and `capabilities.quota != null`.
+     * Unadvertised calls fail locally without sending a request. No session is required.
+     */
+    @UnstableApi
+    public suspend fun quotaStatus(_meta: JsonElement? = null): QuotaStatusResponse {
+        val method = AcpMethod.AgentMethods.V2.QuotaStatus
+        if (!_agentInfo.isCompleted) {
+            acpFail("Cannot call ${method.methodName.name} before initialization completes")
+        }
+        if (_agentInfo.await().capabilities.quota == null) {
+            acpFail("Cannot call ${method.methodName.name}: the agent did not advertise quota")
+        }
+        return method(protocol, QuotaStatusRequest(_meta))
     }
 
     /** Fails unless [initialize] finished and the agent advertised authentication; returns what it advertised. */
@@ -445,10 +546,22 @@ public class Client(
      * Deletes a session with `session/delete`, dropping it from what [listSessions] reports.
      *
      * Takes an id rather than a session object because a session can be deleted without ever being open on
-     * this connection.
+     * this connection. If it is open here, it is forgotten locally and a later [ClientSession.close] of it
+     * returns an empty response without sending anything.
+     *
+     * An agent that answers `-32002` (resource not found) has no such session, which ACP asks the client to treat
+     * as a successful delete
+     * ([session/delete](https://agentclientprotocol.com/protocol/v2/session-delete#semantics)): the local
+     * session is forgotten and this function returns an empty [DeleteSessionResponse]. Any other error is thrown
+     * and nothing is forgotten.
      */
     public suspend fun deleteSession(sessionId: SessionId, _meta: JsonElement? = null): DeleteSessionResponse {
-        val response = AcpMethod.AgentMethods.V2.SessionDelete(protocol, DeleteSessionRequest(sessionId, _meta))
+        val response = try {
+            AcpMethod.AgentMethods.V2.SessionDelete(protocol, DeleteSessionRequest(sessionId, _meta))
+        } catch (e: JsonRpcException) {
+            if (e.code != JsonRpcErrorCode.RESOURCE_NOT_FOUND.code) throw e
+            DeleteSessionResponse()
+        }
         removeSession(sessionId)
         return response
     }
@@ -627,14 +740,18 @@ public class Client(
      * Forgets a session locally; the wire call is [ClientSession.close] or [deleteSession].
      *
      * Closing the inbox ends the session's [ClientSession.updates] flow, so a collector finishes instead of
-     * waiting for updates that can no longer come.
+     * waiting for updates that can no longer come. The removed session object is marked ended, so its own
+     * `close` sends nothing afterwards.
      */
     private fun removeSession(sessionId: SessionId) {
         var inbox: Inbox? = null
+        var removed: ClientSession? = null
         _sessions.update { current ->
             inbox = current.inboxes[sessionId]
+            removed = current.sessions[sessionId]
             current.copy(inboxes = current.inboxes.remove(sessionId), sessions = current.sessions.remove(sessionId))
         }
+        removed?.markEnded()
         inbox?.updates?.close()
     }
 }

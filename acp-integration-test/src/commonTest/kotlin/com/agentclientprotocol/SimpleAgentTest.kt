@@ -6,16 +6,20 @@ import com.agentclientprotocol.agent.*
 import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.client.Client
 import com.agentclientprotocol.client.ClientInfo
+import com.agentclientprotocol.client.ClientOperationsFactory
 import com.agentclientprotocol.client.UnsupportedProtocolVersionException
 import com.agentclientprotocol.common.ClientSessionOperations
 import com.agentclientprotocol.common.Event
 import com.agentclientprotocol.common.SessionCreationParameters
+import com.agentclientprotocol.common.SessionEvent
+import com.agentclientprotocol.common.notify
 import com.agentclientprotocol.framework.ProtocolDriver
 import com.agentclientprotocol.model.*
 import com.agentclientprotocol.protocol.AcpExpectedError
 import com.agentclientprotocol.protocol.JsonRpcException
 import com.agentclientprotocol.protocol.invoke
 import com.agentclientprotocol.protocol.jsonRpcInvalidParams
+import com.agentclientprotocol.protocol.setNotificationHandler
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.agentclientprotocol.rpc.JsonRpcErrorCode
@@ -153,10 +157,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     TODO("Not yet implemented")
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -220,10 +222,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     TODO("Not yet implemented")
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -301,10 +301,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     TODO("Not yet implemented")
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -375,10 +373,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                 TODO("Not yet implemented")
             }
 
-            override suspend fun notify(
-                notification: SessionUpdate,
-                _meta: JsonElement?,
-            ) {
+            override suspend fun notify(event: SessionEvent) {
+                if (event !is SessionEvent.Update) return
                 TODO("Not yet implemented")
             }
         }
@@ -456,10 +452,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     )
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -546,10 +540,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     }
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -642,10 +634,8 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     }
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
                     TODO("Not yet implemented")
                 }
             }
@@ -730,11 +720,7 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     }
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
-                }
+                override suspend fun notify(event: SessionEvent) {}
             }
         }
 
@@ -801,10 +787,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     TODO()
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
+                    val notification = event.update
                     notificationDeferred.complete(notification)
                 }
             }
@@ -868,10 +853,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         notificationDeferred.complete(notification)
                     }
                 }
@@ -955,11 +939,7 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
-                    }
+                    override suspend fun notify(event: SessionEvent) {}
                 }
             }
         }
@@ -975,10 +955,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                         received.add(text.text)
                     }
@@ -988,79 +967,6 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
 
         assertEquals(unknownSessionId, loadedSession.sessionId)
         assertContentEquals(listOf(freshReplay), received)
-    }
-
-    @Test
-    fun `unknown session request during init should fail fast with not found`() = testWithProtocols { clientProtocol, agentProtocol ->
-        val unknownSessionId = SessionId("unknown-request-session-id")
-        val requestFailure = CompletableDeferred<Throwable>()
-
-        val client = Client(protocol = clientProtocol)
-        Agent(protocol = agentProtocol, agentSupport = object : AgentSupport {
-            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
-                return AgentInfo(clientInfo.protocolVersion)
-            }
-
-            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
-                this@testWithProtocols.launch {
-                    try {
-                        AcpMethod.ClientMethods.V1.FsReadTextFile(
-                            agentProtocol,
-                            ReadTextFileRequest(unknownSessionId, "/test/path", null, null, null)
-                        )
-                        requestFailure.complete(AssertionError("Unknown session request should fail"))
-                    } catch (t: Throwable) {
-                        requestFailure.complete(t)
-                    }
-                }
-
-                delay(200.milliseconds)
-                return object : AgentSession {
-                    override val sessionId: SessionId = SessionId("known-session-id")
-
-                    override suspend fun prompt(
-                        content: List<ContentBlock>,
-                        _meta: JsonElement?,
-                    ): Flow<Event> = emptyFlow()
-                }
-            }
-
-            override suspend fun loadSession(
-                sessionId: SessionId,
-                sessionParameters: SessionCreationParameters,
-            ): AgentSession {
-                TODO("Not yet implemented")
-            }
-        })
-
-        client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
-
-        withTimeout(2000.milliseconds) {
-            client.newSession(SessionCreationParameters("/test/path", emptyList())) { _, _ ->
-                object : ClientSessionOperations {
-                    override suspend fun requestPermissions(
-                        toolCall: SessionUpdate.ToolCallUpdate,
-                        permissions: List<PermissionOption>,
-                        _meta: JsonElement?,
-                    ): RequestPermissionResponse {
-                        return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
-                    }
-
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
-                    }
-                }
-            }
-        }
-
-        val failure = withTimeout(2000.milliseconds) { requestFailure.await() }
-        val message = failure.message ?: failure.toString()
-        assertTrue(
-            message.contains("Session $unknownSessionId not found"),
-            "Unexpected failure message: $message"
-        )
     }
 
     @Test
@@ -1127,10 +1033,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                         if (!replayReceived.isCompleted) {
                             replayReceived.complete(text.text)
@@ -1153,11 +1058,7 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
-                    }
+                    override suspend fun notify(event: SessionEvent) {}
                 }
             }
         }
@@ -1236,10 +1137,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         notificationDeferred.complete(notification)
                     }
                 }
@@ -1318,10 +1218,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         notificationDeferred.complete(notification)
                     }
                 }
@@ -1386,7 +1285,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                 return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
             }
 
-            override suspend fun notify(notification: SessionUpdate, _meta: JsonElement?) {
+            override suspend fun notify(event: SessionEvent) {
+                if (event !is SessionEvent.Update) return
+                val notification = event.update
                 val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                 received.update { it + text.text }
             }
@@ -1453,7 +1354,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                 return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
             }
 
-            override suspend fun notify(notification: SessionUpdate, _meta: JsonElement?) {
+            override suspend fun notify(event: SessionEvent) {
+                if (event !is SessionEvent.Update) return
+                val notification = event.update
                 val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                 received.update { it + text.text }
             }
@@ -1585,10 +1488,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                         if (!firstNotification.isCompleted) {
                             firstNotification.complete(text.text)
@@ -1680,10 +1582,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                         received.add(text.text)
                     }
@@ -1750,10 +1651,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         if (notification !is SessionUpdate.AgentMessageChunk) return
                         val text = (notification.content as ContentBlock.Text).text
                         received.add(text)
@@ -1835,10 +1735,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                         return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                     }
 
-                    override suspend fun notify(
-                        notification: SessionUpdate,
-                        _meta: JsonElement?,
-                    ) {
+                    override suspend fun notify(event: SessionEvent) {
+                        if (event !is SessionEvent.Update) return
+                        val notification = event.update
                         delay(2.milliseconds)
                         val text = (notification as? SessionUpdate.AgentMessageChunk)?.content as? ContentBlock.Text ?: return
                         receivedMessages.add(text.text)
@@ -1936,10 +1835,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
+                    val notification = event.update
                     delay(clientNotifyDelay)
                     val message = when (notification) {
                         is SessionUpdate.AgentMessageChunk -> "agent:${(notification.content as ContentBlock.Text).text}"
@@ -2579,6 +2477,67 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
     }
 
     @Test
+    fun `quota status and status updates are wired through client api`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val pools = listOf(QuotaPool(poolId = QuotaPoolId("credits"), state = QuotaPoolState.Available))
+        val requestMeta = buildJsonObject { put("trace", "v1-req") }
+        val responseMeta = buildJsonObject { put("trace", "v1-res") }
+        val updateMeta = buildJsonObject { put("trace", "v1-upd") }
+        var receivedMeta: JsonElement? = null
+        val receivedUpdate = CompletableDeferred<QuotaStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.QuotaStatusUpdate) { receivedUpdate.complete(it) }
+
+        val client = Client(protocol = clientProtocol)
+        Agent(protocol = agentProtocol, agentSupport = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
+                return AgentInfo(clientInfo.protocolVersion, capabilities = AgentCapabilities(quota = QuotaCapabilities()))
+            }
+
+            override suspend fun quotaStatus(_meta: JsonElement?): QuotaStatusResponse {
+                receivedMeta = _meta
+                return QuotaStatusResponse(pools = pools, _meta = responseMeta)
+            }
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                TODO("Not needed for quota test")
+            }
+        })
+
+        val agentInfo = client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+        assertNotNull(agentInfo.capabilities.quota)
+        AcpMethod.ClientMethods.V1.QuotaStatusUpdate(agentProtocol, QuotaStatusUpdateNotification(pools, updateMeta))
+
+        assertEquals(QuotaStatusResponse(pools = pools, _meta = responseMeta), client.quotaStatus(requestMeta))
+        assertEquals(requestMeta, receivedMeta)
+        assertEquals(QuotaStatusUpdateNotification(pools, updateMeta), receivedUpdate.await())
+    }
+
+    @Test
+    fun `auth status query and update reach the client without a session`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val accounts = listOf(AuthAccount(label = "Claude Max", active = true, email = "ada@example.com"))
+        val receivedUpdate = CompletableDeferred<AuthStatusUpdateNotification>()
+        clientProtocol.setNotificationHandler(AcpMethod.ClientMethods.V1.AuthStatusUpdate) { receivedUpdate.complete(it) }
+
+        val client = Client(protocol = clientProtocol)
+        Agent(protocol = agentProtocol, agentSupport = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo =
+                AgentInfo(clientInfo.protocolVersion, capabilities = AgentCapabilities(auth = AgentAuthCapabilities(status = AuthStatusCapabilities())))
+
+            override suspend fun authStatus(_meta: JsonElement?): AuthStatusResponse =
+                AuthStatusResponse(AuthState.Unauthenticated)
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                TODO("Not needed for auth status test")
+            }
+        })
+
+        val agentInfo = client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+        assertEquals(AuthStatusCapabilities(), agentInfo.capabilities.auth.status)
+        assertEquals(AuthStatusResponse(AuthState.Unauthenticated), client.authStatus())
+        AcpMethod.ClientMethods.V1.AuthStatusUpdate(agentProtocol, AuthStatusUpdateNotification(AuthState.Authenticated, accounts))
+        assertEquals(AuthStatusUpdateNotification(AuthState.Authenticated, accounts), receivedUpdate.await())
+    }
+
+    @Test
     @OptIn(UnstableApi::class)
     fun `session ready notifies available commands`() = testWithProtocols { clientProtocol, agentProtocol ->
         val readyUpdate = CompletableDeferred<SessionUpdate>()
@@ -2619,10 +2578,9 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
                     return RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
                 }
 
-                override suspend fun notify(
-                    notification: SessionUpdate,
-                    _meta: JsonElement?,
-                ) {
+                override suspend fun notify(event: SessionEvent) {
+                    if (event !is SessionEvent.Update) return
+                    val notification = event.update
                     readyUpdate.complete(notification)
                 }
             }
@@ -2632,6 +2590,174 @@ abstract class SimpleAgentTest(protocolDriver: ProtocolDriver) : ProtocolDriver 
         assertTrue(update is SessionUpdate.AvailableCommandsUpdate)
         val command = (update as SessionUpdate.AvailableCommandsUpdate).availableCommands.single()
         assertEquals("help", command.name)
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun `v1 sessionOptions and setup configOptions round trip`() {
+        val seenSetup = mutableListOf<Pair<String, List<InitialSessionConfigOption>>>()
+        val seenSet = mutableListOf<Pair<SessionConfigId, SessionConfigOptionValue>>()
+        val support = object : AgentSupport {
+            private var supportsBooleanOptions = false
+
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo {
+                supportsBooleanOptions = clientInfo.capabilities.session?.configOptions?.boolean != null
+                return AgentInfo(
+                    clientInfo.protocolVersion,
+                    capabilities = AgentCapabilities(
+                        loadSession = true,
+                        sessionCapabilities = SessionCapabilities(
+                            fork = SessionForkCapabilities(),
+                            resume = SessionResumeCapabilities(),
+                            options = SessionOptionsCapabilities(),
+                        ),
+                    ),
+                )
+            }
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse {
+                return SessionOptionsResponse(
+                    modes = SessionModeState(SessionModeId("ask"), listOf(SessionMode(SessionModeId("ask"), "Ask"))),
+                    configOptions = buildList {
+                        add(
+                            SessionConfigOption.select(
+                                id = "mode",
+                                name = "Mode",
+                                currentValue = "ask",
+                                options = SessionConfigSelectOptions.Flat(
+                                    listOf(
+                                        SessionConfigSelectOption(SessionConfigValueId("ask"), "Ask"),
+                                        SessionConfigSelectOption(SessionConfigValueId("code"), "Code"),
+                                    ),
+                                ),
+                            ),
+                        )
+                        if (supportsBooleanOptions) add(SessionConfigOption.boolean("verbose", "Verbose", false))
+                    },
+                )
+            }
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "new" to sessionParameters.configOptions
+                return TestAgentSession()
+            }
+
+            override suspend fun loadSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "load" to sessionParameters.configOptions
+                return sessionWithId(sessionId)
+            }
+
+            override suspend fun forkSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "fork" to sessionParameters.configOptions
+                return sessionWithId(SessionId("forked"))
+            }
+
+            override suspend fun resumeSession(sessionId: SessionId, sessionParameters: SessionCreationParameters): AgentSession {
+                seenSetup += "resume" to sessionParameters.configOptions
+                return sessionWithId(sessionId)
+            }
+
+            private fun sessionWithId(id: SessionId): AgentSession = object : AgentSession by TestAgentSession() {
+                override val sessionId: SessionId = id
+                override val configOptions: List<SessionConfigOption> =
+                    listOf(SessionConfigOption.boolean("verbose", "Verbose", false))
+
+                override suspend fun setConfigOption(
+                    configId: SessionConfigId,
+                    value: SessionConfigOptionValue,
+                    _meta: JsonElement?,
+                ): SetSessionConfigOptionResponse {
+                    seenSet += configId to value
+                    return SetSessionConfigOptionResponse(configOptions)
+                }
+            }
+        }
+
+        val initial = listOf(
+            InitialSessionConfigOption(SessionConfigId("mode"), SessionConfigOptionValue.StringValue("code")),
+            InitialSessionConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.BoolValue(true)),
+        )
+        val opsFactory = ClientOperationsFactory { _, _ -> TestClientSessionOperations() }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+            val unoptedOptions = client.sessionOptions("/work", listOf("/lib"))
+            assertEquals(SessionModeId("ask"), unoptedOptions.modes?.currentModeId)
+            assertEquals(listOf("mode"), unoptedOptions.configOptions?.map { it.id.value })
+
+            val gatedErr = assertFailsWith<AcpExpectedError> {
+                client.newSession(SessionCreationParameters("/work", emptyList(), configOptions = initial), opsFactory)
+            }
+            assertTrue(gatedErr.message.contains("session.configOptions.boolean"))
+            assertTrue(seenSetup.isEmpty())
+        }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(
+                ClientInfo(
+                    protocolVersion = LATEST_PROTOCOL_VERSION,
+                    capabilities = ClientCapabilities(
+                        session = ClientSessionCapabilities(
+                            configOptions = SessionConfigOptionsCapabilities(boolean = BooleanConfigOptionCapabilities()),
+                        ),
+                    ),
+                ),
+            )
+            val queried = client.sessionOptions("/work", listOf("/lib"))
+            assertEquals(listOf("mode", "verbose"), queried.configOptions?.map { it.id.value })
+
+            val params = SessionCreationParameters("/work", emptyList(), configOptions = initial)
+            client.newSession(params, opsFactory)
+            val loaded = client.loadSession(SessionId("s-load"), params, opsFactory)
+            client.forkSession(SessionId("s-load"), params, opsFactory)
+            client.resumeSession(SessionId("s-resume"), params, opsFactory)
+
+            assertEquals(
+                listOf("new" to initial, "load" to initial, "fork" to initial, "resume" to initial),
+                seenSetup,
+            )
+
+            loaded.setConfigOption(SessionConfigId("verbose"), SessionConfigOptionValue.BoolValue(false))
+            assertEquals<List<Pair<SessionConfigId, SessionConfigOptionValue>>>(
+                listOf(SessionConfigId("verbose") to SessionConfigOptionValue.BoolValue(false)),
+                seenSet,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun `v1 sessionOptions propagates unknown session errors`() {
+        val support = object : AgentSupport {
+            override suspend fun initialize(clientInfo: ClientInfo): AgentInfo = AgentInfo(
+                clientInfo.protocolVersion,
+                capabilities = AgentCapabilities(
+                    loadSession = true,
+                    sessionCapabilities = SessionCapabilities(options = SessionOptionsCapabilities()),
+                ),
+            )
+
+            override suspend fun sessionOptions(request: SessionOptionsRequest): SessionOptionsResponse =
+                throw JsonRpcException(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, "Unknown session")
+
+            override suspend fun createSession(sessionParameters: SessionCreationParameters): AgentSession =
+                error("session creation is not used by this test")
+        }
+
+        testWithProtocols { clientProtocol, agentProtocol ->
+            val client = Client(protocol = clientProtocol)
+            Agent(protocol = agentProtocol, agentSupport = support)
+            client.initialize(ClientInfo(protocolVersion = LATEST_PROTOCOL_VERSION))
+
+            val error = assertFailsWith<JsonRpcException> {
+                client.sessionOptions("/work", sessionId = SessionId("missing"))
+            }
+            assertEquals(JsonRpcErrorCode.RESOURCE_NOT_FOUND.code, error.code)
+        }
     }
 
 }

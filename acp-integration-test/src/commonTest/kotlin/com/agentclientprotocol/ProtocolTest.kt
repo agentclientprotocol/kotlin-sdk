@@ -40,6 +40,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
@@ -75,8 +76,9 @@ abstract class ProtocolTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
     @Test
     fun `explicit mixed batch preserves successful and failed results`() = testWithProtocols { clientProtocol, agentProtocol ->
         val notificationReceived = CompletableDeferred<Unit>()
+        val failureData = buildJsonObject { put("reason", "license_blocked") }
         agentProtocol.setRequestHandler(TestMethod) { request ->
-            if (request.message == "fail") throw JsonRpcException(-32601, "not supported")
+            if (request.message == "fail") throw JsonRpcException(-32601, "not supported", failureData)
             TestResponse(request.message)
         }
         agentProtocol.setNotificationHandler(TestNotificationMethod) { notificationReceived.complete(Unit) }
@@ -88,9 +90,26 @@ abstract class ProtocolTest(protocolDriver: ProtocolDriver) : ProtocolDriver by 
         ))
         assertEquals(3, results.size)
         assertEquals(buildJsonObject { put("message", "first") }, results[0].getOrThrow())
-        assertTrue(results[1].exceptionOrNull() is JsonRpcException)
+        val failure = assertIs<JsonRpcException>(results[1].exceptionOrNull())
+        assertEquals(failureData, failure.data)
         assertEquals(buildJsonObject { put("message", "last") }, results[2].getOrThrow())
         notificationReceived.await()
+    }
+
+    @Test
+    fun `single request preserves JSON-RPC error data`() = testWithProtocols { clientProtocol, agentProtocol ->
+        val errorData = buildJsonObject { put("poolId", "credits") }
+        agentProtocol.setRequestHandler(TestMethod) {
+            throw JsonRpcException(-32003, "Quota exceeded", errorData)
+        }
+
+        val failure = assertFailsWith<JsonRpcException> {
+            clientProtocol.sendRequest(TestMethod, TestRequest("quota"))
+        }
+
+        assertEquals(-32003, failure.code)
+        assertEquals("Quota exceeded", failure.message)
+        assertEquals(errorData, failure.data)
     }
 
     @Test

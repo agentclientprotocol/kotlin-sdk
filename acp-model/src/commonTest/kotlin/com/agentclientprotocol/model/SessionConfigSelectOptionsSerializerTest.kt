@@ -591,7 +591,7 @@ class SessionConfigSelectOptionsSerializerTest {
         val json = """{"sessionId":"s","configId":"c","value":42}"""
         val request = ACPJson.decodeFromString(SetSessionConfigOptionRequest.serializer(), json)
         val unknown = assertIs<SessionConfigOptionValue.UnknownValue>(request.value)
-        assertEquals(JsonPrimitive(42), unknown.rawElement)
+        assertEquals(ACPJson.parseToJsonElement("""{"value":42}"""), unknown.rawElement)
     }
 
     @Test
@@ -601,7 +601,7 @@ class SessionConfigSelectOptionsSerializerTest {
         val encoded = ACPJson.encodeToString(SetSessionConfigOptionRequest.serializer(), request)
         val decoded = ACPJson.decodeFromString(SetSessionConfigOptionRequest.serializer(), encoded)
         val unknown = assertIs<SessionConfigOptionValue.UnknownValue>(decoded.value)
-        assertEquals(JsonPrimitive(42), unknown.rawElement)
+        assertEquals(ACPJson.parseToJsonElement("""{"value":42}"""), unknown.rawElement)
     }
 
     // --- Factory method and extension function tests ---
@@ -644,19 +644,19 @@ class SessionConfigSelectOptionsSerializerTest {
     }
 
     @Test
-    fun `boolean value without type field deserializes as BoolValue`() {
+    fun `boolean value without type field stays unknown`() {
         val json = """{"sessionId":"s","configId":"c","value":true}"""
         val request = ACPJson.decodeFromString(SetSessionConfigOptionRequest.serializer(), json)
-        val boolValue = assertIs<SessionConfigOptionValue.BoolValue>(request.value)
-        assertEquals(true, boolValue.value)
+        val unknown = assertIs<SessionConfigOptionValue.UnknownValue>(request.value)
+        assertEquals(ACPJson.parseToJsonElement("""{"value":true}"""), unknown.rawElement)
     }
 
     @Test
-    fun `false value without type field deserializes as BoolValue`() {
+    fun `false value without type field stays unknown`() {
         val json = """{"sessionId":"s","configId":"c","value":false}"""
         val request = ACPJson.decodeFromString(SetSessionConfigOptionRequest.serializer(), json)
-        val boolValue = assertIs<SessionConfigOptionValue.BoolValue>(request.value)
-        assertEquals(false, boolValue.value)
+        val unknown = assertIs<SessionConfigOptionValue.UnknownValue>(request.value)
+        assertEquals(ACPJson.parseToJsonElement("""{"value":false}"""), unknown.rawElement)
     }
 
     // --- SessionConfigOptionCategory tests ---

@@ -1,10 +1,12 @@
+@file:OptIn(UnstableApi::class)
+
 package com.agentclientprotocol.protocol
 
+import com.agentclientprotocol.annotations.UnstableApi
 import com.agentclientprotocol.model.AcpMethod
 import com.agentclientprotocol.model.CancelRequestNotification
 import com.agentclientprotocol.model.SessionId
 import com.agentclientprotocol.rpc.*
-import com.agentclientprotocol.transport.BaseTransport
 import com.agentclientprotocol.transport.Transport
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.*
@@ -31,58 +33,6 @@ import kotlin.time.Duration.Companion.milliseconds
 class BatchProtocolTest {
     private val method = AcpMethod.AgentMethods.V1.Initialize
     private val notification = AcpMethod.ClientMethods.V1.SessionUpdate
-
-    private class FrameTransport : BaseTransport() {
-        val sent = Channel<TransportFrame>(Channel.UNLIMITED)
-        var failSend = false
-        var beforeSend: (() -> Unit)? = null
-        var beforeClose: (() -> Unit)? = null
-        val closeCalls = atomic(0)
-        val closeEffects = atomic(0)
-        var onSend: ((TransportFrame) -> Unit)? = null
-        override fun start() {
-            _state.value = Transport.State.STARTED
-        }
-
-        override fun send(frame: TransportFrame) {
-            beforeSend?.invoke()
-            check(!failSend) { "Writer queue failed" }
-            sent.trySend(frame).getOrThrow()
-            onSend?.invoke(frame)
-        }
-
-        fun receive(frame: TransportFrame) = fireFrame(frame)
-
-        fun rejectSends(state: Transport.State) {
-            _state.value = state
-            throw ClosedSendChannelException("Transport is closing")
-        }
-
-        override fun close() {
-            closeCalls.incrementAndGet()
-            if (sent.close()) {
-                closeEffects.incrementAndGet()
-                _state.value = Transport.State.CLOSING
-                beforeClose?.invoke()
-                _state.value = Transport.State.CLOSED
-                fireClose()
-            }
-        }
-    }
-
-    private fun test(block: suspend CoroutineScope.(Protocol, FrameTransport) -> Unit): Unit = runBlocking {
-        withTimeout(5_000) {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val transport = FrameTransport()
-            val protocol = Protocol(scope, transport)
-            protocol.start()
-            try {
-                block(protocol, transport)
-            } finally {
-                protocol.close(); scope.cancel()
-            }
-        }
-    }
 
     private fun request(id: Int) = TransportFrame.Single(JsonRpcRequest(RequestId.create(id), method.methodName))
     private fun cancelRequest(id: Int) = TransportFrame.Single(
@@ -340,6 +290,69 @@ class BatchProtocolTest {
         transport.failSend = false
         transport.receive(request(2))
         assertEquals(RequestId.create(2), assertIs<JsonRpcSuccessResponse>(transport.sent.receive().replies().single()).id)
+    }
+
+    @Test
+    fun responseQueuedHooksRunOnceTheWholeFrameIsAcceptedAndBeforeFollowUps() = test { protocol, transport ->
+        val prepared = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val events = Channel<String>(Channel.UNLIMITED)
+        transport.onSend = { events.trySend("sent") }
+        protocol.setRequestOutcomeHandlerRaw(method) { request ->
+            val id = request.id.value as Int
+            if (id == 2) release.await()
+            RequestOutcome<JsonElement?>(
+                JsonNull,
+                afterResponse = { events.trySend("follow-up $id") },
+                onResponseQueued = { events.trySend("hook $id") },
+            ).also { if (id == 1) prepared.complete(Unit) }
+        }
+        transport.receive(TransportFrame.Batch(listOf(request(1), request(2))))
+        prepared.await()
+        assertTrue(events.tryReceive().isFailure, "Nothing runs before the frame carrying the reply is accepted")
+
+        release.complete(Unit)
+
+        assertIs<TransportFrame.Batch>(transport.sent.receive())
+        assertEquals(listOf("sent", "hook 1", "hook 2"), List(3) { events.receive() })
+        assertEquals(setOf("follow-up 1", "follow-up 2"), setOf(events.receive(), events.receive()))
+    }
+
+    @Test
+    fun responseQueuedHookIsSkippedForErrorRepliesAndFailedSends() = test { protocol, transport ->
+        val hooks = Channel<Int>(Channel.UNLIMITED)
+        val cleaned = Channel<Int>(Channel.UNLIMITED)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        protocol.setRequestOutcomeHandlerRaw(method) { request ->
+            val id = request.id.value as Int
+            if (id == 1) {
+                // Cancelled while preparing its outcome: answered with an error although it returns one.
+                started.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+            }
+            RequestOutcome<JsonElement?>(
+                JsonNull,
+                onCompletion = { cleaned.trySend(id) },
+                onResponseQueued = { hooks.trySend(id) },
+            )
+        }
+
+        transport.receive(request(1))
+        started.await()
+        protocol.cancelPendingIncomingRequest(RequestId.create(1))
+        release.complete(Unit)
+        assertIs<JsonRpcErrorResponse>(transport.sent.receive().replies().single())
+        assertEquals(1, cleaned.receive())
+        transport.failSend = true
+        transport.receive(request(2))
+        assertEquals(2, cleaned.receive())
+        transport.failSend = false
+        transport.receive(request(3))
+
+        assertIs<JsonRpcSuccessResponse>(transport.sent.receive().replies().single())
+        assertEquals(3, hooks.receive())
+        assertTrue(hooks.tryReceive().isFailure)
     }
 
     @Test
